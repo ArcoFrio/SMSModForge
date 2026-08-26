@@ -12,3 +12,4 @@ Mouth1.PNG  <-  MBase1/Mouth/1  |  KirbyBust01M1  |  256x256
 Mouth2.PNG  <-  MBase1/Mouth/2  |  KirbyBust01M2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  KirbyBust01M3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  KirbyBust01M4  |  256x256
+Mask.PNG  <-  MBase1 [material Kirby1 1]  |  KirbyBust01Mask 1  |  256x256

@@ -12,3 +12,4 @@ Mouth2.PNG  <-  D1Base/Mouth/2  |  talk2  |  256x256
 Mouth3.PNG  <-  D1Base/Mouth/3  |  talk3  |  256x256
 Mouth4.PNG  <-  D1Base/Mouth/4  |  talk4  |  256x256
 _extra/Emma_Nude.PNG  <-  Emma_Nude  |  CharacterBox  |  128x256
+Mask.PNG  <-  D1Base [material Emma1]  |  EmmaMask1  |  256x256

@@ -12,3 +12,4 @@ Mouth2.PNG  <-  D1Base/Mouth/2  |  mouth2  |  256x256
 Mouth3.PNG  <-  D1Base/Mouth/3  |  mouth3  |  256x256
 Mouth4.PNG  <-  D1Base/Mouth/4  |  mouth4  |  256x256
 _extra/Mario_Nude.PNG  <-  Mario_Nude  |  CharacterBox  |  128x256
+Mask.PNG  <-  D1Base [material MarioMat]  |  mariobase1Mask  |  256x256

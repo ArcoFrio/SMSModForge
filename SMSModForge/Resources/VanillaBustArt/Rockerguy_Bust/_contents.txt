@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  RockerDude2_M2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  RockerDude2_M3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  RockerDude2_M4  |  256x256
 _extra/Rockerguy_Bust.PNG  <-  Rockerguy_Bust  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material Rockerdudemask]  |  RockerDude2Mask  |  256x256

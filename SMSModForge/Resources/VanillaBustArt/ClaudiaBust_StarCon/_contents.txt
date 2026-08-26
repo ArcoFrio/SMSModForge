@@ -8,3 +8,4 @@ Mouth1.PNG  <-  MBase1/Mouth/1  |  2025August_ClaudiaNewM1  |  256x256
 Mouth2.PNG  <-  MBase1/Mouth/2  |  2025August_ClaudiaNewM2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  2025August_ClaudiaNewM3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  2025August_ClaudiaNewM4  |  256x256
+Mask.PNG  <-  MBase1 [material NewClaudia]  |  2025August_ClaudiaNewMas  |  256x256

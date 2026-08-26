@@ -1,0 +1,7 @@
+# SMSModForge bust art — S_Succubus
+# file <- sourcePath | sprite | WxH
+Base.PNG  <-  MBase1  |  RedSuccubusBust1  |  256x256
+Blink.PNG  <-  MBase1/Blink  |  RedSuccubusBust1_Blink  |  256x256
+_extra/MBase1/Leave.PNG  <-  MBase1/Leave  |  RedSuccubusBust1  |  256x256
+_extra/S_Succubus.PNG  <-  S_Succubus  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material SuccubusShader]  |  RedSuccubusBust1_Mask  |  64x64

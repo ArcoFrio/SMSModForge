@@ -8,3 +8,4 @@ Mouth1.PNG  <-  MBase1/Mouth/1  |  HimariDadBust1M1  |  256x256
 Mouth2.PNG  <-  MBase1/Mouth/2  |  HimariDadBust1M2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  HimariDadBust1M3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  HimariDadBust1M4  |  256x256
+Mask.PNG  <-  MBase1 [material FakeGIBust]  |  FakeGIMask  |  256x256

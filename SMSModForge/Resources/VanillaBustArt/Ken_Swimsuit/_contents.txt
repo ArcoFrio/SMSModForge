@@ -12,3 +12,4 @@ Mouth1.PNG  <-  MBase1/Mouth/1  |  _0000_Mouth4  |  256x256
 Mouth2.PNG  <-  MBase1/Mouth/2  |  _0001_Mouth3  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  _0002_Mouth2  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  _0003_Mouth1  |  256x256
+Mask.PNG  <-  MBase1 [material KenMat]  |  KenBase1mask  |  256x256

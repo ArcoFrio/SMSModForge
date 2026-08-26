@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  FarmerBust01M2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  FarmerBust01M3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  FarmerBust01M4  |  256x256
 _extra/S_ClayDefaultBust.PNG  <-  S_ClayDefaultBust  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material Clay]  |  FarmerBust01Mask  |  256x256

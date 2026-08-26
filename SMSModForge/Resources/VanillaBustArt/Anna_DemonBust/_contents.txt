@@ -9,3 +9,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  2025August_Bus_Anna_DemonM2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  2025August_Bus_Anna_DemonM3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  2025August_Bus_Anna_DemonM4  |  256x256
 _extra/MBase1/Square.PNG  <-  MBase1/Square  |  2025August_Bus_Anna_DemonHorns  |  256x256
+Mask.PNG  <-  MBase1 [material Anna1 8]  |  BustMbase1Apron1Mask 1  |  128x128

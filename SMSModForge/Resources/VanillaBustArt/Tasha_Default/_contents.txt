@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  tashamouth2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  Tashamouth3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  Tashamouth4  |  256x256
 _extra/Tasha_Default.PNG  <-  Tasha_Default  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material Tashamask]  |  Tashabase1mask2  |  256x256

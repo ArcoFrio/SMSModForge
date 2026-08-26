@@ -4,3 +4,4 @@ Base.PNG  <-  MBase1  |  MiniTalk_NPCBust_12  |  256x256
 Blink.PNG  <-  MBase1/Blink  |  MiniTalk_NPCBust_12Blink  |  256x256
 _extra/MBase1/Leave.PNG  <-  MBase1/Leave  |  AnnaHalloweenBust1  |  256x256
 _extra/S_Minitalk_NPC_BlondeNeonRowWorker.PNG  <-  S_Minitalk_NPC_BlondeNeonRowWorker  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material Anna1 5]  |  BustMbase1NewMask  |  128x128

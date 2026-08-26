@@ -12,3 +12,4 @@ Mouth1.PNG  <-  MBase1/Mouth/1  |  HimariMom1BustM1  |  256x256
 Mouth2.PNG  <-  MBase1/Mouth/2  |  HimariMom1BustM2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  HimariMom1BustM3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  HimariMom1BustM4  |  256x256
+Mask.PNG  <-  MBase1 [material HimMBase]  |  HimariMom1BustMask  |  256x256

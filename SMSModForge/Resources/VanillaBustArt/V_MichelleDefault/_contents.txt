@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  Michelle_mouth2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  Michelle_mouth3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  Michelle_mouth4  |  256x256
 _extra/V_MichelleDefault.PNG  <-  V_MichelleDefault  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material Michellemask]  |  Michelle_Bust1Mask  |  128x128

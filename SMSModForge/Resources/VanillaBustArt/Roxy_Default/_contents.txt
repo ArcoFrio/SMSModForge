@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  Roxy_m2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  Roxy_m3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  Roxy_m4  |  256x256
 _extra/Roxy_Default.PNG  <-  Roxy_Default  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material RoxyMaskShader]  |  Roxy_mask  |  256x256

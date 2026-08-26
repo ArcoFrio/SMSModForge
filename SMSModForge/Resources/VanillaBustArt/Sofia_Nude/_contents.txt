@@ -12,3 +12,4 @@ Mouth2.PNG  <-  D1Base/Mouth/2  |  mouth2s  |  256x256
 Mouth3.PNG  <-  D1Base/Mouth/3  |  mouth3s  |  256x256
 Mouth4.PNG  <-  D1Base/Mouth/4  |  mouth4s  |  256x256
 _extra/Sofia_Nude.PNG  <-  Sofia_Nude  |  CharacterBox  |  128x256
+Mask.PNG  <-  D1Base [material Haniya]  |  HijaBasemask  |  256x256

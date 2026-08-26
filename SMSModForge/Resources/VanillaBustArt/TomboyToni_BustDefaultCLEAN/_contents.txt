@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  TomboyBust1_M2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  TomboyBust1_M3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  TomboyBust1_M4  |  256x256
 _extra/TomboyToni_BustDefaultCLEAN.PNG  <-  TomboyToni_BustDefaultCLEAN  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material TomboyMask1]  |  TomboyBust1Mask  |  256x256

@@ -3,3 +3,4 @@
 Base.PNG  <-  MBase1  |  LadyCalveraBust  |  256x256
 _extra/MBase1/Leave.PNG  <-  MBase1/Leave  |  CelesteAgentBust  |  256x256
 _extra/S_LadyNoireBust.PNG  <-  S_LadyNoireBust  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material CalveraMask]  |  LadyCalveraBustMask  |  256x256

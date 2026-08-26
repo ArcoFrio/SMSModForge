@@ -3,3 +3,4 @@
 Base.PNG  <-  MBase1  |  Richwoman1  |  256x256
 _extra/MBase1/Leave.PNG  <-  MBase1/Leave  |  Richwoman1  |  256x256
 _extra/Richwomanblonde.PNG  <-  Richwomanblonde  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material Richie1]  |  Richwoman1Mask  |  256x256

@@ -12,3 +12,4 @@ Mouth2.PNG  <-  D1Base/Mouth/2  |  nursemouth2  |  256x256
 Mouth3.PNG  <-  D1Base/Mouth/3  |  nursemouth3  |  256x256
 Mouth4.PNG  <-  D1Base/Mouth/4  |  nursemouth4  |  256x256
 _extra/NurseNina_Default.PNG  <-  NurseNina_Default  |  CharacterBox  |  128x256
+Mask.PNG  <-  D1Base [material nursemask]  |  nursemask  |  256x256

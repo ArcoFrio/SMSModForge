@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  bmouth2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  bmouth3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  bmouth4  |  256x256
 _extra/NyxaraBust_WorkerBust.PNG  <-  NyxaraBust_WorkerBust  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material nyxaramask]  |  nyxaramask  |  256x256

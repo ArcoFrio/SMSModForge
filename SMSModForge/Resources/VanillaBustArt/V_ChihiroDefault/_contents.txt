@@ -12,3 +12,4 @@ Mouth2.PNG  <-  MBase1/Mouth/2  |  Chihiro_Mouth2  |  256x256
 Mouth3.PNG  <-  MBase1/Mouth/3  |  Chihiro_Mouth3  |  256x256
 Mouth4.PNG  <-  MBase1/Mouth/4  |  Chihiro_Mouth4  |  256x256
 _extra/V_ChihiroDefault.PNG  <-  V_ChihiroDefault  |  CharacterBox  |  128x256
+Mask.PNG  <-  MBase1 [material ChihiroMaskShader]  |  Chihiro_Bust1Mask  |  256x256
