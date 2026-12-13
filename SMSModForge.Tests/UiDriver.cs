@@ -184,6 +184,31 @@ internal sealed class UiDriver
         Note($"select the row {rowWords}");
     }
 
+    /// <summary>Click one of the buttons a row shows while the mouse is on it, by the words of its tip: the + on a
+    /// line's row (+ Child). On the row that reads <paramref name="rowWords"/>, or the one picked.</summary>
+    public void ClickOnRow(string label, string? rowWords = null)
+    {
+        if (rowWords != null) Select(rowWords);
+        foreach (var tools in GuideSectionShots.Below(_w).OfType<SMSModForge.View.Controls.RowTools>())
+        {
+            if (tools.TemplatedParent is not FrameworkElement { IsVisible: true } row
+                || row is not (ListBoxItem { IsSelected: true } or TreeViewItem { IsSelected: true })) continue;
+            tools.Visibility = Visibility.Visible;
+            Settle();
+            var button = tools.Children.OfType<Button>().FirstOrDefault(b => b.IsVisible && (b.ToolTip as string ?? "").Split('\n')[0].StartsWith(label, StringComparison.Ordinal));
+            if (button != null)
+            {
+                Press(button);
+                tools.ClearValue(UIElement.VisibilityProperty);
+                Settle();
+                Note($"click {label} on the row");
+                return;
+            }
+            tools.ClearValue(UIElement.VisibilityProperty);
+        }
+        throw Miss($"no \"{label}\" on a picked row", Screen());
+    }
+
     /// <summary>Choose an item of the window's menu: Menu("File", "Save").</summary>
     public void Menu(string top, params string[] path)
     {
@@ -427,7 +452,12 @@ internal sealed class UiDriver
             var rows = Enumerable.Range(0, combo.Items.Count)
                 .Select(i => (item: combo.Items[i], row: combo.ItemContainerGenerator.ContainerFromIndex(i) as ComboBoxItem))
                 .Where(x => x.row is not { Visibility: not Visibility.Visible }).ToList();
-            string Text((object item, ComboBoxItem? row) x) => x.row != null && TextOf(x.row) is { Length: > 0 } t ? t : x.item?.ToString() ?? "";
+            // A list that shows its stored words as others (an action's type in words, 2.0.0) by what it shows: its
+            // row holds the stored word, drawn or not.
+            string Text((object item, ComboBoxItem? row) x)
+                => x.item is string stored && SMSModForge.View.OptionNotes.GetShownAs(combo) is { Length: > 0 } field
+                    ? SMSModForge.Model.ParamSchema.ChoiceText(field, stored)
+                    : x.row != null && TextOf(x.row) is { Length: > 0 } t ? t : x.item?.ToString() ?? "";
             var hit = rows.FirstOrDefault(x => Same(Text(x), option));
             if (hit.item == null) hit = rows.FirstOrDefault(x => Names(Text(x), option) || Text(x).StartsWith(option, StringComparison.OrdinalIgnoreCase));
             // A row that holds the words among its own ("New Place" in "This pack — New Place"), when only one does:
@@ -569,7 +599,9 @@ internal sealed class UiDriver
         _ => "",
     };
 
-    private static string Plain(string a) => StripIcon(a.Replace(" & ", " and ").Replace("…", "...").Replace("−", "-").Replace("_", "")
+    /// <summary>Words as a person reads them: a heading in spaced capitals (2.0.0, SpacedCapsConverter's hair
+    /// spaces between letters) reads as its word.</summary>
+    private static string Plain(string a) => StripIcon(a.Replace("\u200A", "").Replace(" & ", " and ").Replace("…", "...").Replace("−", "-").Replace("_", "")
                                              .Trim().TrimEnd(':').Trim());
 
     /// <summary>A pictograph in front of the words ("⚒ ModForge") is read past, as a person reads the word.</summary>

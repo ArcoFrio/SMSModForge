@@ -348,7 +348,7 @@ public sealed class CharacterPanelFollowsTests
             Assert.True(happyKey.IsEnabled);
 
             var removes = Descendants<Button>(window)
-                .Where(b => b.DataContext is ActorExpressionViewModel && (b.Content as string) == "−").ToList();
+                .Where(b => b.DataContext is ActorExpressionViewModel && ReferenceEquals(b.Style, window.FindResource("DeleteButton"))).ToList();
             Assert.False(removes.Single(b => ((ActorExpressionViewModel)b.DataContext).Key == "neutral").IsVisible);
             Assert.True(removes.Single(b => ((ActorExpressionViewModel)b.DataContext).Key == "Happy").IsVisible);
         });
@@ -383,7 +383,7 @@ public sealed class CharacterPanelFollowsTests
 
         Assert.Equal("This pack", (string)groups[0].Name);
         var pack = groups.Single(g => (string)g.Name == "This pack");
-        var game = groups.Single(g => (string)g.Name == "The game's own");
+        var game = groups.Single(g => (string)g.Name == OptionGroups.GamesOwn);
 
         Assert.Contains(mine, pack.Items.Cast<string>());
         Assert.Contains(CharacterDef.PlayerKey, game.Items.Cast<string>(), System.StringComparer.OrdinalIgnoreCase);
@@ -420,7 +420,18 @@ public sealed class CharacterPanelFollowsTests
 
             _out.WriteLine("headings: " + string.Join(" | ", headings));
             Assert.Contains("This pack", headings);
-            Assert.Contains("The game's own", headings);
+            Assert.Contains(OptionGroups.GamesOwn, headings);
+
+            // As drawn (2.0.0, Arco's visual round): the pack's heading is the pack's name, the game's is "Vanilla".
+            // Control: the heading as filed ("This pack") is not what is drawn.
+            var drawn = Descendants<GroupItem>(popup.Child)
+                .Where(g => g.IsVisible)
+                .Select(g => Descendants<TextBlock>(g).FirstOrDefault(t => t.IsVisible)?.Text)
+                .ToList();
+            _out.WriteLine("drawn: " + string.Join(" | ", drawn));
+            Assert.Contains(vm.PackName, drawn);
+            Assert.Contains("Vanilla", drawn);
+            Assert.DoesNotContain("This pack", drawn);
         });
     }
 

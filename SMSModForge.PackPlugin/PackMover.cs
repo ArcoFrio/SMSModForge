@@ -6,7 +6,8 @@ namespace SMSModForge.PackPlugin
     /// Eases a transform's <em>world</em> position from where it started to a
     /// target over a fixed duration with a smoothstep curve (ease-in AND
     /// ease-out), then <em>holds</em> it there every <c>LateUpdate</c> — the
-    /// component behind the <c>MoveGameObject</c> dialogue action.
+    /// component behind the <c>MoveGameObject</c> dialogue action, Animate's
+    /// Move since 2.0.0.
     /// <para/>
     /// World position (not local): the original the host mod pan moved
     /// <c>transform.position</c>, and the levels live under a parent scaled
@@ -39,10 +40,32 @@ namespace SMSModForge.PackPlugin
         private bool _initialized;
         private bool _running;
         private bool _releaseOnArrive;
+        /// <summary>Played once (2.0.0): the seconds it stays before it goes back; below 0 it is not going back.</summary>
+        private float _stays = -1f;
+        private bool _backHome;
+        private Vector3 _backTo;
 
         /// <summary>Move to <paramref name="worldTarget"/> and hold it.</summary>
         public void MoveTo(Vector3 worldTarget, float duration)
             => Begin(worldTarget, duration, releaseOnArrive: false);
+
+        /// <summary>Move there, stay for a while, and go back to where it was: held there if a move had it there, else to
+        /// its own place, which is let go.</summary>
+        public void MoveThereAndBack(Vector3 worldTarget, float duration, float stays)
+        {
+            bool held = _running && !_releaseOnArrive && _stays < 0f;
+            Vector3 was = _current;
+            Begin(worldTarget, duration, releaseOnArrive: false);
+            _stays = Mathf.Max(0f, stays);
+            _backHome = !held;
+            _backTo = was;
+        }
+
+        /// <summary>Stays where it is now, held.</summary>
+        public void Stay()
+        {
+            if (_running) Begin(_current, 0f, releaseOnArrive: false);
+        }
 
         /// <summary>Return to the position captured before the first move, then
         /// release control so the object's own behaviour (parallax) resumes.</summary>
@@ -64,6 +87,7 @@ namespace SMSModForge.PackPlugin
             _duration = Mathf.Max(0.0001f, duration);
             _elapsed = 0f;
             _releaseOnArrive = releaseOnArrive;
+            _stays = -1f;
             _running = true;
             enabled = true;
         }
@@ -97,6 +121,13 @@ namespace SMSModForge.PackPlugin
                 _current = _target;                 // hold (beats parallax)
             }
             transform.position = _current;
+
+            if (_stays >= 0f && _elapsed >= _duration)
+            {
+                if (_stays > 0f) { _stays = Mathf.Max(0f, _stays - Time.deltaTime); return; }
+                if (_backHome) MoveHome(_duration); else MoveTo(_backTo, _duration);
+                return;
+            }
 
             if (_elapsed >= _duration && _releaseOnArrive)
             {

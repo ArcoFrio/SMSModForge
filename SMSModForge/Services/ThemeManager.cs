@@ -65,8 +65,33 @@ public sealed class ThemeDef : ObservableObject
     public string Control { get; init; } = "#FFFFFF";
     /// <summary>Words.</summary>
     public string Text { get; init; } = "#1F1F1F";
-    /// <summary>What is selected, focused, open; the main button.</summary>
+    /// <summary>
+    /// The theme's accent: what is selected is circled in it, what is focused or on is drawn in it, the main button
+    /// is filled with it, and on a dark EX theme it is the glow. Always the theme's own (a colour picked apart from
+    /// the theme, 2.0.0's Marker menu, was taken out before release: Arco, "always make it the theme's own").
+    /// </summary>
     public string Accent { get; init; } = "#005FB8";
+
+    // ── What makes a theme a material rather than a colour (2026-12-09) ──────────────────────────────
+    // The author: "the available themes are too set on the specific colors for them, so theme changes feel like
+    // full color changes instead of a difference of theme". The editor became a light table (impeccable's
+    // decision page, Arco's pick): every theme is a photographic material - a table, its panels, their light and
+    // edges, the film's own print.
+
+    /// <summary>Numbers - counts, values, sizes, frame rates - printed as film's edge print is.</summary>
+    public string EdgePrint { get; init; } = "#9A5800";
+    /// <summary>The film border a preview sits in - and the ground a bust is drawn on when no room is behind it, so
+    /// every built-in theme keeps it dark, as the #222 it replaced (2.0.0): art judged over white or yellow looks
+    /// other than it does in the game.</summary>
+    public string Rebate { get; init; } = "#0B0A0F";
+    /// <summary>Corners, in pixels: Classic's rounding, EX's cut.</summary>
+    public double Corner { get; init; } = 3;
+    /// <summary>How lit the panels are, 0-1: a light table's panels have a bright edge, a darkroom's marker glows.</summary>
+    public double Light { get; init; }
+    /// <summary>Grain over the table, 0-1: paper, a cyanotype's fibre, film.</summary>
+    public double Grain { get; init; }
+    /// <summary>How firmly panels and boxes are ruled, 0-1: faint lines on a light table, ink on a proof sheet.</summary>
+    public double Rules { get; init; } = 0.4;
 
     // Worked out when not given.
     public string? ChromeText { get; init; }
@@ -112,6 +137,10 @@ public static class ThemeManager
     public const string KeyAccent = "Theme.Accent";
     public const string KeyAccentHover = "Theme.AccentHover";
     public const string KeyAccentSoft = "Theme.AccentSoft";
+    /// <summary>Words and icons in the marker's colour - the start page's icons, a step's number, a changed row's
+    /// dot - moved only as far as reading on every ground they sit on needs (2.0.0): drawn as it is, the logo's pink
+    /// read at 3.3 to 1 on its own wash.</summary>
+    public const string KeyAccentInk = "Theme.AccentInk";
     public const string KeyOnAccent = "Theme.OnAccent";
     /// <summary>The accent as words - a link, a count - darkened or lightened
     /// until it reads on a panel.</summary>
@@ -146,6 +175,41 @@ public static class ThemeManager
     /// accent for an EX theme, and its words.</summary>
     public const string KeyStatusBar = "Theme.StatusBar";
     public const string KeyStatusBarText = "Theme.StatusBarText";
+
+    /// <summary>The china marker that circles what is selected (2026-12-09): the accent, held to 3:1 against the
+    /// panels and boxes it is drawn on, as a line that shows what something is must be.</summary>
+    public const string KeyMarker = "Theme.Marker";
+    /// <summary>Numbers as edge print, and the same on a preview's film border.</summary>
+    public const string KeyEdgePrint = "Theme.EdgePrint";
+    public const string KeyRebate = "Theme.Rebate";
+    public const string KeyRebateText = "Theme.RebateText";
+    /// <summary>Words set on the rebate - a home banner's title and lines (2.0.0): white, pushed until it reads on a
+    /// rebate of one's own, which can be any colour.</summary>
+    public const string KeyRebateTitle = "Theme.RebateTitle";
+    /// <summary>A panel's lit edge: brighter than the panel on a light table, the plain border where nothing is lit.</summary>
+    public const string KeyPanelEdge = "Theme.PanelEdge";
+    /// <summary>Classic's open tab's light (2.0.0): the glass under the lit sheet glowing round its edge - white on a
+    /// light table, a dim glow of the words' colour on a dark one, nothing where the material is not lit. A bar in the
+    /// marker along the tab's top before.</summary>
+    public const string KeyTabLight = "Theme.TabLight";
+    /// <summary>The theme's corners, as resources: Classic's rounding (CornerRadius), small and large, and EX's cut (double).</summary>
+    public const string KeyCorner = "Theme.Corner";
+    public const string KeyCornerSmall = "Theme.CornerSmall";
+    /// <summary>The theme's corners down a card's left side only: a picture down the left of a rounded card (2.0.0).</summary>
+    public const string KeyCornerLeft = "Theme.CornerLeft";
+    public const string KeyCut = "Ex.Cut";
+    /// <summary>How round the marker's outline turns (MarkerRing.Radius, 2.0.0): the rows' own corner.</summary>
+    public const string KeyRingRadius = "Theme.RingRadius";
+    /// <summary>The film border round a preview with the material's grain in it (a tiled brush): the one place grain
+    /// shows. Across the whole window it was too busy (Arco, 2026-12-09).</summary>
+    public const string KeyRebateFill = "Theme.RebateFill";
+    /// <summary>The font numbers are printed in.</summary>
+    public const string KeyEdgeFont = "Theme.EdgeFont";
+    /// <summary>A tab badge's number, on the danger, warning or muted colour the badge is filled with. The window's
+    /// colour before 2.0.0 - which on the light table's grey read 3.9:1 on the red.</summary>
+    public const string KeyBadgeText = "Theme.BadgeText";
+    /// <summary>The line over the status bar: the border in Classic, the marker in EX.</summary>
+    public const string KeyStatusRule = "Theme.StatusRule";
 
     /// <summary>Background for a GameObject row the vanilla level owns, and for
     /// one the pack has actually altered. Derived from the theme's own Surface
@@ -216,6 +280,12 @@ public static class ThemeManager
         (KeyWarning, new[] { KeySurface, KeyControl }),
         (KeySuccess, new[] { KeySurface, KeyControl }),
         (KeyToolTipText, new[] { KeyToolTip }),
+        (KeyEdgePrint, new[] { KeySurface, KeyControl, KeyWindow, KeyChrome, KeyAccentSoft }),
+        (KeyRebateText, new[] { KeyRebate }),
+        (KeyRebateTitle, new[] { KeyRebate }),
+        (KeyBadgeText, new[] { KeyDanger, KeyWarning, KeyTextMuted }),
+        (KeyAccentInk, new[] { KeySurface, KeyControl, KeyWindow, KeyChrome, KeySurfaceAlt, KeyAccentSoft, KeySelection,
+                               KeyHover, KeyButton }),
     };
 
     /// <summary>What a text colour must reach. OnAccent is black or white,
@@ -239,50 +309,101 @@ public static class ThemeManager
     }
 
     // ── The catalogue ───────────────────────────────────────────────────
-    // Light first, then dark; "Light" is the default and the fallback. The
-    // first ten names are the themes ModForge has had since 1.1, kept so a
-    // saved choice still finds its theme - reworked, not replaced.
+    // Forty themes, ten to each look's light and dark (Arco, 2026-12-09: "at least 10 themes for each light mode, in
+    // each UI type"). The thirty-two of 1.10.1 are here under their own ids and names, so whoever chose one finds it
+    // again; each is redrawn as a material rather than a colour poured over everything (Arco: theme changes felt like
+    // "full color changes instead of a difference of theme"): the colour is in the table (Window), the bars, the
+    // film border, the edge print and the accent, the panels on the table are near neutral, and the corners, the
+    // light, the grain and the lines differ from theme to theme. The accent is each theme's own: what is selected is
+    // circled in it (the person's own marker colour, chosen apart from the theme, was taken out the same day).
+    // Light table is the sketch Arco picked (.impeccable/mocks/decision/lighttable.png), Classic's half; Neon is
+    // its EX half.
     public static IReadOnlyList<ThemeDef> All { get; } = new[]
     {
-        // Light
-        new ThemeDef { Name = "Light",     Window = "#F3F3F3", Chrome = "#E8E8E8", Surface = "#FFFFFF", Control = "#FFFFFF", Text = "#1F1F1F", Accent = "#005FB8" },
-        new ThemeDef { Name = "Slate",     Window = "#E9EEF3", Chrome = "#D3DCE6", Surface = "#F7F9FB", Control = "#FFFFFF", Text = "#1B2733", Accent = "#3B6EA8" },
-        new ThemeDef { Name = "Forest",    Window = "#E8EFE5", Chrome = "#D0E0C8", Surface = "#F6FAF4", Control = "#FFFFFF", Text = "#1E2C1B", Accent = "#2E7D32" },
-        new ThemeDef { Name = "Plum",      Window = "#EFE9F3", Chrome = "#DDCDE6", Surface = "#FAF6FC", Control = "#FFFFFF", Text = "#2A1E30", Accent = "#7B3FA0" },
-        new ThemeDef { Name = "Ocean",     Window = "#E4EFF1", Chrome = "#C8DFE3", Surface = "#F4FAFB", Control = "#FFFFFF", Text = "#13292D", Accent = "#00838F" },
-        new ThemeDef { Name = "Sandstone", Window = "#F3ECD9", Chrome = "#E5D8B9", Surface = "#FDF6E3", Control = "#FFFBEF", Text = "#3B3021", Accent = "#B5651D" },
-        new ThemeDef { Name = "Rose",      Window = "#F6EAED", Chrome = "#EACCD4", Surface = "#FDF5F7", Control = "#FFFFFF", Text = "#31191F", Accent = "#B4325A" },
-        new ThemeDef { Name = "Paper",     Window = "#F2EFE8", Chrome = "#E3DED2", Surface = "#FBF9F4", Control = "#FFFFFF", Text = "#2B2622", Accent = "#C0392B" },
-        new ThemeDef { Name = "Daylight",  Window = "#EDF1F6", Chrome = "#D9E2EC", Surface = "#FFFFFF", Control = "#FFFFFF", Text = "#1C2430", Accent = "#D46A00" },
-        // Dark
-        new ThemeDef { Name = "Dark",       IsDark = true, Window = "#1E1E1E", Chrome = "#181818", Surface = "#252526", Control = "#313131", Text = "#D4D4D4", Accent = "#0078D4" },
-        new ThemeDef { Name = "Midnight",   IsDark = true, Window = "#0F1724", Chrome = "#0A101A", Surface = "#152033", Control = "#1C2A40", Text = "#DCE6F2", Accent = "#4FC3F7" },
-        new ThemeDef { Name = "Carbon",     IsDark = true, Window = "#121212", Chrome = "#0A0A0A", Surface = "#1B1B1B", Control = "#252525", Text = "#E6E6E6", Accent = "#D4A72C" },
-        new ThemeDef { Name = "Graphite",   IsDark = true, Window = "#21252B", Chrome = "#1B1E23", Surface = "#282C34", Control = "#2F343D", Text = "#C9CFD9", Accent = "#61AFEF" },
-        new ThemeDef { Name = "Nightshade", IsDark = true, Window = "#21222C", Chrome = "#191A21", Surface = "#282A36", Control = "#343746", Text = "#F8F8F2", Accent = "#BD93F9" },
-        new ThemeDef { Name = "Fjord",      IsDark = true, Window = "#2B303B", Chrome = "#242933", Surface = "#323845", Control = "#3B4252", Text = "#ECEFF4", Accent = "#88C0D0" },
-        new ThemeDef { Name = "Ember",      IsDark = true, Window = "#1E1F1C", Chrome = "#171814", Surface = "#272822", Control = "#33342D", Text = "#F8F8F2", Accent = "#FD971F" },
-        new ThemeDef { Name = "DeepSea",    IsDark = true, Window = "#00212B", Chrome = "#001A22", Surface = "#002B36", Control = "#073642", Text = "#E3E9E6", Accent = "#2AA198" },
-        new ThemeDef { Name = "Moss",       IsDark = true, Window = "#161D17", Chrome = "#111712", Surface = "#1C251D", Control = "#243026", Text = "#DCE8D9", Accent = "#8BC34A" },
-        new ThemeDef { Name = "Wine",       IsDark = true, Window = "#1E1418", Chrome = "#160E11", Surface = "#26191F", Control = "#321F28", Text = "#F0E1E6", Accent = "#E0607E" },
-        // EX (1.8.0): near-black bases with one loud accent, and two light
-        // ones with the same loudness on a cool and a warm paper.
-        new ThemeDef { Name = "Frost", IsEx = true, Window = "#EBEEF5", Chrome = "#DDE2EC", Surface = "#F8F9FC", Control = "#FFFFFF", Text = "#141826", Accent = "#5B2EFF" },
-        new ThemeDef { Name = "Volt",  IsEx = true, Window = "#F1F1EA", Chrome = "#E3E4D8", Surface = "#FBFBF5", Control = "#FFFFFF", Text = "#191B12", Accent = "#D4006E" },
-        // More of both (the author, 1.8.0: "a lot less themes than the normal
-        // variant"), placed round the colour wheel where EX had none, so each
-        // Classic theme has an EX one near it to be moved to (ExEquivalent).
-        new ThemeDef { Name = "Cobalt", IsEx = true, Window = "#EAF0F7", Chrome = "#DCE5F0", Surface = "#F7FAFD", Control = "#FFFFFF", Text = "#0F1A2A", Accent = "#0062FF" },
-        new ThemeDef { Name = "Mint",   IsEx = true, Window = "#E9F2EE", Chrome = "#D8E8E0", Surface = "#F6FBF8", Control = "#FFFFFF", Text = "#10211A", Accent = "#00A86B" },
-        new ThemeDef { Name = "Solar",  IsEx = true, Window = "#F5F0E6", Chrome = "#EAE1D0", Surface = "#FCF9F2", Control = "#FFFFFF", Text = "#22190E", Accent = "#F26A00" },
-        new ThemeDef { Name = "Neon",  IsEx = true, IsDark = true, Window = "#0E0B13", Chrome = "#08060C", Surface = "#16121D", Control = "#1E1927", Text = "#ECE8F4", Accent = "#FF2E63" },
-        new ThemeDef { Name = "Pulse", IsEx = true, IsDark = true, Window = "#081016", Chrome = "#04090D", Surface = "#0E1820", Control = "#14222C", Text = "#E2F1F7", Accent = "#00E0FF" },
-        new ThemeDef { Name = "Venom", IsEx = true, IsDark = true, Window = "#0B0F0B", Chrome = "#060906", Surface = "#121812", Control = "#19221A", Text = "#E5F1E1", Accent = "#9BF22E" },
-        new ThemeDef { Name = "Blaze", IsEx = true, IsDark = true, Window = "#110C08", Chrome = "#0B0805", Surface = "#1A130D", Control = "#241A12", Text = "#F4EADD", Accent = "#FF8A1F" },
-        new ThemeDef { Name = "Phantom", IsEx = true, IsDark = true, Window = "#0D0B14", Chrome = "#08070D", Surface = "#15121F", Control = "#1D1929", Text = "#ECE7F7", Accent = "#A855FF" },
-        new ThemeDef { Name = "Abyss",   IsEx = true, IsDark = true, Window = "#070B14", Chrome = "#04070D", Surface = "#0C1220", Control = "#121A2C", Text = "#E1E8F7", Accent = "#2F7BFF" },
-        new ThemeDef { Name = "Aurum",   IsEx = true, IsDark = true, Window = "#0E0D09", Chrome = "#090805", Surface = "#17150E", Control = "#201D13", Text = "#F2ECD9", Accent = "#FFC233" },
-        new ThemeDef { Name = "Jade",    IsEx = true, IsDark = true, Window = "#08100E", Chrome = "#050A09", Surface = "#0E1916", Control = "#14221E", Text = "#DFF2EC", Accent = "#1DE9B6" },
+        // Classic, light
+        new ThemeDef { Name = "Light",      Window = "#E2E4E9", Chrome = "#F4F5F7", Surface = "#FFFFFF", Control = "#FFFFFF", Text = "#1B1C21", Accent = "#005FB8",
+                       EdgePrint = "#2E5C99", Rebate = "#111318", Corner = 6, Light = 0.33, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "LightTable", Window = "#D6D7DE", Chrome = "#F2F2F5", Surface = "#FBFBFD", Control = "#FFFFFF", Text = "#1D1C24", Accent = "#F04E92",
+                       EdgePrint = "#9A5800", Rebate = "#0B0A0F", Corner = 2, Light = 1, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Slate",      Window = "#CCD3DC", Chrome = "#E4E8EE", Surface = "#F8FAFC", Control = "#FFFFFF", Text = "#18212B", Accent = "#3B6EA8",
+                       EdgePrint = "#1F4E85", Rebate = "#10161E", Corner = 4, Light = 0.66, Grain = 0.32, Rules = 0.69 },
+        new ThemeDef { Name = "Forest",     Window = "#CED7C8", Chrome = "#E5EAE0", Surface = "#FAFBF8", Control = "#FFFFFF", Text = "#1C2619", Accent = "#2E7D32",
+                       EdgePrint = "#6B5A1E", Rebate = "#0E140C", Corner = 6, Light = 0.66, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "Plum",       Window = "#D8D0DE", Chrome = "#EDE7F1", Surface = "#FCFAFD", Control = "#FFFFFF", Text = "#251B2B", Accent = "#7B3FA0",
+                       EdgePrint = "#8A3D6B", Rebate = "#120C16", Corner = 8, Light = 0.66, Grain = 0.32, Rules = 0.05 },
+        new ThemeDef { Name = "Ocean",      Window = "#C9D9DC", Chrome = "#E2ECEE", Surface = "#F8FBFB", Control = "#FFFFFF", Text = "#12262A", Accent = "#00838F",
+                       EdgePrint = "#0B6177", Rebate = "#061418", Corner = 10, Light = 0.66, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Sandstone",  Window = "#DDD3C0", Chrome = "#EEE7D9", Surface = "#FDFAF3", Control = "#FFFDF8", Text = "#33291C", Accent = "#B5651D",
+                       EdgePrint = "#8A4B12", Rebate = "#17110A", Corner = 2, Light = 0.33, Grain = 0.64, Rules = 0.69 },
+        new ThemeDef { Name = "Rose",       Window = "#DDCDD3", Chrome = "#F1E6E9", Surface = "#FDF9FA", Control = "#FFFFFF", Text = "#2E1A20", Accent = "#B4325A",
+                       EdgePrint = "#8E3A2E", Rebate = "#160A0E", Corner = 12, Light = 1, Grain = 0, Rules = 0.05 },
+        new ThemeDef { Name = "Paper",      Window = "#E3DED3", Chrome = "#D7D1C4", Surface = "#F1EDE4", Control = "#FAF8F3", Text = "#141414", Accent = "#C0392B",
+                       EdgePrint = "#3A3A3A", Rebate = "#141414", Corner = 0, Light = 0, Grain = 0.64, Rules = 1 },
+        new ThemeDef { Name = "Daylight",   Window = "#E4E9F1", Chrome = "#D8DEE8", Surface = "#FFFFFF", Control = "#FFFFFF", Text = "#1A2130", Accent = "#D46A00",
+                       EdgePrint = "#2A5BC8", Rebate = "#15171C", Corner = 8, Light = 0.66, Grain = 0, Rules = 0.69 },
+        // Classic, dark
+        new ThemeDef { Name = "Dark",       IsDark = true, Window = "#141416", Chrome = "#0E0E10", Surface = "#222225", Control = "#2B2B2F", Text = "#E4E4E8", Accent = "#3794FF",
+                       EdgePrint = "#E2B04A", Rebate = "#000000", Corner = 4, Light = 0.66, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Midnight",   IsDark = true, Window = "#0C1B2E", Chrome = "#081322", Surface = "#1A2028", Control = "#212833", Text = "#E2EAF4", Accent = "#4FC3F7",
+                       EdgePrint = "#9FD0FF", Rebate = "#04101E", Corner = 2, Light = 0.33, Grain = 0.32, Rules = 0.69 },
+        new ThemeDef { Name = "Carbon",     IsDark = true, Window = "#101010", Chrome = "#090909", Surface = "#1E1E1E", Control = "#272727", Text = "#ECECEC", Accent = "#D4A72C",
+                       EdgePrint = "#FF9A3C", Rebate = "#000000", Corner = 0, Light = 0.33, Grain = 0, Rules = 0.69 },
+        new ThemeDef { Name = "Graphite",   IsDark = true, Window = "#1A1D22", Chrome = "#15181C", Surface = "#262A31", Control = "#2E333B", Text = "#CDD3DD", Accent = "#61AFEF",
+                       EdgePrint = "#E5C07B", Rebate = "#0B0D10", Corner = 6, Light = 0.33, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Nightshade", IsDark = true, Window = "#1C1B26", Chrome = "#15141D", Surface = "#28293A", Control = "#323446", Text = "#F8F8F2", Accent = "#BD93F9",
+                       EdgePrint = "#FFB86C", Rebate = "#0D0C14", Corner = 8, Light = 0.66, Grain = 0, Rules = 0.05 },
+        new ThemeDef { Name = "Fjord",      IsDark = true, Window = "#242933", Chrome = "#1E222A", Surface = "#2E3440", Control = "#3B4252", Text = "#ECEFF4", Accent = "#88C0D0",
+                       EdgePrint = "#EBCB8B", Rebate = "#191C23", Corner = 6, Light = 0, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "Ember",      IsDark = true, Window = "#1A1A17", Chrome = "#141411", Surface = "#272822", Control = "#31322B", Text = "#F8F8F2", Accent = "#FD971F",
+                       EdgePrint = "#E6DB74", Rebate = "#0E0E0B", Corner = 2, Light = 0.66, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "DeepSea",    IsDark = true, Window = "#00212B", Chrome = "#001A22", Surface = "#14262B", Control = "#1B3036", Text = "#E3E9E6", Accent = "#2AA198",
+                       EdgePrint = "#D6A520", Rebate = "#00141A", Corner = 4, Light = 0.33, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "Moss",       IsDark = true, Window = "#121A13", Chrome = "#0D130E", Surface = "#1D221E", Control = "#252B26", Text = "#DCE8D9", Accent = "#8BC34A",
+                       EdgePrint = "#C9B458", Rebate = "#070B07", Corner = 10, Light = 0.33, Grain = 0.64, Rules = 0.37 },
+        new ThemeDef { Name = "Wine",       IsDark = true, Window = "#1C1115", Chrome = "#150C10", Surface = "#241D20", Control = "#2D2428", Text = "#F0E1E6", Accent = "#E0607E",
+                       EdgePrint = "#E8A87C", Rebate = "#0E0609", Corner = 12, Light = 0.66, Grain = 0.32, Rules = 0.05 },
+        // EX, light
+        new ThemeDef { Name = "Frost",   IsEx = true, Window = "#E3E6EF", Chrome = "#D6DAE6", Surface = "#F7F8FB", Control = "#FFFFFF", Text = "#12131C", Accent = "#5B2EFF",
+                       EdgePrint = "#A35600", Rebate = "#0B0A0F", Corner = 8, Light = 0.33, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Volt",    IsEx = true, Window = "#E9EAE2", Chrome = "#DCDDD0", Surface = "#FBFBF6", Control = "#FFFFFF", Text = "#191B12", Accent = "#D4006E",
+                       EdgePrint = "#5F6200", Rebate = "#141410", Corner = 4, Light = 0, Grain = 0, Rules = 0.69 },
+        new ThemeDef { Name = "Cobalt",  IsEx = true, Window = "#E0E7F1", Chrome = "#D2DCEA", Surface = "#F7FAFD", Control = "#FFFFFF", Text = "#0F1A2A", Accent = "#0062FF",
+                       EdgePrint = "#B84A00", Rebate = "#0A1020", Corner = 10, Light = 0.33, Grain = 0, Rules = 0.69 },
+        new ThemeDef { Name = "Mint",    IsEx = true, Window = "#DFEAE4", Chrome = "#CFDFD6", Surface = "#F6FBF8", Control = "#FFFFFF", Text = "#10211A", Accent = "#00A86B",
+                       EdgePrint = "#9A5800", Rebate = "#06120D", Corner = 6, Light = 0.33, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "Solar",   IsEx = true, Window = "#EFE7D8", Chrome = "#E4D9C4", Surface = "#FCF9F2", Control = "#FFFFFF", Text = "#22190E", Accent = "#F26A00",
+                       EdgePrint = "#9C3D00", Rebate = "#140C05", Corner = 12, Light = 0.66, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Sakura",  IsEx = true, Window = "#EEE6EA", Chrome = "#E3D7DD", Surface = "#FDFAFB", Control = "#FFFFFF", Text = "#1F151A", Accent = "#E0307F",
+                       EdgePrint = "#A35600", Rebate = "#0B0A0F", Corner = 14, Light = 0.66, Grain = 0, Rules = 0.05 },
+        new ThemeDef { Name = "Glacier", IsEx = true, Window = "#E2EEF2", Chrome = "#D3E4EA", Surface = "#F8FCFD", Control = "#FFFFFF", Text = "#0E1E24", Accent = "#0090BA",
+                       EdgePrint = "#2D4F9E", Rebate = "#04131A", Corner = 6, Light = 1, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Coral",   IsEx = true, Window = "#F1E4E0", Chrome = "#E7D4CE", Surface = "#FFFAF8", Control = "#FFFFFF", Text = "#26140F", Accent = "#E8483B",
+                       EdgePrint = "#1F6F78", Rebate = "#170806", Corner = 10, Light = 0, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Citrus",  IsEx = true, Window = "#ECEEDC", Chrome = "#E0E3C8", Surface = "#FCFDF5", Control = "#FFFFFF", Text = "#1A1D0C", Accent = "#6A9000",
+                       EdgePrint = "#9A5800", Rebate = "#0F1104", Corner = 4, Light = 0.33, Grain = 0.32, Rules = 0.69 },
+        new ThemeDef { Name = "Chrome",  IsEx = true, Window = "#DEDFE2", Chrome = "#CFD0D4", Surface = "#FAFAFB", Control = "#FFFFFF", Text = "#111114", Accent = "#2B2B33",
+                       EdgePrint = "#A01E50", Rebate = "#000000", Corner = 2, Light = 1, Grain = 0, Rules = 1 },
+        // EX, dark: neon on near-black, each glowing in its own colour
+        new ThemeDef { Name = "Neon",    IsEx = true, IsDark = true, Window = "#0B0A0F", Chrome = "#050407", Surface = "#16151C", Control = "#0E0D13", Text = "#EDEBF2", Accent = "#FF4F9A",
+                       EdgePrint = "#FFB23E", Rebate = "#000000", Corner = 10, Light = 1, Grain = 0.32, Rules = 0.05 },
+        new ThemeDef { Name = "Pulse",   IsEx = true, IsDark = true, Window = "#071016", Chrome = "#03090D", Surface = "#121A1F", Control = "#0A1319", Text = "#E2F1F7", Accent = "#00E0FF",
+                       EdgePrint = "#FF6FE0", Rebate = "#000000", Corner = 14, Light = 0.66, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Venom",   IsEx = true, IsDark = true, Window = "#090D08", Chrome = "#050704", Surface = "#141814", Control = "#0C100C", Text = "#E5F1E1", Accent = "#9BF22E",
+                       EdgePrint = "#F2D22E", Rebate = "#000000", Corner = 6, Light = 1, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "Blaze",   IsEx = true, IsDark = true, Window = "#120A06", Chrome = "#0B0604", Surface = "#1C1715", Control = "#150E0A", Text = "#F4EADD", Accent = "#FF8A1F",
+                       EdgePrint = "#FF6A4D", Rebate = "#050102", Corner = 8, Light = 1, Grain = 0.64, Rules = 0.37 },
+        new ThemeDef { Name = "Phantom", IsEx = true, IsDark = true, Window = "#0C0914", Chrome = "#07050C", Surface = "#17141D", Control = "#0F0C17", Text = "#ECE7F7", Accent = "#A855FF",
+                       EdgePrint = "#5EE6FF", Rebate = "#000000", Corner = 12, Light = 1, Grain = 0, Rules = 0.37 },
+        new ThemeDef { Name = "Abyss",   IsEx = true, IsDark = true, Window = "#050A14", Chrome = "#03060D", Surface = "#11151D", Control = "#090D17", Text = "#E1E8F7", Accent = "#3D86FF",
+                       EdgePrint = "#FFB23E", Rebate = "#000000", Corner = 10, Light = 0.66, Grain = 0.64, Rules = 0.37 },
+        new ThemeDef { Name = "Aurum",   IsEx = true, IsDark = true, Window = "#0E0C07", Chrome = "#090704", Surface = "#1A1814", Control = "#12100B", Text = "#F2ECD9", Accent = "#FFC233",
+                       EdgePrint = "#F28C5B", Rebate = "#000000", Corner = 4, Light = 0.66, Grain = 0.32, Rules = 0.37 },
+        new ThemeDef { Name = "Jade",    IsEx = true, IsDark = true, Window = "#06100D", Chrome = "#030907", Surface = "#121A17", Control = "#0A1310", Text = "#DFF2EC", Accent = "#1DE9B6",
+                       EdgePrint = "#FFB23E", Rebate = "#000000", Corner = 8, Light = 1, Grain = 0.32, Rules = 0.69 },
+        new ThemeDef { Name = "Crimson", IsEx = true, IsDark = true, Window = "#100607", Chrome = "#0A0304", Surface = "#1B1516", Control = "#130A0C", Text = "#F6E1DE", Accent = "#FF3B47",
+                       EdgePrint = "#FFB23E", Rebate = "#050102", Corner = 6, Light = 0.66, Grain = 0.32, Rules = 0.69 },
+        new ThemeDef { Name = "Arctic",  IsEx = true, IsDark = true, Window = "#0A0E12", Chrome = "#05080B", Surface = "#161A1E", Control = "#0E1216", Text = "#EAF2F8", Accent = "#BFE3FF",
+                       EdgePrint = "#FFB23E", Rebate = "#000000", Corner = 14, Light = 1, Grain = 0, Rules = 0.69 },
     };
 
     public static ThemeDef Current { get; private set; } = All[0];
@@ -334,23 +455,41 @@ public static class ThemeManager
     /// everything else is worked out.
     /// </summary>
     public static ThemeDef MakeCustom(string name, bool ex, string window, string chrome, string surface,
-                                      string control, string text, string accent)
+                                      string control, string text, string accent, ThemeDef? material = null)
     {
         var back = Hex(window);
+        bool dark = Contrast(Colors.White, back) > Contrast(Colors.Black, back);
+        // What it is made of beyond its colours (2026-12-09): given, or - for a theme made before there was such a
+        // thing - the first built-in material of its look, light or dark.
+        var m = material ?? MaterialOf(ex, dark);
         return new ThemeDef
         {
-            Name = name, IsCustom = true, IsEx = ex,
-            IsDark = Contrast(Colors.White, back) > Contrast(Colors.Black, back),
+            Name = name, IsCustom = true, IsEx = ex, IsDark = dark,
             Window = window, Chrome = chrome, Surface = surface, Control = control, Text = text, Accent = accent,
+            EdgePrint = m.EdgePrint, Rebate = m.Rebate, Corner = Math.Clamp(m.Corner, 0, MaxCorner),
+            Light = Math.Clamp(m.Light, 0, 1), Grain = Math.Clamp(m.Grain, 0, 1), Rules = Math.Clamp(m.Rules, 0, 1),
         };
     }
 
-    /// <summary>The same theme with other colours, look or name - a theme is
-    /// never changed in place, so whatever holds the old one keeps a whole one.</summary>
+    /// <summary>The most a corner is rounded or cut, in pixels.</summary>
+    public const double MaxCorner = 14;
+
+    /// <summary>The built-in material a theme of one's own starts from when it has none: its look's first, light or dark.</summary>
+    internal static ThemeDef MaterialOf(bool ex, bool dark) => All.First(t => t.IsEx == ex && t.IsDark == dark);
+
+    /// <summary>The same theme with other colours, material, look or name - a theme is never changed in place, so
+    /// whatever holds the old one keeps a whole one.</summary>
     public static ThemeDef With(ThemeDef t, string? name = null, bool? ex = null, string? window = null, string? chrome = null,
-                                string? surface = null, string? control = null, string? text = null, string? accent = null)
+                                string? surface = null, string? control = null, string? text = null, string? accent = null,
+                                string? edgePrint = null, string? rebate = null, double? corner = null, double? light = null,
+                                double? grain = null, double? rules = null)
         => MakeCustom(name ?? t.Name, ex ?? t.IsEx, window ?? t.Window, chrome ?? t.Chrome, surface ?? t.Surface,
-                      control ?? t.Control, text ?? t.Text, accent ?? t.Accent);
+                      control ?? t.Control, text ?? t.Text, accent ?? t.Accent,
+                      new ThemeDef
+                      {
+                          EdgePrint = edgePrint ?? t.EdgePrint, Rebate = rebate ?? t.Rebate, Corner = corner ?? t.Corner,
+                          Light = light ?? t.Light, Grain = grain ?? t.Grain, Rules = rules ?? t.Rules,
+                      });
 
     /// <summary>A name no theme of one's own has yet: the name asked for, or
     /// it with a number after.</summary>
@@ -393,6 +532,28 @@ public static class ThemeManager
         public string Control { get; set; } = "";
         public string Text { get; set; } = "";
         public string Accent { get; set; } = "";
+        // 2026-12-09: what it is made of. Absent in a file written before, where the look's first material stands in.
+        public string? EdgePrint { get; set; }
+        public string? Rebate { get; set; }
+        public double? Corner { get; set; }
+        public double? Light { get; set; }
+        public double? Grain { get; set; }
+        public double? Rules { get; set; }
+    }
+
+    private static string? SolidHex(string text)
+        => ColorMath.TryParse(text.Trim(), out byte r, out byte g, out byte b, out _) ? $"#{r:X2}{g:X2}{b:X2}" : null;
+
+    /// <summary>A saved theme of one's own's material, what it lacks taken from its look's first.</summary>
+    private static ThemeDef MaterialFrom(CustomFile c)
+    {
+        var back = Hex(c.Window);
+        var m = MaterialOf(c.Ex, Contrast(Colors.White, back) > Contrast(Colors.Black, back));
+        return new ThemeDef
+        {
+            EdgePrint = SolidHex(c.EdgePrint ?? "") ?? m.EdgePrint, Rebate = SolidHex(c.Rebate ?? "") ?? m.Rebate,
+            Corner = c.Corner ?? m.Corner, Light = c.Light ?? m.Light, Grain = c.Grain ?? m.Grain, Rules = c.Rules ?? m.Rules,
+        };
     }
 
     /// <summary>Read the person's own themes. A colour that does not read
@@ -409,7 +570,7 @@ public static class ThemeManager
                 try
                 {
                     if (string.IsNullOrWhiteSpace(c.Name) || Custom.Any(t => string.Equals(t.Name, c.Name, StringComparison.OrdinalIgnoreCase))) continue;
-                    var theme = MakeCustom(c.Name.Trim(), c.Ex, c.Window, c.Chrome, c.Surface, c.Control, c.Text, c.Accent);
+                    var theme = MakeCustom(c.Name.Trim(), c.Ex, c.Window, c.Chrome, c.Surface, c.Control, c.Text, c.Accent, MaterialFrom(c));
                     _ = Palette(theme);   // every colour reads, or this one is skipped
                     Custom.Add(theme);
                 }
@@ -428,6 +589,7 @@ public static class ThemeManager
             {
                 Name = t.Name, Ex = t.IsEx, Window = t.Window, Chrome = t.Chrome, Surface = t.Surface,
                 Control = t.Control, Text = t.Text, Accent = t.Accent,
+                EdgePrint = t.EdgePrint, Rebate = t.Rebate, Corner = t.Corner, Light = t.Light, Grain = t.Grain, Rules = t.Rules,
             }).ToList(), Formatting.Indented));
         }
         catch (Exception) { /* best-effort, like the theme choice */ }
@@ -445,6 +607,8 @@ public static class ThemeManager
         bool dark = t.IsDark;
         Color window = Hex(t.Window), chrome = Hex(t.Chrome), surface = Hex(t.Surface),
               control = Hex(t.Control), text = Hex(t.Text), accent = Hex(t.Accent);
+        // How firmly lines are drawn: 0.55 to 1.45 times what a theme had before materials.
+        double rules = 0.55 + Math.Clamp(t.Rules, 0, 1) * 0.9;
         var p = new Dictionary<string, Color>();
 
         // Words sit on the accent - a Save button, a toggle that is in - in
@@ -470,8 +634,10 @@ public static class ThemeManager
         p[KeyText] = Readable(text, surface, control, vanillaSurface, changedSurface);
         p[KeyChromeText] = t.ChromeText is { } ct ? Hex(ct) : Readable(text, chrome);
         p[KeySurfaceAlt] = Blend(surface, text, dark ? 0.045 : 0.035);
-        p[KeyBorder] = t.Border is { } b ? Hex(b) : Blend(surface, text, dark ? 0.20 : 0.17);
-        p[KeyControlBorder] = Blend(control, text, dark ? 0.30 : 0.32);
+        p[KeyBorder] = t.Border is { } b ? Hex(b) : Blend(surface, text, (dark ? 0.20 : 0.17) * rules);
+        // A box stays a box on the faintest lines (forty themes, 2026-12-09: three at the lightest lines drew theirs
+        // at 1.48 to 1 on white).
+        p[KeyControlBorder] = Blend(control, text, Math.Clamp((dark ? 0.30 : 0.32) * rules, 0.24, 0.6));
         p[KeyHover] = Under(surface, text, dark ? 0.09 : 0.06, text);
         p[KeyTextMuted] = Readable(Blend(text, surface, 0.36), surface, control, p[KeySurfaceAlt], window, chrome, vanillaSurface, changedSurface);
         p[KeyTextDisabled] = Blend(text, surface, 0.55);
@@ -499,19 +665,22 @@ public static class ThemeManager
         // neutral tint when it has not - never the system's light grey.
         // The words in a selected row are the theme's own (a row's text is
         // not told it is selected), so the selection gives way to them.
-        var selection = t.Selection is { } s ? Hex(s) : Under(control, accent, dark ? 0.40 : 0.26, text);
+        // Fainter since the marker circles it (2026-12-09): a wash, the ring says which.
+        var selection = t.Selection is { } s ? Hex(s) : Under(control, accent, dark ? 0.26 : 0.15, text);
         p[KeySelection] = selection;
         p[KeySelectionText] = Readable(text, selection);
         p[KeySelectionInactive] = Under(control, text, dark ? 0.17 : 0.11, text);
         p[KeySelectionInactiveText] = Readable(text, p[KeySelectionInactive]);
 
-        // Tabs: the open one is the panel's colour under an accent bar; the
-        // rest sit back in the strip.
+        // Tabs: the open one is the panel's colour; the rest are words on the strip. Classic's strip is a band of
+        // its own a shade darker than the table (2.0.0, the sketch Arco picked: #C8C9D1 under a #D6D7DE table);
+        // EX's rail is the bars' colour.
+        var strip = t.IsEx ? chrome : dark ? Blend(window, Colors.Black, 0.3) : Blend(window, text, 0.07);
         p[KeyTabActive] = surface;
         p[KeyTabActiveText] = Readable(text, surface);
-        p[KeyTabInactive] = chrome;
-        p[KeyTabInactiveText] = Readable(Blend(p[KeyChromeText], chrome, 0.25), chrome);
-        p[KeyTabHover] = Blend(chrome, text, dark ? 0.10 : 0.07);
+        p[KeyTabInactive] = strip;
+        p[KeyTabInactiveText] = Readable(Blend(text, strip, 0.2), strip, Blend(strip, text, dark ? 0.10 : 0.07));
+        p[KeyTabHover] = Blend(strip, text, dark ? 0.10 : 0.07);
 
         p[KeyDanger] = Readable(dark ? Color.FromRgb(0xF4, 0x87, 0x71) : Color.FromRgb(0xC4, 0x2B, 0x1C), surface, control);
         p[KeyWarning] = Readable(dark ? Color.FromRgb(0xE9, 0xC4, 0x6A) : Color.FromRgb(0x9A, 0x67, 0x00), surface, control);
@@ -526,8 +695,33 @@ public static class ThemeManager
         p[KeyScrollThumbHover] = Blend(surface, text, dark ? 0.42 : 0.40);
         p[KeyToolTip] = dark ? Blend(chrome, text, 0.10) : Blend(control, chrome, 0.35);
         p[KeyToolTipText] = Readable(text, p[KeyToolTip]);
-        p[KeyStatusBar] = t.IsEx ? accent : chrome;
-        p[KeyStatusBarText] = t.IsEx ? p[KeyOnAccent] : p[KeyChromeText];
+        // The status bar (2.0.0, the sketch Arco picked): the bars' colour in Classic; in EX the panels', under a
+        // rule of the accent that glows (StatusRule, Ex.xaml).
+        p[KeyStatusBar] = t.IsEx ? surface : chrome;
+        p[KeyStatusBarText] = t.IsEx ? Readable(Blend(text, surface, 0.2), surface) : p[KeyChromeText];
+
+        // The light table (2026-12-09). The marker is a line that says what is selected: 3:1 against what it is
+        // drawn on, as WCAG asks of a line that carries meaning.
+        p[KeyMarker] = Visible(accent, control, surface, p[KeySelection]);
+        p[KeyEdgePrint] = Readable(Hex(t.EdgePrint), surface, control, window, chrome, p[KeyAccentSoft], p[KeyTabInactive]);
+        var rebate = Hex(t.Rebate);
+        p[KeyRebate] = rebate;
+        // On the rebate and on its grain's lightest specks: the measure takes the colour behind the words.
+        var specked = Grain.Furthest(t.Grain, rebate);
+        p[KeyRebateText] = Readable(Hex(t.EdgePrint), rebate, specked);
+        p[KeyRebateTitle] = Readable(Colors.White, rebate, specked);
+        // A lit panel's edge: toward white on a light table, a dim glow on a dark one; the plain border unlit.
+        double lit = Math.Clamp(t.Light, 0, 1);
+        p[KeyPanelEdge] = lit <= 0 ? p[KeyBorder]
+            : dark ? Blend(p[KeyBorder], text, 0.18 * lit)
+            : Blend(p[KeyBorder], Colors.White, lit);
+        p[KeyTabLight] = lit <= 0 ? Color.FromArgb(0, 0, 0, 0)
+            : dark ? Color.FromArgb((byte)Math.Round(110 * lit), text.R, text.G, text.B)
+            : Color.FromArgb((byte)Math.Round(255 * lit), 0xFF, 0xFF, 0xFF);
+        p[KeyStatusRule] = t.IsEx ? p[KeyMarker] : p[KeyBorder];
+        p[KeyBadgeText] = Readable(dark ? window : Colors.White, p[KeyDanger], p[KeyWarning], p[KeyTextMuted]);
+        p[KeyAccentInk] = Readable(accent, surface, control, window, chrome, p[KeySurfaceAlt], p[KeyAccentSoft], p[KeySelection],
+                                   p[KeyHover], p[KeyButton]);
 
         p[KeyVanillaSurface] = vanillaSurface;
         p[KeyChangedSurface] = changedSurface;
@@ -553,6 +747,7 @@ public static class ThemeManager
         var r = Application.Current.Resources;
         var p = PutColours(r, theme);
         r[KeyFontFamily] = theme.IsEx ? ExFont : NormalFont;
+        r[KeyEdgeFont] = EdgeFont;
         ApplyStructure(theme.IsEx);
 
         foreach (var t in All.Concat(Custom)) t.IsCurrent = ReferenceEquals(t, theme);
@@ -583,8 +778,21 @@ public static class ThemeManager
         // a blur rather than as light, and the words inside it lose their
         // sharp edges (the author, 1.8.0: "look more like blurs than actual
         // glow"); the accent border and underline say the same thing there.
-        r[KeyGlow] = theme.IsDark ? Glow(p[KeyAccent], 9, 0.7) : null;
-        r[KeyGlowSoft] = theme.IsDark ? Glow(p[KeyAccent], 6, 0.45) : null;
+        // At full strength on every dark theme: tying it to how lit a material is dimmed EX's neon until Arco saw
+        // "no light emanating from anything anymore, and I want it back" (2026-12-09).
+        // As strong as the sketch Arco picked draws it (a ring's halo 8 px of the accent at half strength round a
+        // box): the same halo round a 2 px line, as WPF draws it, needs nearly the whole of the colour to read.
+        r[KeyGlow] = theme.IsDark ? Glow(p[KeyAccent], 12, 1.0) : null;
+        r[KeyGlowSoft] = theme.IsDark ? Glow(p[KeyAccent], 9, 0.85) : null;
+
+        // The material's shape (2026-12-09): Classic's corners rounded, EX's cut, both from the theme.
+        double corner = Math.Clamp(theme.Corner, 0, MaxCorner);
+        r[KeyCorner] = new CornerRadius(theme.IsEx ? 0 : corner);
+        r[KeyCornerSmall] = new CornerRadius(theme.IsEx ? 0 : Math.Min(corner, 3));
+        r[KeyCornerLeft] = theme.IsEx ? new CornerRadius(0) : new CornerRadius(corner, 0, 0, corner);
+        r[KeyCut] = theme.IsEx ? Math.Max(2, corner) : 0.0;
+        r[KeyRingRadius] = theme.IsEx ? 0.0 : Math.Min(corner, 3);
+        r[KeyRebateFill] = Grain.Surface(theme.Grain, p[KeyRebate]);
         // A speaker's colour washing a node row (a pastel, usually) lifts a
         // dark row far more than a light one: half as strong on a dark theme.
         r[KeyWashOpacity] = theme.IsDark ? 0.5 : 1.0;
@@ -636,6 +844,9 @@ public static class ThemeManager
     /// system's for letters it does not have.</summary>
     private static FontFamily NormalFont => SystemFonts.MessageFontFamily;
     private static FontFamily ExFont => new("Bahnschrift, " + SystemFonts.MessageFontFamily.Source);
+    /// <summary>Edge print (2026-12-09): numbers in a mono face whose figures line up - Cascadia Mono where
+    /// Windows has it, Consolas on every Windows, then the system's.</summary>
+    private static FontFamily EdgeFont => new FontFamily("Cascadia Mono, Consolas, " + SystemFonts.MessageFontFamily.Source);
 
     private static ResourceDictionary? _ex;
     private static readonly Dictionary<object, object?> _normal = new();
@@ -742,8 +953,7 @@ public static class ThemeManager
         return (ExEquivalent(saved), true);
     }
 
-    /// <summary>The EX theme most like a Classic one: light for light, dark
-    /// for dark, and of those the accent nearest in hue.</summary>
+    /// <summary>The EX theme most like a Classic one: light for light, dark for dark, and the accent nearest in hue.</summary>
     public static ThemeDef ExEquivalent(ThemeDef theme)
     {
         if (theme.IsEx) return theme;
@@ -841,6 +1051,24 @@ public static class ThemeManager
     /// <paramref name="backgrounds"/>. A theme's words never come out
     /// unreadable on a surface somebody forgot to check.
     /// </summary>
+    /// <summary>
+    /// <paramref name="line"/> moved toward black or white only as far as it takes to stand 3:1 off every one of
+    /// <paramref name="backgrounds"/> - the measure WCAG gives a line that carries meaning (a ring round what is
+    /// selected), where words need 4.5. A marker the person picked keeps its own colour wherever it can.
+    /// </summary>
+    internal static Color Visible(Color line, params Color[] backgrounds)
+    {
+        const double needed = 3.0;
+        foreach (var toward in new[] { Luminance(line) >= Luminance(backgrounds[0]) ? Colors.White : Colors.Black,
+                                       Luminance(line) >= Luminance(backgrounds[0]) ? Colors.Black : Colors.White })
+            for (int step = 0; step <= 20; step++)
+            {
+                var c = Blend(line, toward, step * 0.05);
+                if (backgrounds.All(b => Contrast(c, b) >= needed)) return c;
+            }
+        return Readable(line, backgrounds);
+    }
+
     internal static Color Readable(Color ink, params Color[] backgrounds)
     {
         var leaning = Luminance(ink) >= Luminance(backgrounds[0]) ? Colors.White : Colors.Black;

@@ -22,6 +22,12 @@ namespace SMSModForge.Tests;
 ///   <item><c>gamecheck</c>, dialogue <c>music</c>: a 330 Hz tone as three
 ///   tracks at 50 %, 100 % and 200 %, switched to one after another. A track's
 ///   volume is plain gain: half, the same, twice.</item>
+///   <item><c>gamecheck</c>, dialogue <c>loops</c> (L3): a recording of 250, 750
+///   and 2250 Hz a second each, looping only its 750 Hz middle after the intro,
+///   then looping whole; a 500 Hz hum that comes up over 2 s while that goes down
+///   over 1.5 s; the game's KenMusic playing the looping-middle track at 60 %;
+///   the game's Music, which picks a random song of its own each time it comes
+///   on, playing a 1000 Hz tone of the pack's; then the game's Beach, its own.</item>
 ///   <item><c>gamecheck</c>, dialogue <c>timing</c>: step 1, a 1 s Wait, step 2,
 ///   a fade to black held 1 s, step 3 once covered (1 s later), a 1.5 s Wait,
 ///   then black with words, step 4 once covered (0.75 s later).</item>
@@ -145,6 +151,32 @@ public sealed class InGameCheckPacksTests : IDisposable
         Chain(music);
         pack.Dialogues.Add(music);
 
+        // L3 (2026-12-08): one recording in three parts told apart by pitch - an intro, the part that loops, an
+        // end - played as a track that loops only its middle, and as one that loops whole (the control); a hum
+        // that comes up while the music before it goes down; one of the game's tracks playing a pack track in its
+        // place; the game's Music, which sets a random song of its own each time it comes on, holding a pack
+        // track too; and the game's Beach, which nothing replaces, its own (the control).
+        Parts(Path.Combine(folder, "Audio", "parts.wav"), LoopIntroHz, LoopPartHz, LoopEndHz);
+        SoundCueMigrationTests.Tone(Path.Combine(folder, "Audio", "hum.wav"), 2.0, hz: HumHz);
+        SoundCueMigrationTests.Tone(Path.Combine(folder, "Audio", "hold.wav"), 2.0, hz: HoldHz);
+        pack.Music.Add(new MusicDef { Key = "Hold", DisplayName = "Hold", AudioPath = "Audio/hold.wav", Loop = true,
+                                      Replaces = SMSModForge.Model.VanillaMusic.Default });
+        pack.Music.Add(new MusicDef { Key = "LoopPart", DisplayName = "LoopPart", AudioPath = "Audio/parts.wav", Loop = true, LoopFrom = 1, LoopTo = 2 });
+        pack.Music.Add(new MusicDef { Key = "LoopWhole", DisplayName = "LoopWhole", AudioPath = "Audio/parts.wav", Loop = true });
+        pack.Music.Add(new MusicDef { Key = "FadeUp", DisplayName = "FadeUp", AudioPath = "Audio/hum.wav", Loop = true, FadeIn = FadeInSeconds, FadeOut = FadeOutSeconds });
+        pack.Music.Add(new MusicDef { Key = "Swap", DisplayName = "Swap", AudioPath = "Audio/parts.wav", Loop = true, LoopFrom = 1, LoopTo = 2,
+                                      Volume = SwapVolume, Replaces = SwappedTrack });
+        var loops = new DialogueDef { Key = "loops", DisplayName = "Loops" };
+        foreach (var (key, seconds) in new[] { ("LoopPart", 5f), ("LoopWhole", 4.5f), ("FadeUp", 4f), (SwappedTrack, 4.5f),
+                                                 (SMSModForge.Model.VanillaMusic.Default, 3f), (ControlTrack, 2.5f) })
+        {
+            var line = Line(loops.Nodes.Count + 1, key, seconds);
+            line.ActionsOnStart.Add(Act("SwitchMusic", ("music", key)));
+            loops.Nodes.Add(line);
+        }
+        Chain(loops);
+        pack.Dialogues.Add(loops);
+
         // K8: a line of the game's Josef's, then one of this pack's own Josef's.
         // K9: the first names both by token, and a key that is nobody's.
         var names = new DialogueDef { Key = "names", DisplayName = "Names" };
@@ -157,7 +189,7 @@ public sealed class InGameCheckPacksTests : IDisposable
 
         // Only ever started by the bridge: a conversation with nothing to wait
         // for starts itself, and took over another check's.
-        foreach (var d in new[] { sounds, timing, music, names })
+        foreach (var d in new[] { sounds, timing, music, loops, names })
             d.StartConditions.Add(new NodeConditionDef { Type = "VariableEquals", Params = { ["name"] = "step", ["value"] = "99" } });
 
         // One of the game's conversations, with a line of the pack's in it.
@@ -188,6 +220,29 @@ public sealed class InGameCheckPacksTests : IDisposable
         prism.Model.Nodes.Single(n => n.Id == RewrittenNode).Text = RewrittenLine;
         pack.Dialogues.Add(prism.Model);
         return pack;
+    }
+
+    /// <summary>L3: the pitches of the recording's intro, the part that loops and its end; the hum's.</summary>
+    internal const double LoopIntroHz = 250, LoopPartHz = 750, LoopEndHz = 2250, HumHz = 500, HoldHz = 1000;
+    /// <summary>L3's control: one of the game's tracks no pack replaces.</summary>
+    internal const string ControlTrack = "Beach";
+    /// <summary>L3: the hum's fades.</summary>
+    internal const double FadeInSeconds = 2, FadeOutSeconds = 1.5;
+    /// <summary>L3: the game's track the pack plays in place of (one the suite never plays otherwise), and the
+    /// pack track's volume there.</summary>
+    internal const string SwappedTrack = "KenMusic";
+    internal const float SwapVolume = 0.6f;
+
+    /// <summary>A recording of three seconds, one tone a second: each starts at a crossing and holds whole
+    /// cycles, so its second loops without a click.</summary>
+    private static void Parts(string file, params double[] hz)
+    {
+        const int rate = 44100;
+        var samples = new float[rate * hz.Length];
+        for (int part = 0; part < hz.Length; part++)
+            for (int i = 0; i < rate; i++)
+                samples[part * rate + i] = 0.37f * (float)Math.Sin(2 * Math.PI * hz[part] * i / rate);
+        new SMSModForge.Services.Audio.AudioData(new[] { samples }, rate).WriteWav(file);
     }
 
     /// <summary>K10: the game's line gamecheck rewrites (it said "What if Josef or Adrian

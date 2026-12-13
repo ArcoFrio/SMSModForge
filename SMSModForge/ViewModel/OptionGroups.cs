@@ -22,6 +22,15 @@ public static class OptionGroups
     public static string ThisPack => Loc.T("common.group.thisPack");
     public static string GamesOwn => Loc.T("common.group.gamesOwn");
 
+    /// <summary>
+    /// The pack, where a label names it: by its name, its Pack ID (2.0.0, Arco: "the pack's own" and the like become
+    /// the mod pack's name). "This pack" only while it has none. A heading over the pack's items is still filed under
+    /// <see cref="ThisPack"/> and drawn as the name (GroupHeadingConverter), so the order of the headings never
+    /// depends on what a pack is called.
+    /// </summary>
+    public static string PackName
+        => PackRepository.ActivePack?.PackId is { } id && !string.IsNullOrWhiteSpace(id) ? id.Trim() : ThisPack;
+
     /// <summary>The heading for whatever the author has not put in a folder.</summary>
     public static string NotInFolder => Loc.T("common.group.notInFolder");
 
@@ -191,25 +200,28 @@ public static class OptionGroups
     /// from who is on screen out to the rest of the game.</summary>
     private static readonly (string Heading, string[] Types)[] ActionTopics =
     {
+        // Multiple Actions on a line of its own over the topics, under no heading (2.0.0, Arco: "can we
+        // have this show a bit differently than the rest?"): it holds actions rather than doing one.
+        (PinnedHeading, new[] { NodeActionTypes.RunActionSet }),
         ("typeGroup.characters", new[] { NodeActionTypes.CharacterFocus, NodeActionTypes.LeaveBust }),
         ("typeGroup.conversations", new[] { NodeActionTypes.PlayDialogue }),
         ("typeGroup.objects", new[]
         {
-            NodeActionTypes.SetGameObjectActive, NodeActionTypes.SetSprite, NodeActionTypes.FadeSprite,
-            NodeActionTypes.MoveGameObject, NodeActionTypes.SpinGameObject, NodeActionTypes.TransformGameObject,
+            NodeActionTypes.SetGameObjectActive, NodeActionTypes.SetSprite, NodeActionTypes.Animate,
             NodeActionTypes.SetComponentProperty,
             NodeActionTypes.DeactivateAllScenes,
         }),
         ("typeGroup.screen", new[]
         {
-            NodeActionTypes.Travel, NodeActionTypes.TransitionLevels, NodeActionTypes.Transitions, NodeActionTypes.LeaveUiFaded,
+            NodeActionTypes.Travel, NodeActionTypes.TransitionLevels, NodeActionTypes.Transitions, NodeActionTypes.CameraControls,
+            NodeActionTypes.LeaveUiFaded,
             NodeActionTypes.EmitSignal, NodeActionTypes.SetWeather, NodeActionTypes.PlayEffect, NodeActionTypes.StopEffect,
+            NodeActionTypes.SelectPcWallpaper,
         }),
-        ("typeGroup.sound", new[] { NodeActionTypes.SwitchMusic, NodeActionTypes.PlaySFX }),
+        ("typeGroup.sound", new[] { NodeActionTypes.Music, NodeActionTypes.PlaySFX }),
         ("typeGroup.variables", new[]
         {
-            NodeActionViewModel.VariableFamilyType, NodeActionTypes.AddToList,
-            NodeActionTypes.RemoveFromList, NodeActionTypes.ClearList,
+            NodeActionViewModel.VariableFamilyType, TypeFamilies.Lists,
         }),
         ("typeGroup.timing", new[] { NodeActionTypes.Wait, NodeActionTypes.DiceRoll }),
         ("typeGroup.quests", new[] { NodeActionTypes.Quest }),
@@ -219,18 +231,18 @@ public static class OptionGroups
     {
         ("typeGroup.variables", new[]
         {
-            NodeConditionViewModel.VariableFamilyType, NodeConditionTypes.VariableExists,
-            NodeConditionTypes.VariableStartsWith, NodeConditionTypes.ListContains, NodeConditionTypes.ListCount,
+            NodeConditionViewModel.VariableFamilyType, TypeFamilies.ListConditions,
         }),
         ("typeGroup.world", new[]
         {
-            NodeConditionTypes.LevelActive, NodeConditionTypes.GameObjectActive, NodeConditionTypes.Weather,
+            NodeConditionTypes.LevelActive, NodeConditionTypes.GameObjectActive, NodeConditionTypes.Weather, NodeConditionTypes.PcWallpaperIs,
         }),
-        ("typeGroup.quests", new[] { NodeConditionTypes.QuestState, NodeConditionTypes.QuestCounter }),
+        ("typeGroup.days", new[] { NodeConditionTypes.Day, NodeConditionTypes.ConversationPlayed }),
+        ("typeGroup.quests", new[] { TypeFamilies.QuestConditions }),
         ("typeGroup.chance", new[]
         {
-            NodeConditionTypes.DailyChance, NodeConditionTypes.Random, NodeConditionTypes.Timer,
-            NodeConditionTypes.InputKey, NodeConditionTypes.AlwaysTrue,
+            TypeFamilies.Chance, NodeConditionTypes.Timer,
+            NodeConditionTypes.InputKey, NodeConditionTypes.PackInstalled, NodeConditionTypes.AlwaysTrue,
         }),
     };
 
@@ -240,10 +252,14 @@ public static class OptionGroups
 
     public static string ConditionTopic(string type) => Topic(ConditionTopics, type);
 
+    /// <summary>The heading of what stands over every topic, drawn as no heading at all: an empty
+    /// one is collapsed (MusicOriginGroupStyle), and its group kept on top (SuggestionsPanel).</summary>
+    public const string PinnedHeading = "";
+
     private static string Topic((string Heading, string[] Types)[] topics, string type)
     {
         foreach (var (heading, types) in topics)
-            if (types.Contains(type, StringComparer.Ordinal)) return Loc.T(heading);
+            if (types.Contains(type, StringComparer.Ordinal)) return heading == PinnedHeading ? PinnedHeading : Loc.T(heading);
         return Loc.T("common.group.misc");
     }
 
@@ -255,12 +271,16 @@ public static class OptionGroups
     }
 
     /// <summary>The types a picker offers, under their topics - in the topics'
-    /// order, alphabetical inside each.</summary>
+    /// order, alphabetical inside each by the names the list shows (2.0.0).</summary>
     public static ICollectionView ActionTypes(IEnumerable<string> types)
-        => Under(types.OrderBy(t => Order(ActionTopics, t)).ThenBy(t => t, StringComparer.OrdinalIgnoreCase).ToList(),
+        => Under(types.OrderBy(t => Order(ActionTopics, t)).ThenBy(t => ParamSchema.ChoiceText(ActionTypeField, t), StringComparer.CurrentCultureIgnoreCase).ToList(),
                  o => ActionTopic(o as string ?? ""), sortHeadings: false);
 
     public static ICollectionView ConditionTypes(IEnumerable<string> types)
-        => Under(types.OrderBy(t => Order(ConditionTopics, t)).ThenBy(t => t, StringComparer.OrdinalIgnoreCase).ToList(),
+        => Under(types.OrderBy(t => Order(ConditionTopics, t)).ThenBy(t => ParamSchema.ChoiceText(ConditionTypeField, t), StringComparer.CurrentCultureIgnoreCase).ToList(),
                  o => ConditionTopic(o as string ?? ""), sortHeadings: false);
+
+    /// <summary>What the Type lists call each entry: <c>choice.actionType.…</c> and <c>choice.conditionType.…</c> (2.0.0, Arco:
+    /// names in words, not the names the pack stores).</summary>
+    public const string ActionTypeField = "actionType", ConditionTypeField = "conditionType";
 }

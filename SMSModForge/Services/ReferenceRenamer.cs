@@ -39,6 +39,12 @@ public enum RefKind
 
     /// <summary>A pack effect's key - what Play effect and Stop effect name it by (1.10.0).</summary>
     Effect,
+
+    /// <summary>A set of actions' key - what Run a set names it by (2.0.0).</summary>
+    ActionSet,
+
+    /// <summary>A pack wallpaper's key - what Select PC wallpaper and its condition name it by (2.0.0).</summary>
+    Wallpaper,
 }
 
 /// <summary>
@@ -77,6 +83,8 @@ public static class ReferenceRenamer
         [RefKind.Music] = new[] { ParamType.MusicRef },
         [RefKind.Sfx] = new[] { ParamType.SfxRef },
         [RefKind.Effect] = new[] { ParamType.EffectRef },
+        [RefKind.ActionSet] = new[] { ParamType.ActionSetRef },
+        [RefKind.Wallpaper] = new[] { ParamType.WallpaperRef },
         [RefKind.Place] = Array.Empty<ParamType>(),
         [RefKind.Dialogue] = new[] { ParamType.DialogueRef },
         [RefKind.Npc] = Array.Empty<ParamType>(),
@@ -216,6 +224,83 @@ public static class ReferenceRenamer
             foreach (var (a, _) in PackWalk.Actions(pack)) Row(a.Params);
         }
         return n;
+    }
+
+    /// <summary>
+    /// Keep every row aimed at an object in a level finding it while <paramref name="move"/> moves
+    /// <paramref name="holder"/> - a <see cref="GameObjectDef"/> or an <see cref="NpcPlacementDef"/> - somewhere
+    /// else in that level's tree (the hierarchy's drag, after 1.10.1).
+    /// <para/>
+    /// A path through where it was would find nothing after the move, and a bare name could find another object of
+    /// the name that now comes first. So every row of the level (as <see cref="RenameLevelObject"/> picks them) is
+    /// looked up the way the game looks it up before the move and again after it; one that would now find another
+    /// object, or none, is given the path from the level's top to the object it found before, spelled with the
+    /// separator its own path used (" > " for a bare name). Returns how many were rewritten.
+    /// </summary>
+    public static int KeepLevelTargets(ModPack? pack, object holder, Action move)
+    {
+        List<GameObjectDef>? roots = null;
+        string token = "";
+        if (pack != null && holder != null)
+            foreach (var (t, r) in Levels(pack))
+                if (Contains(LevelTree(r, NoOne, ""), holder)) { token = t; roots = r; break; }
+        if (pack == null || roots == null) { move(); return 0; }
+
+        var before = LevelTree(roots, NoOne, "");
+        var found = new List<(Dictionary<string, string> Params, object Holder)>();
+        void Look(Dictionary<string, string>? ps)
+        {
+            // A row naming no level is looked up across the whole game by the game (ResolveGameObject), which reads
+            // no " > " path: made one, it would find nothing. Left as written.
+            if (ps == null || !AimedIn(ps, token) || !ps.TryGetValue("overlayLevel", out var level) || string.IsNullOrEmpty(level)) return;
+            if (Resolve(before, SplitPath(ps["target"]).Segments) is { Count: > 0 } chain)
+                found.Add((ps, chain[^1].Object.Holder));
+        }
+        foreach (var (c, _) in PackWalk.Conditions(pack)) Look(c.Params);
+        foreach (var (a, _) in PackWalk.Actions(pack)) Look(a.Params);
+
+        move();
+
+        var after = LevelTree(roots, NoOne, "");
+        int n = 0;
+        foreach (var (ps, was) in found)
+        {
+            var (segments, separators) = SplitPath(ps["target"]);
+            if (Resolve(after, segments) is { Count: > 0 } now && ReferenceEquals(now[^1].Object.Holder, was)) continue;
+            if (PathTo(after, was) is not { } names) continue;
+            ps["target"] = string.Join(separators.Count > 0 ? separators[0] : " > ", names);
+            n++;
+        }
+        return n;
+    }
+
+    /// <summary>Nothing renamed: what <see cref="LevelTree"/> is given to read every name as it is.</summary>
+    private static readonly object NoOne = new();
+
+    /// <summary>Whether a row is aimed at an object in the level <paramref name="token"/> names: a GameObjects or
+    /// NPCs row with a target, naming that level or none (looked up wherever the object is).</summary>
+    private static bool AimedIn(Dictionary<string, string> ps, string token)
+    {
+        string category = Category(ps);
+        if (category != "GameObjects" && category != "NPCs") return false;
+        ps.TryGetValue("overlayLevel", out var level);
+        if (!string.IsNullOrEmpty(level) && !string.Equals(level, token, StringComparison.OrdinalIgnoreCase)) return false;
+        return ps.TryGetValue("target", out var target) && !string.IsNullOrEmpty(target);
+    }
+
+    /// <summary>The names from the level's top down to <paramref name="holder"/>, or null when it is not there.</summary>
+    private static List<string>? PathTo(IEnumerable<LevelObject> tree, object holder)
+    {
+        foreach (var o in tree)
+        {
+            if (ReferenceEquals(o.Holder, holder)) return new List<string> { o.Name };
+            if (PathTo(o.Children, holder) is { } below)
+            {
+                below.Insert(0, o.Name);
+                return below;
+            }
+        }
+        return null;
     }
 
     /// <summary>One object in a level as the game names it, and what is
@@ -403,6 +488,10 @@ public static class ReferenceRenamer
                 if (category == "Bust") Value("target", oldName, newName);
                 break;
 
+            case RefKind.Character:
+                if (category == Shared.ObjectMoves.CharacterKind) Value("target", oldName, newName);
+                break;
+
             case RefKind.Place:
                 string from = PlaceToken + oldName, to = PlaceToken + newName;
                 if (category == "Places") Value("target", from, to);
@@ -489,6 +578,35 @@ public static class ReferenceRenamer
         return hits.Distinct().ToList();
     }
 
+    /// <summary>
+    /// Where a name is used, each place once, with the path the editor goes there by (Arco's visual round 2: "where
+    /// they're used" on every tab, a click away). The same matching as a rename and <see cref="FindReferences"/>, so
+    /// what this lists is what renaming the record would change - its conditions and actions, and the fields that
+    /// name it outright, each at its record.
+    /// </summary>
+    public static List<PackWalk.Spot> UsesOf(ModPack? pack, RefKind kind, string name)
+    {
+        var spots = new List<PackWalk.Spot>();
+        if (pack == null || string.IsNullOrEmpty(name)) return spots;
+
+        foreach (var (condition, at) in PackWalk.ConditionsAt(pack))
+        {
+            var schemas = ConditionSchemas.For(condition.Type);
+            if (CountParams(condition.Params, schemas, kind, name) > 0
+                || RenameTargets(condition.Params, schemas, kind, name, name, rewrite: false) > 0)
+                spots.Add(at);
+        }
+        foreach (var (action, at) in PackWalk.ActionsAt(pack))
+        {
+            var schemas = ActionSchemas.For(action.Type);
+            if (CountParams(action.Params, schemas, kind, name) > 0
+                || RenameTargets(action.Params, schemas, kind, name, name, rewrite: false) > 0)
+                spots.Add(at);
+        }
+        RenameStructural(pack, kind, name, name, rewrite: false, spots);
+        return spots.Distinct().ToList();
+    }
+
     // ── Typed params ──────────────────────────────────────────────────────
 
     private static int RenameParams(Dictionary<string, string>? ps, IEnumerable<ParamSchema> schemas,
@@ -528,22 +646,39 @@ public static class ReferenceRenamer
     /// the rewrite then changed would be worse than not offering one.
     /// </summary>
     private static int RenameStructural(ModPack pack, RefKind kind,
-                                        string oldName, string newName, bool rewrite)
+                                        string oldName, string newName, bool rewrite,
+                                        List<PackWalk.Spot>? spots = null)
     {
         int n = 0;
 
-        void Field(Func<string> read, Action<string> write)
+        // Where each field is, asked only by UsesOf: the walk that counts and rewrites is the one that finds.
+        void Field(Func<string> read, Action<string> write, Func<PackWalk.Spot>? at = null)
         {
             if (read() != oldName) return;
             n++;
             if (rewrite && oldName != newName) write(newName);
+            spots?.Add(at?.Invoke() ?? PackWalk.Elsewhere);
         }
 
-        void QuestParam(Dictionary<string, string> ps)
+        // A button's: one of the pack's places as a button names it - self:Key, as the editor writes it, or the pack's
+        // own id and the key - and the key alone, as older packs may. Compared to the key
+        // alone, as the other fields are, until 2.0.0: no button was ever carried along by a place's rename.
+        void Leads(Func<string> read, Action<string> write, Func<PackWalk.Spot> at)
+        {
+            string token = read() ?? "";
+            foreach (string before in new[] { "", "self:", "pack:" + pack.PackId + "." })
+            {
+                if (token != before + oldName) continue;
+                Field(() => oldName, v => write(before + v), at);
+                return;
+            }
+        }
+
+        void QuestParam(Dictionary<string, string> ps, PackWalk.Spot at)
         {
             if (ps == null || QuestReferences.IsVanilla(ps)) return;
             Field(() => QuestReferences.Param(ps, Shared.QuestVocabulary.QuestParam),
-                  v => ps[Shared.QuestVocabulary.QuestParam] = v);
+                  v => ps[Shared.QuestVocabulary.QuestParam] = v, () => at);
         }
 
         switch (kind)
@@ -553,7 +688,8 @@ public static class ReferenceRenamer
                     foreach (var node in d.Nodes)
                     {
                         var x = node;
-                        Field(() => x.Actor, v => x.Actor = v);   // who speaks the line
+                        var dd = d;
+                        Field(() => x.Actor, v => x.Actor = v, () => PackWalk.DialogueNode(dd, x));   // who speaks the line
                     }
                 break;
 
@@ -562,12 +698,13 @@ public static class ReferenceRenamer
                     foreach (var node in d.Nodes)
                     {
                         var x = node;
-                        Field(() => x.Outfit, v => x.Outfit = v);   // switched into mid-line
+                        var dd = d;
+                        Field(() => x.Outfit, v => x.Outfit = v, () => PackWalk.DialogueNode(dd, x));   // switched into mid-line
                     }
                 foreach (var c in pack.Characters)
                 {
                     var x = c;
-                    Field(() => x.DefaultOutfit, v => x.DefaultOutfit = v);
+                    Field(() => x.DefaultOutfit, v => x.DefaultOutfit = v, () => PackWalk.Character(x));
                 }
                 // The pre-merge shape, still readable and still loadable.
                 foreach (var a in pack.Actors)
@@ -587,27 +724,37 @@ public static class ReferenceRenamer
                     foreach (var node in d.Nodes)
                     {
                         var x = node;
-                        Field(() => x.Expression, v => x.Expression = v);
+                        var dd = d;
+                        Field(() => x.Expression, v => x.Expression = v, () => PackWalk.DialogueNode(dd, x));
                     }
                 break;
 
             case RefKind.Place:
-                foreach (var b in pack.MapButtons)
+                for (int i = 0; i < pack.MapButtons.Count; i++)
                 {
-                    var x = b;
-                    Field(() => x.Target, v => x.Target = v);
+                    var x = pack.MapButtons[i];
+                    int at = i;
+                    Leads(() => x.Target, v => x.Target = v, () => PackWalk.MapButton(pack, at));
+                }
+                for (int i = 0; i < pack.GameMapButtons.Count; i++)
+                {
+                    var x = pack.GameMapButtons[i];
+                    int at = i;
+                    Leads(() => x.Target, v => x.Target = v, () => PackWalk.GameMapButton(pack, at));
                 }
                 foreach (var p in pack.Places)
                     foreach (var b in p.NavigatorButtons)
                     {
                         var x = b;
-                        Field(() => x.Target, v => x.Target = v);
+                        var pp = p;
+                        Leads(() => x.Target, v => x.Target = v, () => PackWalk.Place("walk.placeNavigator", pp));
                     }
-                foreach (var v in pack.VanillaExtensions)
-                    foreach (var b in v.NavigatorButtons)
+                for (int i = 0; i < pack.VanillaExtensions.Count; i++)
+                    foreach (var b in pack.VanillaExtensions[i].NavigatorButtons)
                     {
                         var x = b;
-                        Field(() => x.Target, v2 => x.Target = v2);
+                        int at = i;
+                        Leads(() => x.Target, v2 => x.Target = v2, () => PackWalk.Extension(pack, at));
                     }
                 break;
 
@@ -624,34 +771,56 @@ public static class ReferenceRenamer
                 // Not a schema type: which quest a row names depends on its
                 // source, and a game quest that happens to share the name is a
                 // different quest that must be left alone.
-                foreach (var (c, _) in PackWalk.Conditions(pack))
+                foreach (var (c, at) in PackWalk.ConditionsAt(pack))
                     if (c.Type == NodeConditionTypes.QuestState || c.Type == NodeConditionTypes.QuestCounter)
-                        QuestParam(c.Params);
-                foreach (var (a, _) in PackWalk.Actions(pack))
+                        QuestParam(c.Params, at);
+                foreach (var (a, at) in PackWalk.ActionsAt(pack))
                     foreach (var each in WithBranches(a))
-                        if (each.Type == NodeActionTypes.Quest) QuestParam(each.Params);
+                        if (each.Type == NodeActionTypes.Quest) QuestParam(each.Params, at);
                 break;
 
             case RefKind.Npc:
-                foreach (var (_, placement) in Placements(pack))
+                foreach (var (token, placement) in Placements(pack))
                 {
                     var x = placement;
-                    Field(() => x.Npc, v => x.Npc = v);
+                    var level = token;
+                    Field(() => x.Npc, v => x.Npc = v, () => PackWalk.Level(pack, level));
                 }
                 break;
 
             case RefKind.Music:
                 // What a button changes the music to on the way.
-                foreach (var b in pack.MapButtons)
+                for (int i = 0; i < pack.MapButtons.Count; i++)
                 {
-                    var x = b;
-                    Field(() => x.Music, v => x.Music = v);
+                    var x = pack.MapButtons[i];
+                    int at = i;
+                    Field(() => x.Music, v => x.Music = v, () => PackWalk.MapButton(pack, at));
                 }
-                foreach (var b in pack.Places.SelectMany(p => p.NavigatorButtons)
-                                  .Concat(pack.VanillaExtensions.SelectMany(v => v.NavigatorButtons)))
+                for (int i = 0; i < pack.GameMapButtons.Count; i++)
                 {
-                    var x = b;
-                    Field(() => x.Music, v => x.Music = v);
+                    var x = pack.GameMapButtons[i];
+                    int at = i;
+                    Field(() => x.Music, v => x.Music = v, () => PackWalk.GameMapButton(pack, at));
+                }
+                foreach (var p in pack.Places)
+                    foreach (var b in p.NavigatorButtons)
+                    {
+                        var x = b;
+                        var pp = p;
+                        Field(() => x.Music, v => x.Music = v, () => PackWalk.Place("walk.placeNavigator", pp));
+                    }
+                for (int i = 0; i < pack.VanillaExtensions.Count; i++)
+                    foreach (var b in pack.VanillaExtensions[i].NavigatorButtons)
+                    {
+                        var x = b;
+                        int at = i;
+                        Field(() => x.Music, v => x.Music = v, () => PackWalk.Extension(pack, at));
+                    }
+                // What a wallpaper has while the PC is open.
+                foreach (var w in pack.Wallpapers)
+                {
+                    var x = w;
+                    Field(() => x.Music, v => x.Music = v, () => PackWalk.Wallpaper(x));
                 }
                 break;
 
@@ -660,12 +829,17 @@ public static class ReferenceRenamer
                 foreach (var ui in pack.Uis)
                 {
                     var x = ui;
-                    Field(() => x.ButtonSound, v => x.ButtonSound = v);
+                    Field(() => x.ButtonSound, v => x.ButtonSound = v, () => PackWalk.Screen(x));
                     foreach (var node in UiNodes(ui.Nodes))
                     {
                         var y = node;
-                        Field(() => y.ClickSound, v => y.ClickSound = v);
+                        Field(() => y.ClickSound, v => y.ClickSound = v, () => PackWalk.Screen(x));
                     }
+                }
+                foreach (var w in pack.Wallpapers)
+                {
+                    var x = w;
+                    Field(() => x.Sound, v => x.Sound = v, () => PackWalk.Wallpaper(x));
                 }
                 break;
         }

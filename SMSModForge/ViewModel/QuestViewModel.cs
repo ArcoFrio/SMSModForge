@@ -877,10 +877,15 @@ public sealed class QuestViewModel : ObservableObject, ISiteConditionsOwner
     {
         if (!CanMoveExtension(step)) return;
         var node = NodeOf(_selectedExtensionRow)!;
+        PlaceExtension(node, SiblingsForMove(node).IndexOf(node) + step);
+    }
+
+    /// <summary>A task of the pack's to a place among those it moves among.</summary>
+    private void PlaceExtension(ExtensionTaskNode node, int to)
+    {
         var siblings = SiblingsForMove(node);
-        int from = siblings.IndexOf(node);
-        siblings.RemoveAt(from);
-        siblings.Insert(from + step, node);
+        siblings.Remove(node);
+        siblings.Insert(to, node);
 
         if (node.Parent?.Added != null)
         {
@@ -1027,12 +1032,67 @@ public sealed class QuestViewModel : ObservableObject, ISiteConditionsOwner
     {
         if (!CanMove(step)) return;
         var task = SelectedTask!.Model;
+        PlaceTask(task, ParentListOf(task)!.IndexOf(task) + step);
+    }
+
+    private void PlaceTask(QuestTaskDef task, int to)
+    {
         var siblings = ParentListOf(task)!;
-        int from = siblings.IndexOf(task);
-        siblings.RemoveAt(from);
-        siblings.Insert(from + step, task);
+        siblings.Remove(task);
+        siblings.Insert(to, task);
         RebuildTaskRows();
         SelectedTask = TaskRows.FirstOrDefault(r => ReferenceEquals(r.Model, task));
+    }
+
+    // ── Dragging a task's row (2.0.0) ────────────────────────────────
+
+    /// <summary>The rows of the list shown, and where a row dragged onto another would go: the place of the task it
+    /// sits with that the other is, or is under. Null where it would go nowhere - onto itself, onto a task it does not
+    /// sit with, one of the game's, which keep their order.</summary>
+    private (int From, int To, object Sibling)? Landing(object? moving, object? onto)
+    {
+        if (moving == null || onto == null || ReferenceEquals(moving, onto)) return null;
+        if (IsVanillaExtension)
+        {
+            if (NodeOf(moving) is not { Added: not null, Orphan: false } node) return null;
+            var among = SiblingsForMove(node);
+            var at = NodeOf(onto);
+            while (at != null && !among.Contains(at)) at = at.Parent;
+            return at == null || ReferenceEquals(at, node) || RowFor(at) is not { } row
+                ? null : (among.IndexOf(node), among.IndexOf(at), row);
+        }
+        if (moving is not QuestTaskViewModel task || onto is not QuestTaskViewModel other || ParentListOf(task.Model) is not { } siblings) return null;
+        var place = siblings.FirstOrDefault(s => ReferenceEquals(s, other.Model) || Under(s).Contains(other.Model));
+        return place == null || ReferenceEquals(place, task.Model)
+            ? null : (siblings.IndexOf(task.Model), siblings.IndexOf(place), TaskRows.First(r => ReferenceEquals(r.Model, place)));
+
+        static IEnumerable<QuestTaskDef> Under(QuestTaskDef t) => t.Subtasks.SelectMany(s => Under(s).Prepend(s));
+    }
+
+    /// <summary>Where a row dragged onto another would be put, for its mark: the row it goes before, or the last of
+    /// those it goes after. Null where it would go nowhere.</summary>
+    internal (object Row, bool After, int Depth)? DropPlace(object? moving, object? onto)
+    {
+        if (Landing(moving, onto) is not { } to) return null;
+        var rows = IsVanillaExtension ? ExtensionRows.ToList() : TaskRows.Cast<object>().ToList();
+        static int DepthOf(object row) => row is VanillaTaskRowViewModel game ? game.Depth : ((QuestTaskViewModel)row).Depth;
+        int at = rows.IndexOf(to.Sibling), depth = DepthOf(to.Sibling);
+        bool after = to.To > to.From;
+        if (after)
+            while (at + 1 < rows.Count && DepthOf(rows[at + 1]) > depth) at++;
+        return (rows[at], after, depth);
+    }
+
+    /// <summary>A row dropped onto another, where <see cref="DropPlace"/> says, and picked.</summary>
+    internal void DropRow(object moving, object onto)
+    {
+        if (Landing(moving, onto) is not { } to) return;
+        if (IsVanillaExtension)
+        {
+            SelectedExtensionRow = moving;
+            PlaceExtension(NodeOf(moving)!, to.To);
+        }
+        else PlaceTask(((QuestTaskViewModel)moving).Model, to.To);
     }
 
     /// <summary>The list a task sits in: the quest's own, or its parent's.</summary>

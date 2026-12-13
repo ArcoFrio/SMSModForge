@@ -205,7 +205,7 @@ internal static class TutorialsDeep
                     AlsoAllow = new[] { "panel:dialogueNodes", "panel:nodeEditor", "panel:dialogueList" },
                     OnShown = vm => TutorialsPart2.ShowHerLine(vm, TutorialsPart2.SweetOf),
                     IsDone = (vm, s) => HerLines(vm).Any(n => ActionsOf(n).Any(a =>
-                                            a.Type == NodeActionTypes.SwitchMusic && P(a, "music").Trim().Length > 0)),
+                                            a.Type == NodeActionTypes.Music && P(a, "music").Trim().Length > 0)),
                     Solve = (vm, s) =>
                     {
                         var d = TutorialsPart2.HerSecret(vm)!;
@@ -213,7 +213,7 @@ internal static class TutorialsDeep
                         var line = TutorialsPart2.SweetOf(d) ?? d.Nodes[^1];
                         vm.SelectedNode = line;
                         var a = line.AddActionOnStart();
-                        a.DisplayType = NodeActionTypes.SwitchMusic;
+                        a.DisplayType = NodeActionTypes.Music;
                         // English on purpose: the story pack's words.
                         Set(a, "music", (vm.Music.FirstOrDefault(m => m.DisplayName.Contains("Neon Rain")) ?? vm.Music[^1]).Key);
                     },

@@ -132,8 +132,13 @@ public sealed class HelpAndRailTests : IDisposable
         });
     }
 
+    /// <summary>
+    /// The rail is a column of icons (2.0.0, the sketch Arco picked): a tab's name is in its tip, and how many records
+    /// it holds is over its list ("CHARACTERS · 4"), no longer under its icon as 1.8.0 put it. The issues' badge stays
+    /// on the home tab's icon.
+    /// </summary>
     [Fact]
-    public void TheExRailCountsEachTabsRecords_AndBadgesTheIssues()
+    public void TheExRailCountsOverEachList_AndBadgesTheIssues()
     {
         WindowHarness.Run(window =>
         {
@@ -147,11 +152,22 @@ public sealed class HelpAndRailTests : IDisposable
                 TabItem Tab(string key) => tabs.Items.OfType<TabItem>().Single(t => t.Header as string == Loc.T(key));
                 TextBlock Count(TabItem tab) => (TextBlock)tab.Template.FindName("count", tab);
 
-                Assert.Equal(vm.Dialogues.Count.ToString(), Count(Tab("dialogues.dialogues")).Text);
-                Assert.True(Count(Tab("dialogues.dialogues")).IsVisible);
-                // None shown at nought.
-                Assert.Equal(0, vm.Wallpapers.Count);
-                Assert.False(Count(Tab("wallpapers.wallpapers")).IsVisible);
+                var dialogues = Tab("dialogues.dialogues");
+                Assert.False(Count(dialogues).IsVisible, "the rail still counts under its icons");
+                Assert.Equal(Loc.T("dialogues.dialogues"), dialogues.ToolTip as string);
+                tabs.SelectedItem = dialogues;
+                WindowHarness.Pump(); window.UpdateLayout(); WindowHarness.Pump();
+                var title = (ContentControl)window.FindName("DialogueListTitle");
+                TextBlock TitleCount() => (TextBlock)title.Template.FindName("count", title);
+                Assert.True(vm.Dialogues.Count > 0, "the pack has no dialogues to count");
+                Assert.True(TitleCount().IsVisible, "the list's title does not say how many it holds");
+                Assert.Equal(" · " + vm.Dialogues.Count, TitleCount().Text);
+                // Classic's title names the list alone (the control).
+                ThemeManager.Apply(ThemeManager.All.First(t => t.Name == "LightTable"));
+                WindowHarness.Pump(); window.UpdateLayout(); WindowHarness.Pump();
+                Assert.False(TitleCount().IsVisible, "Classic's list title counts as EX's does");
+                ThemeManager.Apply(ThemeManager.All.First(t => t.Name == "Frost"));
+                WindowHarness.Pump();
 
                 vm.ValidateCommand.Execute(null);
                 WindowHarness.Pump();

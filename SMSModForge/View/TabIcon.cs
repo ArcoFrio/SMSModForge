@@ -40,4 +40,13 @@ public static class TabIcon
 
     public static string GetBadgeLevel(DependencyObject o) => (string)o.GetValue(BadgeLevelProperty);
     public static void SetBadgeLevel(DependencyObject o, string value) => o.SetValue(BadgeLevelProperty, value);
+
+    /// <summary>A picture for the tab in place of its glyph, shown in both looks and drawn larger than the others'
+    /// icons: the ModForge tab's own logo (2.0.0, Arco: "replacing the actual ModForge tab's icon with the new
+    /// icon, while removing the hammers and making the button larger than the rest").</summary>
+    public static readonly DependencyProperty ImageProperty =
+        DependencyProperty.RegisterAttached("Image", typeof(System.Windows.Media.ImageSource), typeof(TabIcon), new PropertyMetadata(null));
+
+    public static System.Windows.Media.ImageSource? GetImage(DependencyObject o) => (System.Windows.Media.ImageSource?)o.GetValue(ImageProperty);
+    public static void SetImage(DependencyObject o, System.Windows.Media.ImageSource? value) => o.SetValue(ImageProperty, value);
 }

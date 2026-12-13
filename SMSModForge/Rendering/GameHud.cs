@@ -185,7 +185,7 @@ public static class GameHud
         => colour.Length == 9 ? colour.Substring(0, 7) + "00" : colour.Length == 7 ? colour + "00" : "#00000000";
 
     /// <summary>A node of its own, sharing what is under it (never changed here).</summary>
-    private static VanillaUiSurface.Node Shallow(VanillaUiSurface.Node n, bool keepChildren = false) => new()
+    internal static VanillaUiSurface.Node Shallow(VanillaUiSurface.Node n, bool keepChildren = false) => new()
     {
         Name = n.Name, SiblingIndex = n.SiblingIndex, ActiveSelf = n.ActiveSelf, ActiveInHierarchy = n.ActiveInHierarchy,
         Components = n.Components, Rect = n.Rect, Image = n.Image, RawImage = n.RawImage, Text = n.Text, Shadow = n.Shadow,
@@ -195,6 +195,6 @@ public static class GameHud
     };
 
     /// <summary>A node and everything under it, all of its own.</summary>
-    private static VanillaUiSurface.Node Deep(VanillaUiSurface.Node n)
+    internal static VanillaUiSurface.Node Deep(VanillaUiSurface.Node n)
         => JsonConvert.DeserializeObject<VanillaUiSurface.Node>(JsonConvert.SerializeObject(n))!;
 }

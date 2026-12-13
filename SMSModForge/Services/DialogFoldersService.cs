@@ -35,7 +35,10 @@ public static class DialogFoldersService
         try
         {
             var map = Load();
-            if (map.TryGetValue(key, out var dir) && Directory.Exists(dir)) return dir;
+            if (!map.TryGetValue(key, out var dir)) return null;
+            // A game's old packs folder: its Mods folder instead (after 1.10.1; see ExportPathService).
+            if (ExportPathService.ModsInsteadOf(dir) is { } mods) dir = mods;
+            if (Directory.Exists(dir)) return dir;
         }
         catch { /* best-effort */ }
         return null;

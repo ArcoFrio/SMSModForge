@@ -5,7 +5,7 @@
              xmlns:ctl="clr-namespace:SMSModForge.View.Controls"
              Focusable="False"
              Loaded="Studio_Loaded"
-             KeyDown="Studio_KeyDown"
+             Unloaded="Studio_Unloaded"
              Background="{DynamicResource Theme.Window}"
              Foreground="{DynamicResource Theme.Text}">
     <!--

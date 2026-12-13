@@ -399,19 +399,23 @@ public sealed class GameSceneOnScreenTests
             Assert.Equal(FileSize(ShippedFrame("SexyFrame.png")), FrameDrawn(preview));
 
             // The sound box offers the game's own first, saying what it is.
-            var sound = (ComboBox)window.FindName("GameSceneSound");
+            var sound = (ComboBox)window.FindName("SceneSound");
             Assert.True(sound.IsVisible);
-            var first = (SceneViewModel.SoundChoice)sound.Items[0];
-            Assert.Equal(SceneSoundMode.None, first.Mode);
+            var first = (SceneShowOption)sound.Items[0];
+            Assert.Equal(SceneShowOptions.ModeToken + SceneSoundMode.None, first.Value);
             Assert.Contains(Localization.Loc.T("scenes.game.sound.kiss"), first.Label);
             Assert.Equal(first, sound.SelectedItem);
-            sound.SelectedItem = sound.Items.Cast<SceneViewModel.SoundChoice>().Single(c => c.Mode == SceneSoundMode.Silent);
+            sound.SelectedItem = sound.Items.Cast<SceneShowOption>().Single(c => c.Value == SceneShowOptions.ModeToken + SceneSoundMode.Silent);
             WindowHarness.Pump();
             Assert.Equal(SceneSoundMode.Silent, added.Model.Sound);
+            // The game's pink flash stays: only the sound was changed.
+            Assert.Equal(Shared.Effects.PinkFlash, added.Model.Effect);
             Assert.Equal(Localization.Loc.T("scenes.game.change.sound"), added.ChangeSummary);
-            sound.SelectedItem = sound.Items.Cast<SceneViewModel.SoundChoice>().Single(c => c.Mode == SceneSoundMode.None);
+            sound.SelectedItem = sound.Items.Cast<SceneShowOption>().Single(c => c.Value == SceneShowOptions.ModeToken + SceneSoundMode.None);
             WindowHarness.Pump();
             Assert.Equal(SceneSoundMode.None, added.Model.Sound);
+            // Back to the game's own: nothing of its own is kept, so the scene follows the game's again.
+            Assert.Null(added.Model.Effect);
 
             // Not one of the game's photos: the Starmaker tick is offered.
             var tick = Descendants<CheckBox>(window).First(c => (c.Content as string) == Localization.Loc.T("scenes.starmakerPhoto"));
@@ -424,9 +428,12 @@ public sealed class GameSceneOnScreenTests
             Assert.True(Near(Middle(Preview(window)), FakeSceneCatalog.PhotoColour));
             Assert.Equal(FileSize(ShippedFrame("PhotoFrame.png")), FrameDrawn(Preview(window)));
             Assert.False(tick.IsVisible, "the tick to make one of the game's photos a photo is offered");
-            Assert.Contains(Localization.Loc.T("scenes.game.sound.flash"), ((SceneViewModel.SoundChoice)sound.Items[0]).Label);
+            Assert.Contains(Localization.Loc.T("scenes.game.sound.flash"), ((SceneShowOption)sound.Items[0]).Label);
             // ...and the box still shows the choice made, through its list being made again.
-            Assert.Equal(SceneSoundMode.None, Assert.IsType<SceneViewModel.SoundChoice>(sound.SelectedItem).Mode);
+            Assert.Equal(SceneShowOptions.ModeToken + SceneSoundMode.None, Assert.IsType<SceneShowOption>(sound.SelectedItem).Value);
+            // The effect box follows the game's own: a photo's camera flash.
+            var effect = (ComboBox)window.FindName("SceneEffect");
+            Assert.Equal(Shared.Effects.CameraFlash, Assert.IsType<SceneShowOption>(effect.SelectedItem).Value);
 
             Snapshot(window, box);
         });
@@ -486,6 +493,87 @@ public sealed class GameSceneOnScreenTests
                 Assert.Null(Preview(window).Children.OfType<Image>().First().Source);
                 window.UpdateLayout();
                 Assert.False(note.IsVisible, "the note shows under a scene of the pack's own");
+            });
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+    }
+
+    /// <summary>
+    /// A scene's frame is a vanilla frame or a custom one, chosen with a toggle (after 1.10.1, the author: "Could we make
+    /// the Vanilla vs Custom frames a toggle actually? Showing both fields at all times looks a bit confusing"): only the
+    /// chosen one's field shows; choosing the other sets the first aside, so only the chosen one is saved (the game uses
+    /// the custom frame whenever both are set); switching back brings it back; Ctrl+Z puts the choice back. The preview
+    /// draws the chosen frame. Controls: the vanilla frame drawn before the switch, and the custom one after.
+    /// </summary>
+    [Fact]
+    public void TheFrameIsAVanillaOrACustomOne_TheToggleShowsOnlyThatField_AndOnlyItIsSaved()
+    {
+        using var catalog = new FakeSceneCatalog();
+        string root = Path.Combine(Path.GetTempPath(), "smsmodforge-sceneframe-" + Guid.NewGuid().ToString("N"));
+        FakeSceneCatalog.WritePlain(Path.Combine(root, "art", "red.png"), 256, 256, Color.FromRgb(0xD0, 0x20, 0x20));
+        FakeSceneCatalog.WritePlain(Path.Combine(root, "art", "frame.png"), 300, 280, Color.FromRgb(0x20, 0xD0, 0x20));
+        try
+        {
+            WindowHarness.Run(window =>
+            {
+                var vm = (MainViewModel)window.DataContext;
+                vm.PackRoot = root;
+                ShowScenes(window);
+                vm.AddSceneCommand.Execute(null);
+                WindowHarness.Pump();
+                var scene = vm.SelectedScene!;
+                scene.SceneSprite = "art/red.png";
+                scene.VanillaFrame = "PhotoFrame.png";
+                WindowHarness.Pump();
+                window.UpdateLayout();
+                var game = (RadioButton)window.FindName("SceneFrameGame");
+                var own = (RadioButton)window.FindName("SceneFrameOwn");
+                var frames = Descendants<ComboBox>(window).Single(c => Equals(c.ToolTip, Localization.Loc.T("scenes.filenameFramePluginS.tip")));
+                var picture = Descendants<SMSModForge.View.Controls.PathPickerBox>(window).Single(p => Equals(p.ToolTip, Localization.Loc.T("scenes.packRelativePNGPath.tip")));
+                Assert.True(game.IsChecked == true && own.IsChecked == false);
+                Assert.True(frames.IsVisible && !picture.IsVisible, "with a vanilla frame both fields, or the wrong one, show");
+                Assert.Equal(FileSize(ShippedFrame("PhotoFrame.png")), FrameDrawn(Preview(window)));
+
+                // A custom frame: the vanilla one set aside, the picture's field alone.
+                vm.Undo.Checkpoint();
+                own.IsChecked = true;
+                WindowHarness.Pump();
+                window.UpdateLayout();
+                Assert.True(own.IsChecked == true && game.IsChecked == false);
+                Assert.True(picture.IsVisible && !frames.IsVisible, "with a custom frame both fields, or the wrong one, show");
+                Assert.Null(scene.Model.VanillaFrame);
+                Assert.Equal("", scene.Model.CustomFrameSprite);
+                scene.CustomFrameSprite = "art/frame.png";
+                WindowHarness.Pump();
+                Assert.Equal((300, 280), FrameDrawn(Preview(window)));
+                // Emptied, it is still a custom frame not picked yet - not a vanilla one.
+                scene.CustomFrameSprite = "";
+                WindowHarness.Pump();
+                Assert.True(own.IsChecked == true, "emptying the picture's path switched back to a vanilla frame");
+                scene.CustomFrameSprite = "art/frame.png";
+                WindowHarness.Pump();
+
+                // Saved: only the chosen one.
+                var saved = Newtonsoft.Json.Linq.JObject.Parse(PackRepository.SerializeAsSaved(vm.Pack));
+                var written = saved["scenes"]!.Single(s => (string?)s["key"] == scene.Key);
+                _out.WriteLine("saved: " + written.ToString(Newtonsoft.Json.Formatting.None));
+                Assert.Equal("art/frame.png", (string?)written["customFrameSprite"]);
+                Assert.Null(written["vanillaFrame"]);
+
+                // Back to the vanilla frame: the one set aside comes back.
+                vm.Undo.Checkpoint();
+                game.IsChecked = true;
+                WindowHarness.Pump();
+                Assert.Equal("PhotoFrame.png", scene.Model.VanillaFrame);
+                Assert.Null(scene.Model.CustomFrameSprite);
+                Assert.Equal(FileSize(ShippedFrame("PhotoFrame.png")), FrameDrawn(Preview(window)));
+
+                // Ctrl+Z (the window's): the custom frame again, as it was chosen.
+                RealKeys.Press(window, System.Windows.Input.Key.Z, System.Windows.Input.ModifierKeys.Control);
+                WindowHarness.Pump();
+                var back = vm.SelectedScene!;
+                Assert.Equal("art/frame.png", back.Model.CustomFrameSprite);
+                Assert.True(back.FrameIsOwn);
             });
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }

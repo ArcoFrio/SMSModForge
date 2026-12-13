@@ -99,7 +99,67 @@ public sealed class SfxViewModel : ObservableObject, IDerivesKey
             }
             else Model.AudioPath = value;
             OnPropertyChanged();
+            if (ChangesGame) OnPropertyChanged(nameof(KeepsGames));
         }
+    }
+
+    // ── One that changes the game's (2.0.0) ────────────────────────
+
+    /// <summary>The game's recording it changes, or null: one of the pack's own, or one the game has not got.</summary>
+    public VanillaSounds.Recording? Game => VanillaSounds.Find(Model.Changes);
+
+    public bool ChangesGame => Model.Changes != null;
+
+    /// <summary>It changes the game's and has no recording of its own in its place.</summary>
+    public bool KeepsGames => ChangesGame && AudioPath.Length == 0;
+
+    public string ChangedName => Model.Changes ?? "";
+    public string ChangedAbout => Game is { } g ? GameSoundRow.AboutOf(g) : "";
+    public string ChangedPlayedBy => Game is { } g ? GameSoundRow.PlayedByOf(g) : "";
+
+    public string VolumeLabel => Localization.Loc.T(ChangesGame ? "music.volume" : "sfx.defaultVolume");
+    public string VolumeTip => Localization.Loc.T(ChangesGame ? "sfx.game.volume.tip" : "sfx.01UsedPlaysfx.tip");
+
+    private string? _pitchText;
+
+    /// <summary>The game's recording higher or deeper: "1.0" as the game has it.</summary>
+    public string PitchText
+    {
+        get => _pitchText ??= GameLoudness.VolumeText(PitchValue);
+        set
+        {
+            _pitchText = value ?? "";
+            if (GameLoudness.TryReadVolume(_pitchText, out float shown))
+            {
+                Model.Pitch = PitchStored(shown);
+                OnPropertyChanged(nameof(PitchValue));
+            }
+            OnPropertyChanged();
+        }
+    }
+
+    public double PitchValue
+    {
+        get => Model.Pitch ?? 1f;
+        set
+        {
+            Model.Pitch = PitchStored(System.Math.Round(value, 2));
+            _pitchText = null;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(PitchText));
+        }
+    }
+
+    private static float? PitchStored(double shown)
+        => Shared.SoundChange.Pitch((float)shown) is var p && System.Math.Abs(p - 1f) < 0.0005f ? null : p;
+
+    /// <summary>It is a sound of the pack's own from now on: another already changes that one.</summary>
+    internal void LetGoOfTheGames()
+    {
+        Model.Changes = null;
+        Model.Pitch = null;
+        _pitchText = null;
+        OnPropertyChanged("");
     }
 
     /// <summary>

@@ -125,6 +125,7 @@ public static class VanillaUiSeed
         // A copy is built by the pack, with none of the game's button behind it
         // and no font style, so it has neither.
         node.GameTint = "";
+        node.GameBox = "";
         if (node.Text != null) node.Text.GameStyle = "";
         node.OverrideRect = false;
         node.OverrideImage = false;
@@ -286,6 +287,7 @@ public static class VanillaUiSeed
         node.ClipChildren = vanilla.Clips;
         node.StartActive = vanilla.ActiveSelf;
         node.GameTint = vanilla.RestingTint;
+        node.GameBox = BoxOf(vanilla.Image);
         node.ActiveConditions.Clear();
         node.Components.Clear();
         node.ClickConditions.Clear();
@@ -317,6 +319,7 @@ public static class VanillaUiSeed
             if (node.IsBound && byPath.TryGetValue(node.Bind, out var games))
             {
                 node.GameTint = games.GameTint;
+                node.GameBox = games.GameBox;
                 if (node.Text != null && games.Text != null) node.Text.GameStyle = games.Text.GameStyle;
             }
             foreach (var child in node.Children) Walk(child);
@@ -328,11 +331,12 @@ public static class VanillaUiSeed
     public static void GameLookOf(UiNodeDef node, VanillaUiSurface.Node games)
     {
         node.GameTint = games.RestingTint;
+        node.GameBox = BoxOf(games.Image);
         if (node.Text != null && games.Text != null && !string.IsNullOrEmpty(games.Text.Value)) node.Text.GameStyle = GameStyleOf(games.Text);
     }
 
     private static string GameStyleOf(VanillaUiSurface.Text from)
-        => (string.Equals(from.Kind, "UI.Text", StringComparison.OrdinalIgnoreCase) ? Rendering.UiTextStyle.LegacyMark : "") + from.FontStyle;
+        => (string.Equals(from.Kind, "UI.Text", StringComparison.OrdinalIgnoreCase) ? Rendering.UiTextStyle.LegacyMark : "") + from.StyleWithParagraphs;
 
     /// <summary>The bind paths a tree uses, in order. For checking that a seed
     /// and the surface it came from still agree.</summary>
@@ -360,6 +364,7 @@ public static class VanillaUiSeed
             Outline = EffectOf(vanilla.Outline),
             ClipChildren = vanilla.Clips,
             GameTint = vanilla.RestingTint,
+            GameBox = BoxOf(vanilla.Image),
         };
 
         // Repeated sibling names get the #n suffix the catalog and the delta
@@ -397,6 +402,9 @@ public static class VanillaUiSeed
         made.RotationZ = from.LocalEuler is { Length: > 2 } ? from.LocalEuler[2] : 0f;
         return made;
     }
+
+    /// <summary>The colour of the plain box an object of the game's draws, empty when it draws none.</summary>
+    private static string BoxOf(VanillaUiSurface.Image? from) => from is { Enabled: true, IsPlain: true } ? from.Color : "";
 
     private static UiImageDef? ImageOf(VanillaUiSurface.Image? from,
                                       Func<string, string>? nameForKey)

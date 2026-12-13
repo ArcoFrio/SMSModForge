@@ -216,16 +216,9 @@ public static class VariableRenamer
     private static IEnumerable<UseKind> HowActionUses(Dictionary<string, string> ps, IEnumerable<ParamSchema> schemas, string name)
     {
         if (ps == null) yield break;
-        if (ps.TryGetValue("source", out var src) &&
-            string.Equals(src, "vanilla", System.StringComparison.OrdinalIgnoreCase)) yield break;
         foreach (var s in schemas)
-        {
-            if (!ps.TryGetValue(s.Key, out var val) || string.IsNullOrEmpty(val)) continue;
-            if ((s.Type == ParamType.PackVarRef || s.Type == ParamType.ListVarRef) && val == name)
-                yield return s.Key == "fromList" ? UseKind.Reads : UseKind.Sets;
-            else if (s.Type == ParamType.String && val == "$" + name)
-                yield return UseKind.Reads;
-        }
+            if (Names(ps, s, name) is { } byName)
+                yield return byName && s.Key != "fromList" ? UseKind.Sets : UseKind.Reads;
     }
 
     /// <summary>The path to one of <see cref="OtherTexts"/>, as the issue list
@@ -251,47 +244,42 @@ public static class VariableRenamer
 
     // ── Walkers ───────────────────────────────────────────────────────────
 
+    /// <summary>How one setting names the variable: by its name, as the variable it is about; or as <c>$name</c>, read
+    /// from it. Null when it does not. Each side says for itself whose variables it means (<c>source</c>,
+    /// <c>valueSource</c>), and one of the game's of the same name is another variable - so a game variable set from
+    /// <c>$name</c> still uses the pack's (2.0.0: it was passed over, and so was a <c>$name</c> in an Increment's
+    /// Delta; a rename left both naming a variable that was gone).</summary>
+    private static bool? Names(Dictionary<string, string> ps, ParamSchema s, string name)
+    {
+        if (!ps.TryGetValue(s.Key, out var val) || string.IsNullOrEmpty(val)) return null;
+        if (s.Type == ParamType.PackVarRef || s.Type == ParamType.ListVarRef)
+        {
+            // "source" speaks of the variable in "name". Beside any other it is somebody else's: whose conversation
+            // Play dialogue plays, say, when the variable it sets after is the pack's all the same (2.0.0).
+            if (val == name) return s.Key == "name" && IsVanilla(ps, "source") ? null : true;
+        }
+        return val == "$" + name && !IsVanilla(ps, "valueSource") ? false : null;
+    }
+
+    private static bool IsVanilla(Dictionary<string, string> ps, string side)
+        => ps.TryGetValue(side, out var src) && string.Equals(src, "vanilla", System.StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Rewrite the variable-referencing params of one action/condition.</summary>
     private static int RenameParams(Dictionary<string, string> ps, IEnumerable<ParamSchema> schemas, string o, string n)
     {
         if (ps == null) return 0;
-        // A vanilla-sourced reference names a GC2 global — not ours to rename.
-        if (ps.TryGetValue("source", out var src) &&
-            string.Equals(src, "vanilla", System.StringComparison.OrdinalIgnoreCase))
-            return 0;
-
         int count = 0;
         foreach (var s in schemas)
-        {
-            if (!ps.TryGetValue(s.Key, out var val) || string.IsNullOrEmpty(val)) continue;
-            if (s.Type == ParamType.PackVarRef || s.Type == ParamType.ListVarRef)
+            if (Names(ps, s, o) is { } byName)
             {
-                if (val == o) { ps[s.Key] = n; count++; }
-            }
-            else if (s.Type == ParamType.String && val == "$" + o)
-            {
-                // The '$varName' source syntax (PickRandomFromList).
-                ps[s.Key] = "$" + n;
+                ps[s.Key] = byName ? n : "$" + n;
                 count++;
             }
-        }
         return count;
     }
 
     private static int CountParams(Dictionary<string, string> ps, IEnumerable<ParamSchema> schemas, string name)
-    {
-        if (ps == null) return 0;
-        if (ps.TryGetValue("source", out var src) &&
-            string.Equals(src, "vanilla", System.StringComparison.OrdinalIgnoreCase)) return 0;
-        int count = 0;
-        foreach (var s in schemas)
-        {
-            if (!ps.TryGetValue(s.Key, out var val) || string.IsNullOrEmpty(val)) continue;
-            if ((s.Type == ParamType.PackVarRef || s.Type == ParamType.ListVarRef) && val == name) count++;
-            else if (s.Type == ParamType.String && val == "$" + name) count++;
-        }
-        return count;
-    }
+        => ps == null ? 0 : schemas.Count(s => Names(ps, s, name) != null);
 
     // ── [PV:name] tokens ──────────────────────────────────────────────────
 

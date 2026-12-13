@@ -65,6 +65,17 @@ public sealed class MapButtonDef
 
     public bool ShouldSerializeConditions() => Conditions.Count > 0;
 
+    /// <summary>A picture of the pack's on the button, over the space the ring's own takes (2.0.0); pack-relative,
+    /// empty = the one the game's buttons have.</summary>
+    [JsonProperty("picture", Order = 6)]
+    public string Picture { get; set; } = "";
+    public bool ShouldSerializePicture() => !string.IsNullOrEmpty(Picture);
+
+    /// <summary>Which place it takes in its ring (2.0.0), 1 the first, as <see cref="GameMapButtonDef.Place"/>;
+    /// null = after the game's, where the pack's buttons go.</summary>
+    [JsonProperty("place", Order = 7, NullValueHandling = NullValueHandling.Ignore)]
+    public int? Place { get; set; }
+
     /// <summary>The world map's screen, as a UI tab source.</summary>
     public const string WorldMapScreen = "vanillaui:World_Map/Canvas/Core";
 

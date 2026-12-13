@@ -23,7 +23,7 @@ namespace SMSModForge.ViewModel;
 /// <see cref="Scene"/>) stay on the VM so external code that previously
 /// read them keeps working, but the editor itself no longer relies on them.
 /// </summary>
-public sealed class NodeActionViewModel : ObservableObject
+public sealed class NodeActionViewModel : ObservableObject, IFoldingRow, View.Controls.ITargetRow
 {
     private readonly Action<NodeActionViewModel>? _removeCallback;
 
@@ -44,6 +44,67 @@ public sealed class NodeActionViewModel : ObservableObject
             DiceBranches.Add(new DiceBranchViewModel(b, this));
         AddDiceBranchCommand = new RelayCommand(AddDiceBranch);
         RebuildParamRows();
+    }
+
+    // ── Only if ───────────────────────────────────────────────────────
+
+    /// <summary>Whether the action has an "Only if" at all: not one of the game's own steps, which the pack does not
+    /// run.</summary>
+    public bool TakesOnlyIf => Model.Type != NodeActionTypes.VanillaStep;
+
+    private ConditionListViewModel? _onlyIf;
+    private List<NodeConditionDef>? _onlyIfAside;
+
+    /// <summary>The action's conditions, made when there are any: most actions have none.</summary>
+    public ConditionListViewModel? OnlyIf
+    {
+        get
+        {
+            if (Model.OnlyIf.Count == 0) return null;
+            if (_onlyIf == null)
+            {
+                _onlyIf = new ConditionListViewModel(Model.OnlyIf, ConditionContext.OneShot);
+                // The last one removed takes the tick off.
+                _onlyIf.PropertyChanged += (_, e) =>
+                {
+                    if (e.PropertyName != nameof(ConditionListViewModel.Count)) return;
+                    if (Model.OnlyIf.Count == 0) OnOnlyIfChanged();
+                };
+                _onlyIf.Said += () => OnPropertyChanged(nameof(Sentence));
+            }
+            return _onlyIf;
+        }
+    }
+
+    /// <summary>The tick. Ticking it starts with one condition to fill in, or with the ones it had when it was last
+    /// taken off; taking it off leaves the action with none.</summary>
+    public bool HasOnlyIf
+    {
+        get => Model.OnlyIf.Count > 0;
+        set
+        {
+            if (value == HasOnlyIf) return;
+            if (value)
+            {
+                if (_onlyIfAside is { Count: > 0 }) Model.OnlyIf.AddRange(_onlyIfAside);
+                else Model.OnlyIf.Add(new NodeConditionDef { Type = NodeConditionTypes.VariableCompare });
+                _onlyIfAside = null;
+            }
+            else
+            {
+                _onlyIfAside = new List<NodeConditionDef>(Model.OnlyIf);
+                Model.OnlyIf.Clear();
+            }
+            OnOnlyIfChanged();
+        }
+    }
+
+    private void OnOnlyIfChanged()
+    {
+        _onlyIf = null;
+        OnPropertyChanged(nameof(OnlyIf));
+        OnPropertyChanged(nameof(HasOnlyIf));
+        OnPropertyChanged(nameof(Display));
     }
 
     // ── Dice-roll branches ────────────────────────────────────────────
@@ -135,6 +196,7 @@ public sealed class NodeActionViewModel : ObservableObject
             QuestPicker.ShowsTask = QuestTakesTask;
             QuestPicker.RaiseAll();
         }
+        _onlyIf = null;
         OnPropertyChanged(string.Empty);
     }
 
@@ -187,6 +249,7 @@ public sealed class NodeActionViewModel : ObservableObject
                 foreach (var s in schemas) if (s.Key == k) return s.DefaultValue;
                 return "";
             };
+            row.GateIsShown = k => ParamRows.FirstOrDefault(r => r.Key == k)?.IsShown ?? true;
             row.IsBooleanVarChecker = MainViewModel.IsVariableBoolean;
             row.VariableKindChecker = VariableKindLookup;
             ParamRows.Add(row);
@@ -267,6 +330,9 @@ public sealed class NodeActionViewModel : ObservableObject
             SetAsideLeftOver();
             // Entering the dice family with no branches yet: seed a 50/50
             // pair so the row is immediately usable (and already sums to 100).
+            // A new Animate starts on the characters, who it is mostly for.
+            if (value == NodeActionTypes.Animate && !Model.Params.ContainsKey("kind") && GoTarget.Length == 0)
+                Model.Params["kind"] = CatCharacter;
             if (value == NodeActionTypes.DiceRoll && DiceBranches.Count == 0)
             {
                 AddDiceBranch();
@@ -320,6 +386,8 @@ public sealed class NodeActionViewModel : ObservableObject
     // or SetGameObjectActive with 'path'/'targetKind') are migrated up-front by
     // NormalizeSetActive so the rest of this class only deals with the canonical form.
 
+    /// <summary>A character, in whichever outfit they are on the screen (Animate, 2.0.0).</summary>
+    public const string CatCharacter = Shared.ObjectMoves.CharacterKind;
     public const string CatBust    = "Bust";
     public const string CatOverlay = "GameObjects";
     public const string CatScene   = "Scene";
@@ -529,7 +597,11 @@ public sealed class NodeActionViewModel : ObservableObject
     /// otherwise - another category, or a key that names no scene - and no
     /// scene preview is shown.
     /// </summary>
-    public SceneViewModel? PreviewScene => Previews ? SceneOf(Category, Target) : null;
+    public SceneViewModel? PreviewScene
+        => Previews ? SceneOf(Category, Target) : IsGoCategoryFamily ? SceneOf(GoCategory, GoTarget) : null;
+
+    (string Category, string Level) View.Controls.ITargetRow.PicksAmong
+        => IsGoCategoryFamily ? (GoCategory, GoOverlayLevel) : (Category, OverlayLevel);
 
     /// <summary>The pack's scene a Scene-category target names, or null.
     /// Shared with the GameObjectActive condition, which asks about the same
@@ -549,6 +621,8 @@ public sealed class NodeActionViewModel : ObservableObject
         string? art = category switch
         {
             CatBust => BustArtLookup?.Invoke(target),
+            // Whatever they wear when it runs: their first outfit stands for them.
+            CatCharacter => CharacterBustLookup?.Invoke(target) is { } bust ? BustArtLookup?.Invoke(bust) : null,
             CatOverlay => ObjectArtLookup?.Invoke(level, target),
             CatNpcs => NpcArtLookup?.Invoke(level, target),
             CatPlaces when placesToo => PlaceArtLookup?.Invoke(target, layer),
@@ -561,6 +635,9 @@ public sealed class NodeActionViewModel : ObservableObject
     /// game's that comes with ModForge. Null for no bust by that name. Set once
     /// by the MainViewModel.</summary>
     public static Func<string, string?>? BustArtLookup;
+
+    /// <summary>The bust a character enters in, by the character's key. Set once by the MainViewModel.</summary>
+    public static Func<string, string?>? CharacterBustLookup;
 
     /// <summary>The picture of a GameObject of a level, by level token and
     /// target path. Null for none, or one without art. Set once by the
@@ -588,6 +665,8 @@ public sealed class NodeActionViewModel : ObservableObject
         => Previews
             // A whole level is only offered to the sprite swap.
             ? ArtOf(Category, Target, OverlayLevel, PlaceLayer, Model.Type == NodeActionTypes.SetSprite)
+            // Animate (2.0.0), which has a Target row of its own.
+            : IsGoCategoryFamily ? ArtOf(GoCategory, GoTarget, GoOverlayLevel, LayerBase, placesToo: true)
             : "";
 
     public bool ShowsArtPreview => PreviewArt.Length > 0;
@@ -645,15 +724,31 @@ public sealed class NodeActionViewModel : ObservableObject
     {
         get => Model.Type == NodeActionTypes.ActivateScene ? NodeActionTypes.SetGameObjectActive
              : IsVariableFamily ? VariableFamilyType
-             : Model.Type;
+             : Family?.Id ?? Model.Type;
         set
         {
             if (value == DisplayType) return;
             if (value == NodeActionTypes.SetGameObjectActive ||
                 value == NodeActionTypes.SetSprite) EnterCategoryFamily(value);
             else if (value == VariableFamilyType) SetVarOperation("Set");            // enter Variable family
+            else if (TypeFamilies.Named(TypeFamilies.Actions, value) is { } family)
+                Type = family.Members[0];                                            // a family (Lists): its first
             else Type = value;                                                       // leaving to a schema-driven type
         }
+    }
+
+    /// <summary>The family this row's type is one of (Lists, 2.0.0), or none: see <see cref="TypeFamilies"/>.</summary>
+    public TypeFamilies.Family? Family => TypeFamilies.Of(TypeFamilies.Actions, Model.Type);
+    public bool IsInFamily => Family != null;
+    /// <summary>What the row's second list offers: the family's types.</summary>
+    public IReadOnlyList<string> FamilyMembers => Family?.Members ?? Array.Empty<string>();
+    public string FamilyLabel => Family is { } f ? Loc.T(f.Label) : "";
+
+    /// <summary>Which of its family the row is: the stored type itself.</summary>
+    public string FamilyMember
+    {
+        get => Family != null ? Model.Type : "";
+        set { if (Family is { } f && value != Model.Type && f.Members.Contains(value)) Type = value; }
     }
 
     /// <summary>
@@ -694,20 +789,45 @@ public sealed class NodeActionViewModel : ObservableObject
     // English on purpose: values the code compares; the list shows them through choice.variableOperation.
     public const string OpRandomFromList = "Random from list";
     public const string OpCountList = "List count";   // English on purpose: as above.
-    public static IReadOnlyList<string> VariableOperations { get; } = new[] { "Set", "Increment", OpRandomFromList, OpCountList };
+    public const string OpMultiply = "Multiply";
+    public const string OpRandomNumber = "Random number";   // English on purpose: as above.
+    public const string OpLimit = "Keep within";   // English on purpose: as above.
+    public const string OpAddText = "Add text";   // English on purpose: as above.
+    public static IReadOnlyList<string> VariableOperations { get; } = new[]
+    {
+        "Set", "Increment", OpMultiply, OpRandomNumber, OpLimit, OpAddText, OpRandomFromList, OpCountList,
+    };
+
+    /// <summary>The four changes of <see cref="Shared.VarChange"/> by what the picker calls them.</summary>
+    private static readonly Dictionary<string, string> _changes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [OpMultiply] = Shared.VarChange.Multiply,
+        [OpRandomNumber] = Shared.VarChange.RandomNumber,
+        [OpLimit] = Shared.VarChange.Limit,
+        [OpAddText] = Shared.VarChange.AddText,
+    };
 
     /// <summary>True for SetVariable / IncrementVariable / PickRandomFromList / CountList.</summary>
     public bool IsVariableFamily =>
         Model.Type == NodeActionTypes.SetVariable ||
         Model.Type == NodeActionTypes.IncrementVariable ||
+        Model.Type == NodeActionTypes.ChangeVariable ||
         Model.Type == NodeActionTypes.PickRandomFromList ||
         Model.Type == NodeActionTypes.CountList;
 
     /// <summary>Switch the action into the Variable family for the given operation, keeping name.</summary>
+    private static string ChangeName(string change)
+        => _changes.FirstOrDefault(c => c.Value == change).Key ?? OpMultiply;
+
     private void SetVarOperation(string operation)
     {
         if (string.Equals(operation, "Increment", StringComparison.OrdinalIgnoreCase))
             Model.Type = NodeActionTypes.IncrementVariable;
+        else if (_changes.TryGetValue(operation ?? "", out var change))
+        {
+            Model.Type = NodeActionTypes.ChangeVariable;
+            Model.Params[Shared.VarChange.OperationParam] = change;
+        }
         else if (string.Equals(operation, OpRandomFromList, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(operation, OpCountList, StringComparison.OrdinalIgnoreCase))
         {
@@ -725,6 +845,9 @@ public sealed class NodeActionViewModel : ObservableObject
         if (Model.Type != NodeActionTypes.PickRandomFromList &&
             Model.Type != NodeActionTypes.CountList)
             Model.Params.Remove("fromList");
+        // What the new operation does not read is put aside, and back when it is picked again.
+        SetAsideLeftOver();
+        if (!VarTakesRange && Model.Params.Remove(Shared.VarChange.ToParam, out var end)) _setAside[Shared.VarChange.ToParam] = end;
 
         OnPropertyChanged(nameof(Type));
         OnPropertyChanged(nameof(DisplayType));
@@ -736,9 +859,47 @@ public sealed class NodeActionViewModel : ObservableObject
         OnPropertyChanged(nameof(VarSource));
         OnPropertyChanged(nameof(IsVanillaSource));
         OnPropertyChanged(nameof(Display));
+        NotifyVariableChange();
         RefreshVariableKind();
         RebuildParamRows();
     }
+
+    /// <summary>What the value row shows for the operation picked (2.0.0).</summary>
+    private void NotifyVariableChange()
+    {
+        OnPropertyChanged(nameof(VarTakesRange));
+        OnPropertyChanged(nameof(VarValue));
+        OnPropertyChanged(nameof(VarValueTo));
+        OnPropertyChanged(nameof(VarValueLabel));
+        OnPropertyChanged(nameof(ValueNamesAVariable));
+    }
+
+    /// <summary>A random number and keeping within limits take a lowest and a highest.</summary>
+    public bool VarTakesRange => Model.Type == NodeActionTypes.ChangeVariable
+                                 && Shared.VarChange.TakesRange(GetParam(Shared.VarChange.OperationParam));
+
+    /// <summary>The highest of a range.</summary>
+    public string VarValueTo
+    {
+        get => GetParam(Shared.VarChange.ToParam);
+        set
+        {
+            if (!VarTakesRange) return;   // a hidden box writes nothing
+            SetParam(Shared.VarChange.ToParam, value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ValueNamesAVariable));
+        }
+    }
+
+    /// <summary>What the value is called under each operation: a sentence with the operation above it.</summary>
+    public string VarValueLabel => VarOperation switch
+    {
+        "Increment" => Loc.T("action.delta"),
+        OpMultiply => Loc.T("action.variable.factor"),
+        OpRandomNumber or OpLimit => Loc.T("action.variable.between"),
+        OpAddText => Loc.T("action.variable.textToAdd"),
+        _ => Loc.T("action.value"),
+    };
 
     /// <summary>Set / Increment / Random-from-list / List-count, mapped to/from the underlying type.</summary>
     public string VarOperation
@@ -746,6 +907,7 @@ public sealed class NodeActionViewModel : ObservableObject
         get => Model.Type == NodeActionTypes.IncrementVariable ? "Increment"
              : Model.Type == NodeActionTypes.PickRandomFromList ? OpRandomFromList
              : Model.Type == NodeActionTypes.CountList ? OpCountList
+             : Model.Type == NodeActionTypes.ChangeVariable ? ChangeName(GetParam(Shared.VarChange.OperationParam))
              : "Set";
         set { if (value != VarOperation) SetVarOperation(value); }
     }
@@ -1044,7 +1206,8 @@ public sealed class NodeActionViewModel : ObservableObject
     /// <summary>True when the named variable is a yes/no and this operation
     /// writes a value to it.</summary>
     public bool VarValueIsBool =>
-        !IsIncrement && !IsRandomFromList && VarKind == SMSModForge.Model.VariableKind.YesNo;
+        !IsIncrement && !IsRandomFromList && Model.Type != NodeActionTypes.ChangeVariable
+        && VarKind == SMSModForge.Model.VariableKind.YesNo;
 
     /// <summary>The complement, for the text box that would otherwise show
     /// alongside it.</summary>
@@ -1098,7 +1261,7 @@ public sealed class NodeActionViewModel : ObservableObject
     /// <remarks>The fallback counts too: it takes a <c>$name</c> on the same
     /// terms, and is read from the same store.</remarks>
     public bool ValueNamesAVariable
-        => (VarValue ?? "").Contains('$') || (VarFallback ?? "").Contains('$');
+        => (VarValue ?? "").Contains('$') || (VarFallback ?? "").Contains('$') || VarValueTo.Contains('$');
     public string VarDelta { get => GetParam("delta"); set { SetParam("delta", value); OnPropertyChanged(); } }
 
     /// <summary>
@@ -1315,21 +1478,16 @@ public sealed class NodeActionViewModel : ObservableObject
 
     // ── Category + Target for GameObject-targeting actions ────────────────
     //
-    // FadeSprite / MoveGameObject / SpinGameObject share a Category + Target
-    // (+ Level for overlays) row — the same idea as Set-Active, but keeping
-    // their own params (alpha, x/y, speed…). 'kind' + 'target' + 'overlayLevel'
-    // are canonical; a legacy action with only 'path'/'target' and no 'kind'
-    // still resolves (Direct Path tolerates a level token at runtime).
+    // Animate has a Category + Target (+ Level for overlays) row — the same
+    // idea as Set-Active, but keeping its own params (the animation and what
+    // it takes). 'kind' + 'target' + 'overlayLevel' are canonical; an action
+    // with only 'path'/'target' and no 'kind' still resolves (Direct Path
+    // tolerates a level token at runtime).
 
-    private static readonly HashSet<string> _goCategoryTypes = new()
-    {
-        NodeActionTypes.FadeSprite, NodeActionTypes.MoveGameObject, NodeActionTypes.SpinGameObject,
-        NodeActionTypes.TransformGameObject,
-    };
-    public bool IsGoCategoryFamily => _goCategoryTypes.Contains(Model.Type);
+    public bool IsGoCategoryFamily => Model.Type == NodeActionTypes.Animate;
 
     public static IReadOnlyList<string> GoCategories { get; } =
-        new[] { CatPath, CatOverlay, CatNpcs, "Places", CatBust };
+        new[] { CatCharacter, CatBust, CatOverlay, CatNpcs, CatPlaces, CatScene, CatUi, CatPath };
 
     public string GoCategory
     {
@@ -1348,6 +1506,7 @@ public sealed class NodeActionViewModel : ObservableObject
             OnPropertyChanged(nameof(GoOverlayLevelOptions)); OnPropertyChanged(nameof(GoOverlayLevelOptionsGrouped));
             OnPropertyChanged(nameof(IsGoOverlayTargetEnabled));
             OnPropertyChanged(nameof(Display));
+            NotifyPreview();
         }
     }
     public bool IsGoOverlayCategory => GoCategory == CatOverlay;
@@ -1355,7 +1514,7 @@ public sealed class NodeActionViewModel : ObservableObject
     /// <summary>Whether this row's Level field shows.</summary>
     public bool IsGoLevelScoped => IsLevelScoped(GoCategory);
 
-    /// <summary>Canonical target; falls back to legacy 'path' (FadeSprite) for display.</summary>
+    /// <summary>Canonical target; falls back to the 'path' a fade once had, for display.</summary>
     public string GoTarget
     {
         get => Model.Params.TryGetValue("target", out var t) ? t
@@ -1368,6 +1527,7 @@ public sealed class NodeActionViewModel : ObservableObject
             Model.Params.Remove("path");   // migrate off the legacy key on first edit
             OnPropertyChanged();
             OnPropertyChanged(nameof(Display));
+            NotifyPreview();
         }
     }
 
@@ -1383,6 +1543,8 @@ public sealed class NodeActionViewModel : ObservableObject
             OnPropertyChanged(nameof(GoOverlayOptions)); OnPropertyChanged(nameof(GoOverlayOptionsGrouped));
             OnPropertyChanged(nameof(GoNpcOptions)); OnPropertyChanged(nameof(GoNpcOptionsGrouped));
             OnPropertyChanged(nameof(IsGoOverlayTargetEnabled));
+            OnPropertyChanged(nameof(Display));
+            NotifyPreview();
         }
     }
 
@@ -1472,9 +1634,18 @@ public sealed class NodeActionViewModel : ObservableObject
         NotifySetActiveFamily();
     }
 
+    /// <summary>A Multiple Actions row, drawn as a stack of them (2.0.0, Arco).</summary>
+    public bool IsActionSet => Model.Type == NodeActionTypes.RunActionSet;
+
     private void NotifySetActiveFamily()
     {
         OnPropertyChanged(nameof(DisplayType));
+        OnPropertyChanged(nameof(IsActionSet));
+        OnPropertyChanged(nameof(Family));
+        OnPropertyChanged(nameof(IsInFamily));
+        OnPropertyChanged(nameof(FamilyMembers));
+        OnPropertyChanged(nameof(FamilyLabel));
+        OnPropertyChanged(nameof(FamilyMember));
         OnPropertyChanged(nameof(Categories));   // the two actions offer different ones
         OnPropertyChanged(nameof(IsSetActiveFamily));
         OnPropertyChanged(nameof(ShowsActiveToggle));
@@ -1489,6 +1660,7 @@ public sealed class NodeActionViewModel : ObservableObject
         OnPropertyChanged(nameof(VarFromList));
         OnPropertyChanged(nameof(VarSource));
         OnPropertyChanged(nameof(IsVanillaSource));
+        NotifyVariableChange();
         RefreshVariableKind();
         OnPropertyChanged(nameof(IsDiceFamily));
         // GameObject category/target family (Fade/Move/Spin).
@@ -1608,18 +1780,19 @@ public sealed class NodeActionViewModel : ObservableObject
         OnPropertyChanged(nameof(Display));
     }
 
-    /// <summary>Compact "Type — param1=value, param2=value" preview.</summary>
-    public string Display
-    {
-        get
-        {
-            if (string.IsNullOrEmpty(Type)) return Loc.T("action.empty");
-            if (Model.Params.Count == 0) return Type;
-            var pairs = new List<string>(Model.Params.Count);
-            foreach (var kv in Model.Params) pairs.Add(kv.Key + "=" + kv.Value);
-            return Type + " — " + string.Join(", ", pairs);
-        }
-    }
+    /// <summary>What the action does, in a sentence (<see cref="RowSentences"/>).</summary>
+    public string Display => RowSentences.Plain(Sentence);
+
+    /// <inheritdoc/>
+    public string Sentence => RowSentences.Heading(Model);
+
+    private bool _isOpen = true;
+    /// <inheritdoc/>
+    public bool IsOpen { get => _isOpen; set => SetField(ref _isOpen, value); }
+
+    protected override bool TouchesPack(string? name) => name is not (nameof(IsOpen) or nameof(Sentence));
+
+    public override string ToString() => Display;
 
     /// <summary>
     /// The params dictionary round-tripped through a single multi-line string,

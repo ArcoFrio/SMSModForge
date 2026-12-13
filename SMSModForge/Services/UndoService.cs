@@ -71,7 +71,32 @@ public sealed class UndoService
 
     /// <summary>Something may have edited a pack: the next <see cref="CheckpointIfTouched"/> looks. Called for
     /// every change a view model announces, from any thread.</summary>
-    public static void Touch() => System.Threading.Interlocked.Increment(ref _touches);
+    public static void Touch()
+    {
+        if (_notEdits > 0) return;
+        System.Threading.Interlocked.Increment(ref _touches);
+    }
+
+    /// <summary>What this thread does until the result is disposed edits no pack (2.0.0: a place's picture behind its
+    /// row, drawn from a copy of the place, whose view models say every value they are given).</summary>
+    public static IDisposable NotEdits()
+    {
+        _notEdits++;
+        return new NotEditsScope();
+    }
+
+    [ThreadStatic] private static int _notEdits;
+
+    private sealed class NotEditsScope : IDisposable
+    {
+        private bool _done;
+        public void Dispose()
+        {
+            if (_done) return;
+            _done = true;
+            _notEdits--;
+        }
+    }
 
     /// <param name="take">The pack as it is now, sharing the pieces that are the same with the step given.</param>
     public UndoService(Func<PackPieces?, PackPieces> take) => _take = take;

@@ -56,11 +56,42 @@ public sealed class WallpaperImageTests : IDisposable
         => Assert.Equal(new[] { "art.fullPathInPack" }, Codes(With(Path.Combine(_root, "Wallpapers", "Elf.png"))));
 
     [Fact]
-    public void NoImageAtAllIsReported_AndTheExternalPathIsCheckedWhenItIsTheOnlyOne()
+    public void NoImageAtAllIsReported()
     {
         Assert.Equal(new[] { "wallpaper.noImage" }, Codes(With(null)));
-        Assert.Empty(Codes(With(null, "Wallpapers/Elf.png")));
         Assert.Equal(new[] { "art.fileNotFound" }, Codes(With("Wallpapers/Missing.png")));
+    }
+
+    /// <summary>The External path, gone in 2.0.0: what the game showed yesterday it shows today - the External path's
+    /// picture only where the Sprite path's was not in the pack.</summary>
+    [Theory]
+    [InlineData(null, "Wallpapers/Elf.png", "Wallpapers/Elf.png")]
+    [InlineData("", "Wallpapers/Elf.png", "Wallpapers/Elf.png")]
+    [InlineData("Wallpapers/Missing.png", "Wallpapers/Elf.png", "Wallpapers/Elf.png")]
+    [InlineData("Wallpapers/Elf.png", "Wallpapers/Missing.png", "Wallpapers/Elf.png")]
+    [InlineData("Wallpapers/Elf.png", "", "Wallpapers/Elf.png")]
+    [InlineData("Wallpapers/Missing.png", "Wallpapers/AlsoMissing.png", "Wallpapers/Missing.png")]
+    public void OnLoad_TheExternalPathIsTakenOut_AndItsPictureKeptWhereItWasTheOneShown(string? sprite, string external, string kept)
+    {
+        var pack = With(sprite, external);
+        var report = PackMigration.Apply(pack, _root);
+        var w = Assert.Single(pack.Wallpapers);
+        Assert.Equal(kept, w.SpritePath);
+        Assert.Null(w.ExternalSpritePath);
+        Assert.Contains("External path", report.Describe());
+        // Written without it, and done once.
+        Assert.DoesNotContain("externalSpritePath", Newtonsoft.Json.JsonConvert.SerializeObject(pack));
+        Assert.DoesNotContain("External path", PackMigration.Apply(pack, _root).Describe());
+        // A pack without one hears nothing of it.
+        Assert.DoesNotContain("External path", PackMigration.Apply(With("Wallpapers/Elf.png"), _root).Describe());
+    }
+
+    [Fact]
+    public void OnLoad_AnExternalPathIntoThePackBecomesItsPathInThePack()
+    {
+        var pack = With(null, Path.Combine(_root, "Wallpapers", "Elf.png"));
+        PackMigration.Apply(pack, _root);
+        Assert.Equal("Wallpapers/Elf.png", pack.Wallpapers[0].SpritePath);
     }
 
     [Fact]

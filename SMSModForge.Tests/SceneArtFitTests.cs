@@ -121,6 +121,48 @@ public sealed class SceneArtFitTests
         finally { try { Directory.Delete(root, true); } catch { } }
     }
 
+    [Fact]
+    public void APictureChangedSinceTheLastCheckIsMeasuredAgain()
+    {
+        // Each picture's size is remembered between checks (2.0.0), by its length and when it was written: every save
+        // checks every picture, and a large pack's were opened again each time.
+        string root = Path.Combine(Path.GetTempPath(), "smsmodforge-scenefit-" + System.Guid.NewGuid());
+        Directory.CreateDirectory(root);
+        try
+        {
+            string art = Path.Combine(root, "art.png");
+            var pack = PackRepository.CreateEmpty("scenefit.pack");
+            pack.Scenes.Add(new SceneDef { Key = "a", SceneSprite = "art.png" });
+            string? Said() => PackValidator.Validate(pack, root)
+                .FirstOrDefault(i => i.Code != null && i.Code.StartsWith("art.scene"))?.Code;
+            var written = new System.DateTime(2026, 12, 9, 7, 0, 0, System.DateTimeKind.Utc);
+
+            WritePng(art, 256, 256);
+            File.SetLastWriteTimeUtc(art, written);
+            Assert.Null(Said());
+
+            // The same length, its width made 512 in the header: what the check reads, and all it reads.
+            byte[] bytes = File.ReadAllBytes(art);
+            bytes[16] = 0; bytes[17] = 0; bytes[18] = 2; bytes[19] = 0;
+            File.WriteAllBytes(art, bytes);
+
+            // Control: written at the very same moment, it is taken for the picture already measured - so the size
+            // is remembered, and what follows is the change being seen rather than every check reading afresh.
+            File.SetLastWriteTimeUtc(art, written);
+            Assert.Null(Said());
+
+            // Written later - as any program saving it writes it - it is measured again.
+            File.SetLastWriteTimeUtc(art, written.AddSeconds(1));
+            Assert.Equal(ArtDimensions.CodeSceneAspect, Said());
+
+            // A different length is a different picture, whenever it was written.
+            WritePng(art, 512, 512);
+            File.SetLastWriteTimeUtc(art, written.AddSeconds(1));
+            Assert.Equal(ArtDimensions.CodeSceneSize, Said());
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
     /// <summary>A real PNG of the given size — the checker reads the header,
     /// so it has to be one.</summary>
     private static void WritePng(string path, int w, int h)

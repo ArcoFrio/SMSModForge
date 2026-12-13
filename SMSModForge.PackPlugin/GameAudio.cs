@@ -55,6 +55,29 @@ namespace SMSModForge.PackPlugin
             _ = am.UserInterface.Play(clip, cfg, Args.EMPTY);
         }
 
+        /// <summary>
+        /// A one-shot on the game's own sound-effect channel, as its scenes' triggers play kiss1/kiss2 and the
+        /// camera's pop (InstructionCommonAudioSFXPlay / InstructionRandomAudioSFXPlay: AudioManager.SoundEffect with
+        /// an AudioConfigSoundEffect whose m_Volume is 0.5 or 1, measured in the game). Everything else is the
+        /// config's own default, as on those triggers: no fade in, game time, not in space.
+        /// </summary>
+        public static void PlaySfx(AudioClip clip, float volume)
+        {
+            if (clip == null) return;
+            var am = Singleton<AudioManager>.Instance;
+            if (am == null) return;
+            _ = am.SoundEffect.Play(clip, new SfxAt(volume), Args.EMPTY);
+        }
+
+        /// <summary>The game's sound-effect config at a volume: the volume is the base's protected m_Volume. Given
+        /// the game's own volumes only (a kiss at 0.5, the camera at 1); a pack's sound, which goes up to 5, plays
+        /// through <see cref="PlayUi(AudioClip, float, float, float)"/>, which makes the clip louder past 1 rather
+        /// than cut it there.</summary>
+        private sealed class SfxAt : AudioConfigSoundEffect
+        {
+            public SfxAt(float volume) { m_Volume = Mathf.Max(0f, volume); }
+        }
+
         // AudioClip's float[] GetData and SetData, by reflection: Unity 6 gives
         // both a Span overload as well, and Span is a netstandard 2.1 type this
         // .NET Framework build cannot see - so naming either call at all stops
@@ -63,6 +86,28 @@ namespace SMSModForge.PackPlugin
             typeof(AudioClip).GetMethod("GetData", new[] { typeof(float[]), typeof(int) });
         private static readonly System.Reflection.MethodInfo _setData =
             typeof(AudioClip).GetMethod("SetData", new[] { typeof(float[]), typeof(int) });
+
+        /// <summary>A clip's samples, interleaved, or null when they cannot be read (a clip the game
+        /// streams rather than holds).</summary>
+        internal static float[] Samples(AudioClip clip)
+        {
+            if (clip == null || _getData == null) return null;
+            try
+            {
+                var samples = new float[clip.samples * clip.channels];
+                return (bool)_getData.Invoke(clip, new object[] { samples, 0 }) ? samples : null;
+            }
+            catch (System.Exception) { return null; }
+        }
+
+        /// <summary>A clip of <paramref name="samples"/> (interleaved), or null where Unity's way to fill one is not there.</summary>
+        internal static AudioClip Clip(string name, float[] samples, int channels, int frequency)
+        {
+            if (_setData == null) return null;
+            var made = AudioClip.Create(name, samples.Length / channels, channels, frequency, false);
+            _setData.Invoke(made, new object[] { samples, 0 });
+            return made;
+        }
 
         /// <summary>Louder copies of clips, made once each: by the clip, and by
         /// the gain to a hundredth.</summary>
@@ -81,12 +126,11 @@ namespace SMSModForge.PackPlugin
             if (_louder.TryGetValue(key, out made) && made != null) return made;
             try
             {
-                if (_getData == null || _setData == null) return clip;
-                var samples = new float[clip.samples * clip.channels];
-                if (!(bool)_getData.Invoke(clip, new object[] { samples, 0 })) return clip;
+                var samples = Samples(clip);
+                if (samples == null) return clip;
                 for (int i = 0; i < samples.Length; i++) samples[i] *= gain;
-                made = AudioClip.Create(clip.name, clip.samples, clip.channels, clip.frequency, false);
-                _setData.Invoke(made, new object[] { samples, 0 });
+                made = Clip(clip.name, samples, clip.channels, clip.frequency);
+                if (made == null) return clip;
                 _louder[key] = made;
                 return made;
             }

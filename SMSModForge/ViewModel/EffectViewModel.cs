@@ -65,12 +65,17 @@ public sealed class EffectViewModel : ObservableObject, IDerivesKey
             Model.Conditions.Add(def);
             Conditions.Add(new NodeConditionViewModel(def, RemoveCondition));
         });
+        ConditionsClip = new ConditionClip(() => Model.Conditions, Conditions, c => new NodeConditionViewModel(c, RemoveCondition));
         UseGamesPlaceCommand = new RelayCommand(() => { Model.X = null; Model.Y = null; Changed(nameof(X), nameof(Y), nameof(AtGamesPlace)); });
     }
 
     public RelayCommand AddConditionCommand { get; }
     public RelayCommand AddConditionGroupCommand { get; }
     public RelayCommand UseGamesPlaceCommand { get; }
+
+    /// <summary>Copy, paste and overwrite for the conditions, and their group, as every condition list has them
+    /// (2.0.0).</summary>
+    public ConditionClip ConditionsClip { get; }
 
     public void RemoveCondition(NodeConditionViewModel c)
     {
@@ -151,6 +156,7 @@ public sealed class EffectViewModel : ObservableObject, IDerivesKey
             if (!t.Has(FX.Settings.Spread)) Model.Spread = null;
             if (!t.Has(FX.Settings.Times)) { Model.FloatSeconds = null; Model.TravelSeconds = null; }
             if (!t.Has(FX.Settings.Glow)) Model.Glow = false;
+            if (!t.Has(FX.Settings.Area)) { Model.AreaWidth = null; Model.AreaHeight = null; }
             if (t.Kind == FX.Kind.Points && Model.Amount is null or < 1) Model.Amount = null;
             RaiseAll();
         }
@@ -159,7 +165,16 @@ public sealed class EffectViewModel : ObservableObject, IDerivesKey
     public string TemplateName => TemplateOption?.Name ?? Model.Template;
     public string TemplateDescription => TemplateOption?.Description ?? "";
 
-    public bool CanChangeGames => Info.CanChangeGames;
+    /// <summary>Any template can be picked: not for an effect that changes one of the game's that is no template (2.0.0, the
+    /// tab's list of the game's effects), which can only be changed where it is.</summary>
+    public bool ShowTemplatePicker => !Info.IsGames;
+
+    /// <summary>Which of the game's effects it changes, in the words of the tab's list ("Fog - Beach").</summary>
+    public string ChangedName => !ChangesGame ? "" : GameEffectList.Describe(Model.Template) is { } d
+        ? Loc.F("fx.game.nameAndPlace", "name", d.Name, "where", d.Where) : Info.GamePath ?? "";
+    public string ChangedPath => ChangesGame ? Info.GamePath ?? "" : "";
+
+    public bool CanChangeGames => Info.CanChangeGames && !Info.IsGames;
 
     /// <summary>Change the game's own (in place) rather than add one like it.</summary>
     public bool ChangesGame
@@ -169,16 +184,19 @@ public sealed class EffectViewModel : ObservableObject, IDerivesKey
         {
             if (Model.ChangesGame == value) return;
             Model.ChangesGame = value;
+            if (value) Model.Together = null;   // the game plays it: not with any of the pack's
             RaiseAll();
         }
     }
 
     public bool ShowPosition => Info.Has(FX.Settings.Position) && !ChangesGame;
-    public bool ShowGamesPlace => Info.IsVanilla && Info.Kind == FX.Kind.Particles;
+    public bool ShowGamesPlace => Info.IsVanilla && Info.Kind == FX.Kind.Particles && !ChangesGame;
     public bool ShowLayer => Info.Has(FX.Settings.Layer) && !ChangesGame;
     public bool ShowScale => Info.Has(FX.Settings.Scale);
+    public bool ShowArea => Info.Has(FX.Settings.Area);
     public bool ShowTexture => Info.Has(FX.Settings.Texture);
-    public bool ShowColor => Info.Has(FX.Settings.Color);
+    /// <summary>Not for the game's own flashes played as they are: theirs is set only where the game has them.</summary>
+    public bool ShowColor => Info.Has(FX.Settings.Color) && (ChangesGame || !FX.GameFlashes.Is(Info.Id));
     public bool ShowAmount => Info.Has(FX.Settings.Amount);
     public bool ShowSize => Info.Has(FX.Settings.Size);
     public bool ShowSpeed => Info.Has(FX.Settings.Speed);
@@ -248,6 +266,14 @@ public sealed class EffectViewModel : ObservableObject, IDerivesKey
     public double Size { get => Model.Size ?? 1; set { Model.Size = OneIsNone(value); Changed(nameof(Size)); } }
     public double Speed { get => Model.Speed ?? 1; set { Model.Speed = OneIsNone(value); Changed(nameof(Speed)); } }
     public double Lifetime { get => Model.Lifetime ?? 1; set { Model.Lifetime = OneIsNone(value); Changed(nameof(Lifetime)); } }
+
+    /// <summary>Where the particles start, times as wide and as tall as the effect's own (its box's sides and corners in the
+    /// place preview set them).</summary>
+    public double AreaWidth { get => Model.AreaWidth ?? 1; set { Model.AreaWidth = OneIsNone(Math.Max(MinArea, value)); Changed(nameof(AreaWidth)); } }
+    public double AreaHeight { get => Model.AreaHeight ?? 1; set { Model.AreaHeight = OneIsNone(Math.Max(MinArea, value)); Changed(nameof(AreaHeight)); } }
+
+    /// <summary>The least an area is made, of the effect's own: a side pulled past the one across stops there.</summary>
+    public const double MinArea = 0.05;
 
     /// <summary>An object's effect: how far from the object it plays, in the object's own units. Moved, it plays on
     /// from there - not started again (no <see cref="LookVersion"/>).</summary>
@@ -325,6 +351,13 @@ public sealed class EffectViewModel : ObservableObject, IDerivesKey
     {
         get => Model.Text ?? "";
         set { Model.Text = string.IsNullOrEmpty(value) ? null : value; Changed(nameof(Text)); }
+    }
+
+    /// <summary>The word it shares with the effects it plays together with (<see cref="EffectPartners"/>).</summary>
+    public string? Together
+    {
+        get => string.IsNullOrEmpty(Model.Together) ? null : Model.Together;
+        set { if (Model.Together == value) return; Model.Together = value; OnPropertyChanged(); }
     }
 
     // ── When ───────────────────────────────────────────────────────────────────────────────────

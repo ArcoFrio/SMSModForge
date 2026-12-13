@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using SMSModForge.Localization;
 using SMSModForge.Model;
 using SMSModForge.Services.Audio;
+using SMSModForge.Shared;
 
 namespace SMSModForge.ViewModel;
 
@@ -49,6 +50,9 @@ public sealed class SfxEditorViewModel : ObservableObject
         ZoomInCommand = new RelayCommand(() => ZoomAround(Zoom * 1.5, ZoomAnchor()), () => Current != null);
         ZoomOutCommand = new RelayCommand(() => ZoomAround(Zoom / 1.5, ZoomAnchor()), () => Current != null && Zoom > 1);
         FitCommand = new RelayCommand(() => ZoomAround(1, 0), () => Current != null && Zoom > 1);
+        LoopFromCursorCommand = new RelayCommand(() => SetLoopFrom(_cursor), () => ShowsLoop && Current != null && _cursor <= LoopEnd - MusicPlay.MinLoop);
+        LoopToCursorCommand = new RelayCommand(() => SetLoopTo(_cursor), () => ShowsLoop && Current != null && _cursor >= LoopStart + MusicPlay.MinLoop);
+        ClearLoopCommand = new RelayCommand(ClearLoop, () => HasLoopPart);
 
         Reload();
     }
@@ -103,7 +107,14 @@ public sealed class SfxEditorViewModel : ObservableObject
 
     /// <summary>The recording the sound is made from: the edit's when it has
     /// one, otherwise the file it plays.</summary>
-    public string Source => Model.Edit?.Source is { Length: > 0 } s ? s : Model.AudioPath;
+    public string Source => Model.GameCopy ?? (Model.Edit?.Source is { Length: > 0 } s ? s : Model.AudioPath);
+
+    /// <summary>The pack's own recording, to cut and give effects. The game's (2.0.0) is only looked at: where it loops is
+    /// marked on it.</summary>
+    public bool CanCut => Model.Music?.Changes == null;
+
+    /// <summary>The box's heading: what there is to do in it.</summary>
+    public string Header => Loc.T(CanCut ? "sfxEdit.header" : "music.game.strip");
 
     /// <summary>Read the recordings again - the sound was pointed at a
     /// different one.</summary>
@@ -117,10 +128,11 @@ public sealed class SfxEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(HasVariants));
 
         if (string.IsNullOrWhiteSpace(source)) { SetStatus(Loc.T("sfxEdit.noFile")); return; }
+        if (!CanCut) root = "";   // the editor's own file, by its whole path
         if (root == null) { SetStatus(Loc.T("sfxEdit.saveFirst")); return; }
         // Music has no variants: the game looks for them only beside a sound.
         var files = Model.HasVariants ? SfxEdits.Files(root, source) : new List<string> { source };
-        if (files.Count == 0 || !SfxEdits.RecordingExists(root, files[0]))
+        if (files.Count == 0 || CanCut && !SfxEdits.RecordingExists(root, files[0]))
         {
             SetStatus(Loc.F("sfxEdit.missing", "file", source));
             return;
@@ -132,7 +144,7 @@ public sealed class SfxEditorViewModel : ObservableObject
             : TaskScheduler.Default;
         Loading = Task.Run(() => files.Select(f =>
             {
-                var data = Read(SfxEdits.RecordingAbs(root, f));
+                var data = Read(CanCut ? SfxEdits.RecordingAbs(root, f) : f);
                 return data == null ? null : new Recording { File = f, Data = data, Peaks = new WavePeaks(data) };
             }).Where(r => r != null).ToList())
             .ContinueWith(t =>
@@ -237,6 +249,7 @@ public sealed class SfxEditorViewModel : ObservableObject
     /// samples long is no piece anybody meant to make.</summary>
     private bool CanSplit()
     {
+        if (!CanCut) return false;
         int i = PieceAt(_cursor);
         if (i < 0 || Current == null) return false;
         double into = _cursor - StartOf(i);
@@ -398,6 +411,80 @@ public sealed class SfxEditorViewModel : ObservableObject
         _edited();
     }
 
+    // ── The part that loops (music, 2026-12-08) ─────────────────────────
+    //
+    // An intro that plays once and then a part of the track that loops, with no gap: two marks on the strip,
+    // kept on the track (MusicDef.LoopFrom / LoopTo) in seconds on the strip - the track as cut, at its own
+    // speed - and played by the game as Shared/MusicPlay says. Not part of the edit: a track can loop a part
+    // of its recording with nothing cut and no effect, and no file is made for it.
+
+    private MusicDef? Music => _sound.Music;
+
+    /// <summary>Whether the strip marks a part that loops: a music track that loops (one the pack leaves to
+    /// the game's own track does, as Beach does).</summary>
+    public bool ShowsLoop => Music is { } m && m.Loop != false;
+
+    /// <summary>Whether a part is marked: the track does not simply loop whole.</summary>
+    public bool HasLoopPart => ShowsLoop && (Music!.LoopFrom != null || Music.LoopTo != null);
+
+    /// <summary>Where the part that loops starts on the strip: the start when it is not marked.</summary>
+    public double LoopStart => Math.Clamp(Music?.LoopFrom ?? 0, 0, Length);
+
+    /// <summary>Where the part that loops ends on the strip: the end when it is not marked.</summary>
+    public double LoopEnd => Math.Clamp(Music?.LoopTo ?? Length, 0, Length);
+
+    /// <summary>
+    /// Mark where the part that loops starts. At the strip's start (to a thousandth of a second) it is no
+    /// mark: the whole track up to the end mark loops. Never closer to the end mark than
+    /// <see cref="MusicPlay.MinLoop"/>. <paramref name="step"/> false while a mark is being dragged: the window
+    /// makes the undo step when the mouse is let go.
+    /// </summary>
+    public void SetLoopFrom(double seconds, bool step = true)
+    {
+        if (Music == null) return;
+        double at = Math.Clamp(seconds, 0, Math.Max(0, LoopEnd - MusicPlay.MinLoop));
+        Music.LoopFrom = at < 0.001 ? null : Round(at);
+        LoopChanged(step);
+    }
+
+    /// <summary>Mark where the part that loops ends; at the strip's end it is no mark.</summary>
+    public void SetLoopTo(double seconds, bool step = true)
+    {
+        if (Music == null) return;
+        double at = Math.Clamp(seconds, Math.Min(Length, LoopStart + MusicPlay.MinLoop), Length);
+        Music.LoopTo = at > Length - 0.001 ? null : Round(at);
+        LoopChanged(step);
+    }
+
+    /// <summary>Take both marks away: the track loops whole again.</summary>
+    public void ClearLoop()
+    {
+        if (Music == null) return;
+        Music.LoopFrom = null;
+        Music.LoopTo = null;
+        LoopChanged(step: true);
+    }
+
+    /// <summary>Whether the track loops changed (the tab's box): the marks show or go.</summary>
+    public void LoopChanged(bool step = false)
+    {
+        Changed();
+        if (step) _edited();
+    }
+
+    /// <summary>A line under the strip saying what plays once and what loops.</summary>
+    public string LoopSummary
+    {
+        get
+        {
+            if (!ShowsLoop || Current == null) return "";
+            if (!HasLoopPart) return Loc.T("musicLoop.whole");
+            string F(double s) => s.ToString("0.000", CultureInfo.CurrentCulture);
+            return Loc.F(LoopStart > 0 ? "musicLoop.part" : "musicLoop.partNoIntro",
+                "intro", F(LoopStart), "from", F(LoopStart), "to", F(LoopEnd), "length", F(LoopEnd - LoopStart));
+        }
+    }
+
     // ── Keeping the edit ─────────────────────────────────────────────────
 
     private SfxEditDef EnsureEdit()
@@ -434,6 +521,14 @@ public sealed class SfxEditorViewModel : ObservableObject
         OnPropertyChanged(nameof(Length));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(IsEdited));
+        OnPropertyChanged(nameof(ShowsLoop));
+        OnPropertyChanged(nameof(HasLoopPart));
+        OnPropertyChanged(nameof(LoopStart));
+        OnPropertyChanged(nameof(LoopEnd));
+        OnPropertyChanged(nameof(LoopSummary));
+        LoopFromCursorCommand.Raise();
+        LoopToCursorCommand.Raise();
+        ClearLoopCommand.Raise();
         RaiseView();
         PlayCommand.Raise();
         SplitCommand.Raise();
@@ -532,7 +627,19 @@ public sealed class SfxEditorViewModel : ObservableObject
     private (string Key, AudioData Sound)? _rendered;
 
     private string RenderKey()
-        => Current!.File + "|" + Newtonsoft.Json.JsonConvert.SerializeObject(Model.Edit);
+        => Current!.File + "|" + Model.GameSpeed + "|" + Newtonsoft.Json.JsonConvert.SerializeObject(Model.Edit);
+
+    /// <summary>What is played of a recording: its pieces, then its effects; the game's own at the speed the pack gives it,
+    /// as the game's player does it.</summary>
+    private static AudioData Make(AudioData data, IReadOnlyList<SfxPieceDef>? pieces, SfxEditDef? edit, double gameSpeed)
+        => gameSpeed == 1 ? SfxRenderer.Render(data, pieces, edit)
+                          : new AudioData(data.Channels.Select(c => SoundChange.Make(c, 1, 1f, (float)gameSpeed)).ToArray(), data.SampleRate);
+
+    /// <summary>How long a second of the strip lasts as it is played.</summary>
+    private double PlayedScale => SfxRenderer.TimeScale(Model.Edit) / Model.GameSpeed;
+
+    /// <summary>The track's speed changed (the tab's slider): what was made is not what plays now.</summary>
+    public void SpeedChanged() => Changed();
 
     /// <summary>The current recording as edited: pieces, then effects.
     /// Made once per edit and kept until the next.</summary>
@@ -541,7 +648,7 @@ public sealed class SfxEditorViewModel : ObservableObject
         if (Current == null) return null;
         string key = RenderKey();
         if (_rendered is { } r && r.Key == key) return r.Sound;
-        var made = SfxRenderer.Render(Current.Data, Model.Edit?.PiecesOf(Current.Name), Model.Edit);
+        var made = Make(Current.Data, Model.Edit?.PiecesOf(Current.Name), Model.Edit, Model.GameSpeed);
         _rendered = (key, made);
         return made;
     }
@@ -576,11 +683,12 @@ public sealed class SfxEditorViewModel : ObservableObject
         var pieces = Model.Edit?.PiecesOf(Current.Name)?.Select(Copy).ToList();
         var edit = Model.Edit == null ? null
             : Newtonsoft.Json.JsonConvert.DeserializeObject<SfxEditDef>(Newtonsoft.Json.JsonConvert.SerializeObject(Model.Edit));
+        double gameSpeed = Model.GameSpeed;
         SetPreparing(true);
         var scheduler = System.Threading.SynchronizationContext.Current != null
             ? TaskScheduler.FromCurrentSynchronizationContext()
             : TaskScheduler.Default;
-        Task.Run(() => SfxRenderer.Render(data, pieces, edit)).ContinueWith(t =>
+        Task.Run(() => Make(data, pieces, edit, gameSpeed)).ContinueWith(t =>
         {
             SetPreparing(false);
             if (!t.IsCompletedSuccessfully) return;
@@ -599,8 +707,22 @@ public sealed class SfxEditorViewModel : ObservableObject
 
     private void Start(AudioData sound, double spot)
     {
-        _player.Play(sound, Model.Volume, spot * SfxRenderer.TimeScale(Model.Edit));
+        _player.Play(sound, Model.Volume, spot * PlayedScale, LoopFrames(sound));
         Started?.Invoke();
+    }
+
+    /// <summary>
+    /// The frames of <paramref name="sound"/> - the track as the game gets it - that loop, worked out as the
+    /// game works them out (<see cref="MusicPlay.LoopFrames"/>), so the join heard here is the game's; null
+    /// when nothing loops in the preview. A track that loops whole plays once here, as it always has: the
+    /// preview loops only to let the author hear the join they marked.
+    /// </summary>
+    internal (long Start, long End)? LoopFrames(AudioData sound)
+    {
+        if (!HasLoopPart) return null;
+        return MusicPlay.LoopFrames(Music!.LoopFrom, Music.LoopTo, (Model.Edit?.Speed ?? 1) * Model.GameSpeed, sound.SampleRate,
+                                    sound.Frames, out long start, out long end)
+            ? (start, end) : null;
     }
 
     /// <summary>Raised when the sound starts playing, so the strip can follow
@@ -615,7 +737,7 @@ public sealed class SfxEditorViewModel : ObservableObject
         get
         {
             if (_player.Position is not { } at) return null;
-            double t = at / SfxRenderer.TimeScale(Model.Edit);
+            double t = at / PlayedScale;
             return t <= Length ? t : null;
         }
     }
@@ -629,6 +751,9 @@ public sealed class SfxEditorViewModel : ObservableObject
     public RelayCommand ZoomInCommand { get; }
     public RelayCommand ZoomOutCommand { get; }
     public RelayCommand FitCommand { get; }
+    public RelayCommand LoopFromCursorCommand { get; }
+    public RelayCommand LoopToCursorCommand { get; }
+    public RelayCommand ClearLoopCommand { get; }
 }
 
 /// <summary>
@@ -658,11 +783,26 @@ public sealed class EditableSound
 
     public static EditableSound Of(SfxDef sfx)
         => new(() => sfx.AudioPath, p => sfx.AudioPath = p, () => sfx.Edit, e => sfx.Edit = e,
-               () => GameLoudness.Sfx(sfx.DefaultVolume), hasVariants: true);
+               () => GameLoudness.Sfx(sfx.DefaultVolume), hasVariants: sfx.Changes == null);
 
     public static EditableSound Of(MusicDef music)
         => new(() => music.AudioPath, p => music.AudioPath = p, () => music.Edit, e => music.Edit = e,
-               () => GameLoudness.Music(music.Volume), hasVariants: false);
+               () => music.Changes is { } track ? GameLoudness.GameTrack(track, music.Volume) : GameLoudness.Music(music.Volume), hasVariants: false)
+           {
+               Music = music,
+               GameCopy = VanillaMusic.PreviewOf(VanillaMusic.RecordingOf(music.Changes)),
+           };
+
+    /// <summary>The music track, when it is one: the part of it that loops is marked on the strip
+    /// (2026-12-08). Null for an SFX.</summary>
+    public MusicDef? Music { get; private init; }
+
+    /// <summary>The editor's copy of the game's recording, by its whole path, for a track of the game's the pack changes
+    /// (2.0.0): nothing of it is cut and no file is made. Null for a recording of the pack's.</summary>
+    public string? GameCopy { get; private init; }
+
+    /// <summary>Times as fast as the game has that track; 1 for a recording of the pack's, whose speed is in its edit.</summary>
+    public double GameSpeed => Music is { Changes: not null } m ? m.Speed ?? 1 : 1;
 
     /// <summary>What the game plays: the recording, or the file made from it.</summary>
     public string AudioPath { get => _getPath(); set => _setPath(value ?? ""); }

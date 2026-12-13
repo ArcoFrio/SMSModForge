@@ -21,11 +21,11 @@ namespace SMSModForge.Tests;
 /// Nothing here starts on its own: whatever a check needs to happen is done
 /// by the check, through the bridge.
 /// </summary>
-internal static class InGameSuitePacks
+internal static partial class InGameSuitePacks
 {
     /// <summary>The pack ids the suite installs, and nothing else is left in
     /// the test copy's Mods.</summary>
-    public static readonly string[] Ids = { "gamecheck", "gameorder", World.Id, Story.Id, Quests.Id, Rules.Id, Saving.Id, Talk.Id, Looks.Id, BareNames.Id, Effects.Id };
+    public static readonly string[] Ids = { "gamecheck", "gameorder", World.Id, Story.Id, Quests.Id, Rules.Id, Saving.Id, Talk.Id, Looks.Id, BareNames.Id, Effects.Id, Ambience.Id, Steps.Id };
 
     /// <summary>Exports every pack into the test copy's Mods folder, which the
     /// suite owns: a pack left there by anything else is taken out.</summary>
@@ -58,6 +58,8 @@ internal static class InGameSuitePacks
         Export(Looks.Make(Folder(Looks.Id)), Folder(Looks.Id));
         Export(BareNames.Make(), Folder(BareNames.Id));
         Export(Effects.Make(Folder(Effects.Id)), Folder(Effects.Id));
+        Export(Ambience.Make(Folder(Ambience.Id)), Folder(Ambience.Id));
+        Export(Steps.Make(Folder(Steps.Id)), Folder(Steps.Id));
         return said;
     }
 
@@ -150,6 +152,46 @@ internal static class InGameSuitePacks
         return a;
     }
 
+    /// <summary>The objects <see cref="MovingThings"/> moves, as they are built.</summary>
+    public static IEnumerable<GameObjectDef> ThingsToMove(string lamp, string sign) => new[]
+    {
+        new GameObjectDef { Name = "Lamp", Sprite = lamp, X = 1.5f, Y = -2f, RotationZ = 15f, ScaleX = 2f, SortingOrder = 3 },
+        new GameObjectDef { Name = "Hidden", Sprite = lamp, StartActive = false },
+        new GameObjectDef { Name = "Holder", Children = { new GameObjectDef { Name = "Inner", Sprite = sign, X = 4f, Y = 1f } } },
+    };
+
+    /// <summary>Actions on a room's objects, as a line of a conversation does them, with the four actions packs had for it before
+    /// 2.0.0: <c>suiteworld</c> plays them as they are, as a pack exported back then does, and <c>suitesteps</c> as they become
+    /// when the editor opens one.</summary>
+    public static IEnumerable<DialogueDef> MovingThings(string room, string sign)
+    {
+        NodeActionDef On(string type, string target, params (string Key, string Value)[] more)
+        {
+            var a = Act(type, ("kind", "GameObjects"), ("target", target), ("overlayLevel", "self:" + room));
+            foreach (var (k, v) in more) a.Params[k] = v;
+            return a;
+        }
+        yield return Script("moves", "Things move.",
+            On(NodeActionTypes.MoveGameObject, "Lamp", ("x", "3"), ("y", "-1"), ("seconds", "0.3")),
+            On(NodeActionTypes.FadeSprite, "Inner", ("to", "0.25"), ("seconds", "0.2")),
+            On(NodeActionTypes.SetSprite, "Hidden", ("sprite", sign)),
+            On(NodeActionTypes.SetGameObjectActive, "Hidden", ("active", "true")),
+            On(NodeActionTypes.SpinGameObject, "Holder", ("speed", "90"), ("enable", "true")));
+        yield return Script("back", "Things go back.",
+            On(NodeActionTypes.MoveGameObject, "Lamp", ("home", "true"), ("seconds", "0.2")),
+            On(NodeActionTypes.SpinGameObject, "Holder", ("enable", "false")));
+        // A picture framed as the game frames one: Inner to x 0.5 at twice
+        // its size over 1.5 s, its y left as it is; the Lamp moved (held)
+        // and then placed, which lets it go.
+        yield return Script("frame", "Zoom in.",
+            On(NodeActionTypes.TransformGameObject, "Inner", ("x", "0.5"), ("y", ""), ("scale", "2"), ("seconds", "1.5")),
+            On(NodeActionTypes.MoveGameObject, "Lamp", ("x", "3"), ("y", "-1"), ("seconds", "0")),
+            On(NodeActionTypes.TransformGameObject, "Lamp", ("x", "7")));
+        yield return Script("unframe", "Zoom out.",
+            On(NodeActionTypes.TransformGameObject, "Inner", ("x", "4"), ("scale", "1")),
+            On(NodeActionTypes.TransformGameObject, "Lamp", ("x", "1.5"), ("y", "-2")));
+    }
+
     public static NodeActionDef Add(string variable, int by = 1)
         => Act(NodeActionTypes.IncrementVariable, ("name", variable), ("delta", by.ToString()));
 
@@ -198,6 +240,18 @@ internal static class InGameSuitePacks
         /// its own, and no bust preview's backdrop (1.9.2).</summary>
         public const string Hike = "138_HikingPath_Start";
 
+        /// <summary>The World Map's look the pack sets (2.0.0, B8): its own picture, a shorter fade, wider rings.</summary>
+        public const string MapPicture = "Art/map.png";
+        /// <summary>Seaside's own picture on the map (2.0.0, MA3), in the game's part for Seaside.</summary>
+        public const string MapButtonPicture = "Art/fuel.png";
+        public const string SeasidePicture = "Art/seaside.png", SeasidePart = "Part1 (2)";
+        public const int SeasidePictureWidth = 64, SeasidePictureHeight = 48;
+        public const int MapPictureWidth = 320, MapPictureHeight = 180;
+        public const float MapFade = 0.4f, MapRingRadius = 160f;
+        /// <summary>The map's screen the pack restyles in the UI tab, and the tint it gives Seaside's ring buttons
+        /// (all but Return): the pack's own button in that ring takes it too.</summary>
+        public const string MapScreen = "vanillaui:World_Map/Canvas/Core", RingTint = "#33CC99FF";
+
         /// <summary>The room's copies of the game's objects, and the game's
         /// effect the second is a copy of.</summary>
         public const string PlantCopy = "PlantCopy", HeartsCopy = "SuiteHearts",
@@ -241,20 +295,16 @@ internal static class InGameSuitePacks
                 Reflection = { Enabled = true },
             });
 
+            var things = ThingsToMove(lamp, sign).ToList();
             var room = new PlaceDef
             {
                 Key = Room, InternalName = RoomObject, DisplayName = "Check Room",
                 BaseSprite = art, SecondarySprite = back,
                 GameObjects =
                 {
-                    new GameObjectDef { Name = "Lamp", Sprite = lamp, X = 1.5f, Y = -2f, RotationZ = 15f, ScaleX = 2f, SortingOrder = 3 },
-                    new GameObjectDef { Name = "Hidden", Sprite = lamp, StartActive = false },
+                    things[0], things[1],
                     new GameObjectDef { Name = "Sign", Sprite = sign, X = -3f, ActiveConditions = { Is("signOn", "true") } },
-                    new GameObjectDef
-                    {
-                        Name = "Holder",
-                        Children = { new GameObjectDef { Name = "Inner", Sprite = sign, X = 4f, Y = 1f } },
-                    },
+                    things[2],
                     // Copies of the game's objects: the Pool's potted plant,
                     // here at 3,2; and the game's hearts effect, beside the
                     // original, its particles and its Hearts' recoloured.
@@ -300,32 +350,7 @@ internal static class InGameSuitePacks
             UntouchedBust = samantha.Outfits[1].GameObjectName;
             pack.Characters.Add(samantha);
 
-            // Actions on the room's objects, as a line of a conversation does them.
-            NodeActionDef On(string type, string target, params (string Key, string Value)[] more)
-            {
-                var a = Act(type, ("kind", "GameObjects"), ("target", target), ("overlayLevel", "self:" + Room));
-                foreach (var (k, v) in more) a.Params[k] = v;
-                return a;
-            }
-            pack.Dialogues.Add(Script("moves", "Things move.",
-                On(NodeActionTypes.MoveGameObject, "Lamp", ("x", "3"), ("y", "-1"), ("seconds", "0.3")),
-                On(NodeActionTypes.FadeSprite, "Inner", ("to", "0.25"), ("seconds", "0.2")),
-                On(NodeActionTypes.SetSprite, "Hidden", ("sprite", sign)),
-                On(NodeActionTypes.SetGameObjectActive, "Hidden", ("active", "true")),
-                On(NodeActionTypes.SpinGameObject, "Holder", ("speed", "90"), ("enable", "true"))));
-            pack.Dialogues.Add(Script("back", "Things go back.",
-                On(NodeActionTypes.MoveGameObject, "Lamp", ("home", "true"), ("seconds", "0.2")),
-                On(NodeActionTypes.SpinGameObject, "Holder", ("enable", "false"))));
-            // A picture framed as the game frames one: Inner to x 0.5 at twice
-            // its size over 1.5 s, its y left as it is; the Lamp moved (held)
-            // and then placed, which lets it go.
-            pack.Dialogues.Add(Script("frame", "Zoom in.",
-                On(NodeActionTypes.TransformGameObject, "Inner", ("x", "0.5"), ("y", ""), ("scale", "2"), ("seconds", "1.5")),
-                On(NodeActionTypes.MoveGameObject, "Lamp", ("x", "3"), ("y", "-1"), ("seconds", "0")),
-                On(NodeActionTypes.TransformGameObject, "Lamp", ("x", "7"))));
-            pack.Dialogues.Add(Script("unframe", "Zoom out.",
-                On(NodeActionTypes.TransformGameObject, "Inner", ("x", "4"), ("scale", "1")),
-                On(NodeActionTypes.TransformGameObject, "Lamp", ("x", "1.5"), ("y", "-2"))));
+            pack.Dialogues.AddRange(MovingThings(Room, sign));
 
             // Journeys asked for from a line: to the room, to the Storage
             // Room (one of the game's), and to the Storage Room again - where
@@ -337,6 +362,38 @@ internal static class InGameSuitePacks
             // On the World Map, in the Seaside district, once mapOk is true.
             pack.MapButtons.Add(new MapButtonDef { Target = "self:" + Room, District = "Seaside", Label = "Map Room",
                                                    Conditions = { Is("mapOk", "true") } });
+            // The game's own buttons on it (2.0.0, B10): one led elsewhere, with words, a picture, a track and a place of
+            // its own; one off the map; one shown while the game has it locked; one gated on trailOk that starts a track
+            // on the game's own journey; a district moved and named anew, one taken off, and the one the game never shows.
+            pack.Variables.Add(Var("trailOk", PackVariableType.Bool, "false"));
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Rings + "Shopside/Gasstation", Label = "Fuel Stop", Target = "self:" + Room,
+                                                           Music = InGameCheckPacksTests.ControlTrack, Place = 1,
+                                                           Picture = Png(folder, MapButtonPicture, 64, 48, Color.FromRgb(0x22, 0x88, 0xEE)) });
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Rings + "Downtown/Streets", Hidden = true });
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Rings + "Downtown/Hospital", IgnoreLock = true });
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Rings + "Evergreen/Trail", Music = VanillaMusic.Default,
+                                                           Conditions = { Is("trailOk", "true") } });
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Districts + "Suburbs", Label = "Old Town", X = -300, Y = 40 });
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Districts + "Plainview", Hidden = true });
+            pack.GameMapButtons.Add(new GameMapButtonDef { Source = GameMapButtonDef.Districts + "Canyon", IgnoreLock = true });
+            // The map's own look (2.0.0, B8).
+            pack.MapLook = new MapLookDef
+            {
+                Picture = Png(folder, MapPicture, MapPictureWidth, MapPictureHeight, Color.FromRgb(0x44, 0x66, 0x22)),
+                FadeSeconds = MapFade,
+                RingRadius = MapRingRadius,
+                PartPictures = { [SeasidePart] = Png(folder, SeasidePicture, SeasidePictureWidth, SeasidePictureHeight, Color.FromRgb(0xEE, 0x22, 0xCC)) },
+            };
+            // Seaside's ring restyled in the UI tab, as "Restyle the map's buttons" opens it.
+            var mapScreen = VanillaUiCatalog.Find(MapScreen) ?? throw new InvalidOperationException("No " + MapScreen + " in the editor's catalogue.");
+            var mapRoot = VanillaUiSeed.FromBase(VanillaUiLibrary.Node(mapScreen)!);
+            static IEnumerable<UiNodeDef> All(UiNodeDef n) => new[] { n }.Concat(n.Children.SelectMany(All));
+            var ring = All(mapRoot).Where(n => n.Bind.StartsWith("Radial_Buttons/Seaside/", StringComparison.Ordinal)
+                                               && n.Bind.Count(c => c == '/') == 2 && !n.Bind.EndsWith("/Return", StringComparison.Ordinal)
+                                               && n.Image != null).ToList();
+            if (ring.Count == 0) throw new InvalidOperationException(MapScreen + " has no Seaside ring buttons with a picture.");
+            foreach (var n in ring) n.Image!.Tint = RingTint;
+            pack.Uis.Add(new UiDef { Id = "maprings", Name = "Map rings", Source = mapScreen.Token, Nodes = { mapRoot } });
 
             pack.VanillaExtensions.Add(new VanillaPlaceExtensionDef
             {
@@ -399,6 +456,92 @@ internal static class InGameSuitePacks
                 VanillaDelta.Rebase(node, VanillaLevelCatalog.FindNode(level, node.Name)
                                           ?? throw new InvalidOperationException(ext.Source + " has no " + node.Name), level);
         }
+    }
+
+    // ── Wallpaper packs that come and go (W7) ───────────────────────────
+
+    /// <summary>A pack of wallpapers, each one colour, always offered. Not one of the suite's packs: a check puts it
+    /// in the test copy's Mods, and takes it out again, while the game runs.</summary>
+    public static void WallpaperPack(string id, string folder, string mods, params (string Key, Color Colour)[] wallpapers)
+    {
+        Directory.CreateDirectory(folder);
+        var pack = new ModPack { PackId = id, Version = "1.0.0" };
+        foreach (var (key, colour) in wallpapers)
+            pack.Wallpapers.Add(new WallpaperDef { Key = key, DisplayName = key, SpritePath = Png(folder, "Wallpapers/" + key + ".png", 192, 108, colour) });
+        PackRepository.Save(pack, folder);
+        PackExporter.Export(folder, Path.Combine(mods, id + PackExporter.FileExtension));
+    }
+
+    // ── What the busy wallpapers are painted with (E6) ──────────────────
+
+    /// <summary>A grid over colours that differ everywhere: a picture out of its place, or the wrong way round, shows.</summary>
+    public static Color BusyPicture(double x, double y)
+        => Near(x * 16) || Near(y * 9) ? Color.FromRgb(0xF0, 0xF0, 0xE0) : Color.FromRgb((byte)(40 + 180 * x), (byte)(60 + 60 * y), (byte)(200 - 150 * x));
+
+    public static Color BusyNight(double x, double y)
+        => Near(x * 8) || Near(y * 5) ? Color.FromRgb(0x50, 0x60, 0x90) : Color.FromRgb((byte)(20 + 40 * x), (byte)(20 + 30 * y), 70);
+
+    /// <summary>Bars with nothing between them, half seen through.</summary>
+    public static Color BusyLayer(double x, double y)
+        => Math.Abs(x * 6 - Math.Round(x * 6)) < 0.12 && y > 0.4 ? Color.FromArgb(0x80, 0x20, 0xD0, 0x50) : Color.FromArgb(0, 0, 0, 0);
+
+    /// <summary>Its left half bounces, waves and shakes.</summary>
+    public static Color JigglyMask(double x, double y) => x < 0.5 ? Color.FromArgb(0xFF, 0xFF, 0xC0, 0x80) : Color.FromArgb(0, 0, 0, 0);
+
+    public static JiggleParams JigglyParams => new() { Strength = -0.04f, NoiseStrength = 0.06f };
+
+    /// <summary>A video of a second, 64 x 36: half red (#DD2222), half blue (#2222DD). Made by ffmpeg, kept here so that no
+    /// check needs it.</summary>
+    public static string TinyVideo(string packFolder, string rel)
+    {
+        string path = Path.Combine(packFolder, rel.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, Convert.FromBase64String(
+          "AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAOHbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAA+gAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAA" +
+          "AAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAtZ0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAA+gAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA" +
+          "AAAAAAAAAAAAAABAAAAAAEAAAAAkAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAPoAAAIAAABAAAAAAJObWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAoAAAAKABVxAAAAAAALWhkbHIAAAAAAA" +
+          "AAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAAB+W1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAblzdGJsAAAAwXN0c2QA" +
+          "AAAAAAAAAQAAALFhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAJABIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAAN2F2Y0MBZAAK/+EAGmdkAA" +
+          "qscgREf58BEAAAAwAQAAADAUDxIlhGAQAGaOhDjyyL/fj4AAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAABu4AAAAAAAAABhzdHRzAAAAAAAAAAEAAAAKAAAEAAAAABRzdHNzAAAAAAAAAAEA" +
+          "AAABAAAAWGN0dHMAAAAAAAAACQAAAAEAAAgAAAAAAQAAFAAAAAABAAAIAAAAAAEAAAAAAAAAAQAABAAAAAABAAAYAAAAAAEAAAgAAAAAAQAAAAAAAAACAAAEAAAAABxzdHNjAAAAAAAAAAEAAAABAA" +
+          "AACgAAAAEAAAA8c3RzegAAAAAAAAAAAAAACgAAAtwAAAAPAAAADAAAAA0AAAANAAAAIwAAABkAAAAQAAAADQAAAA0AAAAUc3RjbwAAAAAAAAABAAADtwAAAD11ZHRhAAAANW1ldGEAAAAAAAAAIWhk" +
+          "bHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAACGlsc3QAAAAIZnJlZQAAA39tZGF0AAACsAYF//+s3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSByMzIyMyAwNDgwY2IwIC0gSC4yNj" +
+          "QvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0IDIwMDMtMjAyNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTEgcmVmPTE2IGRlYmxvY2s9MTow" +
+          "OjAgYW5hbHlzZT0weDM6MHgxMzMgbWU9dW1oIHN1Ym1lPTEwIHBzeT0xIHBzeV9yZD0xLjAwOjAuMDAgbWl4ZWRfcmVmPTEgbWVfcmFuZ2U9MjQgY2hyb21hX21lPTEgdHJlbGxpcz0yIDh4OGRjdD" +
+          "0xIGNxbT0wIGRlYWR6b25lPTIxLDExIGZhc3RfcHNraXA9MSBjaHJvbWFfcXBfb2Zmc2V0PS0yIHRocmVhZHM9MSBsb29rYWhlYWRfdGhyZWFkcz0xIHNsaWNlZF90aHJlYWRzPTAgbnI9MCBkZWNp" +
+          "bWF0ZT0xIGludGVybGFjZWQ9MCBibHVyYXlfY29tcGF0PTAgY29uc3RyYWluZWRfaW50cmE9MCBiZnJhbWVzPTggYl9weXJhbWlkPTIgYl9hZGFwdD0yIGJfYmlhcz0wIGRpcmVjdD0zIHdlaWdodG" +
+          "I9MSBvcGVuX2dvcD0wIHdlaWdodHA9MiBrZXlpbnQ9MjUwIGtleWludF9taW49MTAgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD02MCByYz1jcmYgbWJ0cmVlPTEgY3Jm" +
+          "PTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAkZYiBAAIf/ubA+ZZPpx3+2IjzwRg0i5SXikjqwoiXld3s2iHBAAAAC0" +
+          "GaCI2Ib//+p+5AAAAACEGeEEcQ7wr5AAAACQGeGCaIb/8N6AAAAAkBnhhtSG//DekAAAAfQZoZKXUCBAgLRDGg+BrB8A4gfALGD4G4BDf//qfuQQAAABVBniDFxD//7Ylt519cssNt1thWILUAAAAM" +
+          "AZ4oraIb/+6cca6ZAAAACQGeKOySG/8N6AAAAAkBnikMkhv/Deg="));
+        return rel;
+    }
+
+    private static bool Near(double of) => Math.Abs(of - Math.Round(of)) < 0.03;
+
+    public static DesktopLookDef BusyLook(string folder) => new()
+    {
+        Icons = "#FFB060", Words = "#60FFD0", Bar = "#304060", Signs = "#FFE040", Lines = "#4080FF", LineStrength = 2,
+        Pictures = { new DesktopIconDef { Icon = "Star", SpritePath = Painted(folder, "Wallpapers/staricon.png", 64, 64, (x, y) => Near(x * 4) ? Colors.White : Color.FromRgb(0x90, 0x20, 0x60)) } },
+    };
+
+    /// <summary>A PNG painted by a function of where in it, 0 to 1 across and down.</summary>
+    public static string Painted(string packFolder, string rel, int w, int h, Func<double, double, Color> paint)
+    {
+        var px = new byte[w * h * 4];
+        for (int y = 0, i = 0; y < h; y++)
+            for (int x = 0; x < w; x++, i += 4)
+            {
+                var c = paint((x + 0.5) / w, (y + 0.5) / h);
+                px[i] = c.B; px[i + 1] = c.G; px[i + 2] = c.R; px[i + 3] = c.A;
+            }
+        string path = Path.Combine(packFolder, rel.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgra32, null, px, w * 4)));
+        using var file = File.Create(path);
+        png.Save(file);
+        return rel;
     }
 
     // ── Scenes, photos, wallpapers, the pack's own screens ──────────────
@@ -470,13 +613,18 @@ internal static class InGameSuitePacks
         public const string GameSceneByPath = "4_CG_Manager-Sexy_Four/EmmaXBigfoot (0)";
         /// <summary>The colour a sprite swap paints on a scene (D6).</summary>
         public const string SwapColour = "#55CC22";
+        /// <summary>Its sound and effect chosen apart (2026-12-08, D7): None, with the camera's flash -
+        /// its own kiss played on its own, and the white flash instead of the pink.</summary>
+        public const string GameSceneParts = "4_CG_Manager-Sexy/AmeliaBeach";
 
         public static ModPack Make(string folder)
         {
             var pack = PackRepository.CreateEmpty(Id);
             pack.PackId = Id;
+            pack.Version = "1.0.0";   // Q8 asks for it, for one before it and for one after it
             pack.Variables.Add(Var("never", PackVariableType.Bool, "false"));
             pack.Variables.Add(Var("wallOk", PackVariableType.Bool, "false"));
+            pack.Variables.Add(Var("wallNight", PackVariableType.Bool, "false"));
             pack.Variables.Add(Var("uiClickOk", PackVariableType.Bool, "false"));
             pack.Variables.Add(Var("uiClicked", PackVariableType.Int, "0"));
             pack.Variables.Add(Var("badgeOn", PackVariableType.Bool, "false"));
@@ -516,6 +664,18 @@ internal static class InGameSuitePacks
                                            CustomFrameSprite = Png(folder, "Scenes/gsamframe.png", 310, 330, Color.FromRgb(0x60, 0x60, 0x60)) });
             pack.Scenes.Add(new SceneDef { Source = GameSceneSharesPhotoArt, Key = "ggrope", Sound = SceneSoundMode.None,
                                            SceneSprite = Png(folder, "Scenes/ggrope.png", 256, 256, Color.FromRgb(0x33, 0x55, 0xDD)) });
+            // A scene's sound and effect chosen apart (2026-12-08, D7): a sound of the game's with the pink
+            // flash, a kiss with no flash, Silent with nothing (the control), and one of the game's scenes
+            // keeping its kiss with the camera's flash.
+            pack.Scenes.Add(new SceneDef { Key = "sparts", DisplayName = "Check Parts", Sound = SceneSoundMode.Silent,
+                                           SoundClip = SMSModForge.Shared.SceneShow.CameraClip, Effect = SMSModForge.Shared.Effects.PinkFlash,
+                                           SceneSprite = Png(folder, "Scenes/sparts.png", 256, 256, Color.FromRgb(0x99, 0x33, 0x66)) });
+            pack.Scenes.Add(new SceneDef { Key = "snopink", DisplayName = "Check No Pink", Sound = SceneSoundMode.Kiss, Effect = "",
+                                           SceneSprite = Png(folder, "Scenes/snopink.png", 256, 256, Color.FromRgb(0x66, 0x33, 0x99)) });
+            pack.Scenes.Add(new SceneDef { Key = "squiet", DisplayName = "Check Quiet", Sound = SceneSoundMode.Silent,
+                                           SceneSprite = Png(folder, "Scenes/squiet.png", 256, 256, Color.FromRgb(0x33, 0x66, 0x99)) });
+            pack.Scenes.Add(new SceneDef { Source = GameSceneParts, Key = "gparts", Sound = SceneSoundMode.None,
+                                           Effect = SMSModForge.Shared.Effects.CameraFlash });
 
             pack.Wallpapers.Add(new WallpaperDef
             {
@@ -523,6 +683,64 @@ internal static class InGameSuitePacks
                 SpritePath = Png(folder, "Wallpapers/sunset.png", 1920, 1080, Color.FromRgb(0xE0, 0x60, 0x30)),
                 UnlockConditions = { Is("wallOk", "true") },
             });
+            // The game's own, changed (2.0.0, E2): another picture, never offered, offered by a condition, and its lock lifted.
+            // The game's 4 and 6 are left alone: one free, one locked.
+            pack.Wallpapers.Add(new WallpaperDef { Key = "gpicture", DisplayName = "Check another picture", Changes = "Wallpaper (1)",
+                                                   SpritePath = Png(folder, "Wallpapers/gpicture.png", 192, 108, Color.FromRgb(0x20, 0x60, 0xC0)) });
+            pack.Wallpapers.Add(new WallpaperDef { Key = "ghidden", DisplayName = "Check never offered", Changes = "Wallpaper (2)", Hidden = true });
+            pack.Wallpapers.Add(new WallpaperDef { Key = "gwhen", DisplayName = "Check offered when", Changes = "Wallpaper (3)", UnlockConditions = { Is("wallOk", "true") } });
+            pack.Wallpapers.Add(new WallpaperDef { Key = "gunlocked", DisplayName = "Check lock lifted", Changes = "Wallpaper (5)", IgnoreLock = true });
+
+            // What a wallpaper can do while it is up (2.0.0, E6): one that goes with the mouse under a layer that goes the other
+            // way, another picture at night, every part of the desktop's look, a sound and a track; one that moves by itself;
+            // and one that jiggles on its left half. BusyPicture and the rest are what the checks draw theirs from.
+            pack.Wallpapers.Add(new WallpaperDef
+            {
+                Key = "busy", DisplayName = "Check Busy",
+                SpritePath = Painted(folder, "Wallpapers/busy.png", 960, 540, BusyPicture), Move = 120,
+                Pictures = { new WallpaperPictureDef { SpritePath = Painted(folder, "Wallpapers/busynight.png", 960, 540, BusyNight), Conditions = { Is("wallNight", "true") } } },
+                Layers = { new WallpaperLayerDef { SpritePath = Painted(folder, "Wallpapers/busylayer.png", 960, 540, BusyLayer), Move = -60 } },
+                Desktop = BusyLook(folder),
+                Sound = "ownfaucet", Music = "Mafia",
+            });
+            pack.Wallpapers.Add(new WallpaperDef
+            {
+                Key = "moving", DisplayName = "Check Moving",
+                SpritePath = Gif(folder, "Wallpapers/moving.gif", 64, 36, Color.FromRgb(0xDD, 0x22, 0x22), Color.FromRgb(0x22, 0x22, 0xDD)),
+            });
+            pack.Wallpapers.Add(new WallpaperDef
+            {
+                Key = "film", DisplayName = "Check Film", SpritePath = TinyVideo(folder, "Wallpapers/film.mp4"),
+            });
+            pack.Wallpapers.Add(new WallpaperDef
+            {
+                Key = "jiggly", DisplayName = "Check Jiggly",
+                SpritePath = Painted(folder, "Wallpapers/jiggly.png", 960, 540, BusyPicture),
+                JiggleMask = Painted(folder, "Wallpapers/jigglymask.png", 256, 256, JigglyMask), Jiggle = JigglyParams,
+            });
+
+            // The game's own sounds, changed (2.0.0, E4): softer and higher, another recording in its place, and silent. And a sound of
+            // the pack's own whose file is called what one of them is.
+            string Tone(string path, double seconds, double level)
+            {
+                string at = Path.Combine(folder, path);
+                Directory.CreateDirectory(Path.GetDirectoryName(at)!);
+                var samples = Enumerable.Range(0, (int)(44100 * seconds)).Select(i => (float)(level * Math.Sin(2 * Math.PI * 440 * i / 44100))).ToArray();
+                new Services.Audio.AudioData(new[] { samples }, 44100).WriteWav(at);
+                return path;
+            }
+            pack.Sfx.Add(new SfxDef { Key = "softfaucet", DisplayName = "Check softer and higher", Changes = "FaucetSound", DefaultVolume = 0.5f, Pitch = 2f });
+            pack.Sfx.Add(new SfxDef { Key = "toned", DisplayName = "Check another recording", Changes = "Card Play Bonus", AudioPath = Tone("Audio/toned.wav", 0.5, 0.25), DefaultVolume = 1.2f });
+            pack.Sfx.Add(new SfxDef { Key = "quiet", DisplayName = "Check silent", Changes = "Rip Paper 03", DefaultVolume = 0f });
+            pack.Sfx.Add(new SfxDef { Key = "ownfaucet", DisplayName = "Check its own", AudioPath = Tone("Audio/FaucetSound.wav", 0.3, 0.6) });
+
+            // The game's own tracks, changed (2.0.0, E5): twice as loud, faster and with fades; louder than a source goes; a part that
+            // loops; one that plays once; and one that another pack plays a track of its own in place of.
+            pack.Music.Add(new MusicDef { Key = "gharbor", DisplayName = "Check faster", Changes = "HarborMusic", Volume = 2, Speed = 1.25, FadeIn = 2, FadeOut = 1.5 });
+            pack.Music.Add(new MusicDef { Key = "gdriving", DisplayName = "Check louder", Changes = "Driving", Volume = 2 });
+            pack.Music.Add(new MusicDef { Key = "gnews", DisplayName = "Check its loop", Changes = "News", LoopFrom = 2, LoopTo = 6 });
+            pack.Music.Add(new MusicDef { Key = "gbadlands", DisplayName = "Check once", Changes = "Badlands", Loop = false });
+            pack.Music.Add(new MusicDef { Key = "gswapped", DisplayName = "Check not heard", Changes = InGameCheckPacksTests.SwappedTrack, Volume = 3, Speed = 2 });
 
             NodeActionDef Show(string kind, string target, bool on)
                 => Act(NodeActionTypes.SetGameObjectActive, ("kind", kind), ("target", target), ("active", on ? "true" : "false"));
@@ -530,6 +748,9 @@ internal static class InGameSuitePacks
             pack.Dialogues.Add(Script("showstill", "The still.", Show("Scene", "still", true)));
             pack.Dialogues.Add(Script("hidescenes", "No scenes.", Act(NodeActionTypes.DeactivateAllScenes)));
             pack.Dialogues.Add(Script("showgkiss", "The game's scene.", Show("Scene", "gkiss", true)));
+            pack.Dialogues.Add(Script("showsparts", "The camera's pop, the pink flash.", Show("Scene", "sparts", true)));
+            pack.Dialogues.Add(Script("showsnopink", "A kiss, no flash.", Show("Scene", "snopink", true)));
+            pack.Dialogues.Add(Script("showsquiet", "Nothing at all.", Show("Scene", "squiet", true)));
             // One of the game's scenes by where it sits (1.9.0, D6), and a sprite swap on
             // it and on one of the pack's own.
             pack.Dialogues.Add(Script("showgamepath", "The game's scene by where it sits.", Show("Scene", GameSceneByPath, true)));
@@ -924,6 +1145,21 @@ internal static class InGameSuitePacks
         public const string Moved = "FxMoved";
         public const float MovedX = 1.5f, MovedY = 0.75f, MovedScale = 3f;
 
+        /// <summary>The game's own effects the pack changes where they are (P2, 2.0.0): none that another check measures - a
+        /// minigame's and the driving scene's.</summary>
+        public const string FightCloud = "Upgrade_Motorbike/Upgrade_Effect/CFXR2 Cartoon Fight Ground (Loop)";
+        public const string DrivingRain = "Weather_System_Driving/Prefab_Rainy_Day/Rain_Core/CFXR4 Rain Falling (Intense)";
+        public const string DrivingSplashes = "Weather_System_Driving/Prefab_Rainy_Day/Rain_Core/Particle System";
+        public const string PinkNow = "#40C0FF";
+        /// <summary>The effects that play together (P3).</summary>
+        public const string PairHolds = "pairHolds", PairFellow = "pairFellow", TwiceA = "twiceA", TwiceB = "twiceB", PlacedA = "placedA", PlacedB = "placedB";
+        public const float PlacedAX = 0.5f, PlacedAY = 0.5f, PlacedBX = 0.7f, PlacedBY = 0.6f;
+        public static EffectDef[] GameChanges() => new[]
+        {
+            new EffectDef { Key = "bigCloud", DisplayName = "Big cloud", Template = SMSModForge.Shared.Effects.ChangeIdOf(FightCloud), ChangesGame = true, Scale = 2, Amount = 2 },
+            new EffectDef { Key = "bigRain", DisplayName = "Big rain", Template = SMSModForge.Shared.Effects.ChangeIdOf(DrivingRain), ChangesGame = true, Size = 3, Speed = 0.5f },
+        };
+
         /// <summary>
         /// Where they stand: the house's kitchen, which no other check looks at. Every pack of the suite is in for
         /// the whole session, and in the bedroom the fire burned through the checks that photograph the bedroom
@@ -938,6 +1174,7 @@ internal static class InGameSuitePacks
             foreach (var (name, type, value) in new[]
             {
                 ("burstGo", PackVariableType.Bool, "false"), ("fireOn", PackVariableType.Bool, "false"), ("fans", PackVariableType.Int, "10"),
+                ("pairOn", PackVariableType.Bool, "false"), ("pairAt", PackVariableType.Bool, "false"), ("pairStop", PackVariableType.Bool, "false"),
             })
                 pack.Variables.Add(Var(name, type, value));
             PngOf(folder, Star, 32, 32, (x, y) =>
@@ -966,6 +1203,28 @@ internal static class InGameSuitePacks
                 Key = "moreFollowers", DisplayName = "More followers", Template = SMSModForge.Shared.Effects.FollowerPoints,
                 ChangesGame = true, Amount = 3, FloatSeconds = 1, TravelSeconds = 0.5f,
             });
+            pack.Effects.AddRange(GameChanges());
+            // Effects that play together (P3, 2.0.0): one played while a condition holds and its fellow, which nothing else plays;
+            // two whose conditions come true at once; two set apart on the screen, one played by an action at a place of its own.
+            static EffectDef Loop(string key, string together, float x, float y) => new()
+            {
+                Key = key, DisplayName = key, Template = SMSModForge.Shared.Effects.ForgePrefix + "rising", Together = together, X = x, Y = y,
+            };
+            var holds = Loop(PairHolds, "pair", 0.2f, 0.2f);
+            holds.PlayWhen = SMSModForge.Shared.Effects.WhileTrue;
+            holds.Conditions.Add(Is("pairOn", "true"));
+            pack.Effects.Add(holds);
+            pack.Effects.Add(Loop(PairFellow, "pair", 0.3f, 0.2f));
+            foreach (string key in new[] { TwiceA, TwiceB })
+            {
+                var twice = Loop(key, "twice", 0.5f, 0.5f);
+                twice.PlayWhen = SMSModForge.Shared.Effects.WhenTrue;
+                twice.Conditions.Add(Is("pairOn", "true"));
+                pack.Effects.Add(twice);
+            }
+            pack.Effects.Add(Loop(PlacedA, "placed", PlacedAX, PlacedAY));
+            pack.Effects.Add(Loop(PlacedB, "placed", PlacedBX, PlacedBY));
+            pack.Effects.Add(new EffectDef { Key = "pinkNow", DisplayName = "Blue flash", Template = SMSModForge.Shared.Effects.PinkFlash, ChangesGame = true, Color = PinkNow });
             pack.Effects.Add(new EffectDef
             {
                 Key = "words", DisplayName = "Words", Template = SMSModForge.Shared.Effects.ForgePrefix + "popup",
@@ -998,6 +1257,132 @@ internal static class InGameSuitePacks
                     Act(NodeActionTypes.PlayEffect, ("effect", "words"), ("x", "0.5"), ("y", "0.7")),
                 },
             });
+            pack.IntegrationRules.Add(new UpdateRuleDef
+            {
+                Key = "pairAt", TriggerMode = UpdateRuleTriggerMode.OnRisingEdge, Conditions = { Is("pairAt", "true") },
+                Actions = { Act(NodeActionTypes.PlayEffect, ("effect", PlacedA), ("x", "0.4"), ("y", "0.3")) },
+            });
+            pack.IntegrationRules.Add(new UpdateRuleDef
+            {
+                Key = "pairStop", TriggerMode = UpdateRuleTriggerMode.OnRisingEdge, Conditions = { Is("pairStop", "true") },
+                Actions = { Act(NodeActionTypes.StopEffect, ("effect", PlacedB)), Act(NodeActionTypes.StopEffect, ("effect", TwiceA)) },
+            });
+            return pack;
+        }
+    }
+
+    // ── A place's ambience (the place preview's seagulls and beach sound, after 1.10.1) ──
+
+    /// <summary>
+    /// <c>suiteambience</c> (S28-S31), two places over one plain grey, so a bird is seen against one value:
+    /// <list type="bullet">
+    ///   <item><c>ambbeach</c>: Keep seagulls and Keep beach audio ticked - the game's own seagulls and beach loop. Its
+    ///   objects: <c>AmbGulls</c> playing the game's seagulls as an object's effect, twice as many and half as big again;
+    ///   <c>AmbBigGulls</c> the same at Scale 2; <c>AmbHeld</c>, an object twice the size, with the seagulls at Scale 1;
+    ///   <c>AmbNoGulls</c> the seagulls at Amount 0;
+    ///   and <c>AmbTied</c>, a red picture at sorting order 0 - the seagulls' own - where the place's birds fly.</item>
+    ///   <item><c>ambbare</c>: neither ticked (the control).</item>
+    /// </list>
+    /// </summary>
+    public static class Ambience
+    {
+        public const string Id = "suiteambience";
+        public const string BeachKey = "ambbeach", BeachObject = "AmbBeach", BareKey = "ambbare", BareObject = "AmbBare";
+        /// <summary>The weather's places (step 2): Weather Outside, Inside, and none.</summary>
+        public const string OutsideKey = "ambout", OutsideObject = "AmbOutside", InsideKey = "ambin", InsideObject = "AmbInside", DryKey = "ambdry", DryObject = "AmbDry";
+        public const string Gulls = "AmbGulls", BigGulls = "AmbBigGulls", Held = "AmbHeld", Tied = "AmbTied";
+        /// <summary>The seagulls at Amount 0 (S32): none.</summary>
+        public const string NoGulls = "AmbNoGulls";
+        /// <summary>The game's effects S33 doubles in the bare place (objects One&lt;id&gt; as they are, Two&lt;id&gt; at Size,
+        /// Lifetime and Speed 2): ones whose start size, lifetime or speed may be random between two constants.</summary>
+        public static readonly string[] DoubledTemplates = { "sparks", "bubbles", "fog", "fightCloud" };
+        /// <summary>The game's rain with Gravity 0.7, and as it is (S33): its drops' gravity is random between 0.2 and 2.</summary>
+        public const string RainGravity = "RainGravity", RainPlain = "RainPlain";
+        public const float RainGravityValue = 0.7f;
+        /// <summary>S39, an effect's Area (after 1.10.1): the game's rain half as wide and twice as tall (RainPlain the control), its
+        /// seagulls three times as wide and half as tall, and ModForge's drifting half as wide and twice as tall (DriftPlain the
+        /// control).</summary>
+        public const string RainArea = "RainArea", GullsArea = "GullsArea", DriftArea = "DriftArea", DriftPlain = "DriftPlain";
+        public const float AreaW = 0.5f, AreaH = 2f, GullsAreaW = 3f, GullsAreaH = 0.5f;
+        public const float GullsAmount = 2f, GullsSize = 1.5f, BigScale = 2f, HeldScale = 2f;
+        /// <summary>The places' grey, as the picture has it.</summary>
+        public const byte Sky = 150;
+        /// <summary>The picture at the seagulls' sorting order: red, so a bird over it is told from one over the grey.</summary>
+        public static readonly Color TiedColour = Color.FromRgb(200, 40, 40);
+        /// <summary>Where it is and how big its picture is (pixels): a wide band over the left of the screen's top half, where the
+        /// place's birds fly (a bird is read against what is round it: the band is high enough for a ring round a bird to be
+        /// all red).</summary>
+        public const float TiedX = -5f, TiedY = 3.3f;
+        public const int TiedW = 1200, TiedH = 500;
+
+        public static ModPack Make(string folder)
+        {
+            var pack = PackRepository.CreateEmpty(Id);
+            pack.PackId = Id;
+            string sky = PngOf(folder, "Places/sky.png", Looks.PlaceW, Looks.PlaceH, (_, _) => Color.FromRgb(Sky, Sky, Sky));
+            string skyBack = PngOf(folder, "Places/sky-back.png", Looks.PlaceW, Looks.PlaceH, (_, _) => Color.FromRgb(Sky, Sky, Sky));
+            string tied = PngOf(folder, "Places/tied.png", TiedW, TiedH, (_, _) => TiedColour);
+            static EffectDef Seagulls() => new() { Key = "", DisplayName = "", Template = SMSModForge.Shared.Effects.VanillaPrefix + "seagulls" };
+            var gulls = Seagulls();
+            gulls.Amount = GullsAmount;
+            gulls.Size = GullsSize;
+            var big = Seagulls();
+            big.Scale = BigScale;
+            var none = Seagulls();
+            none.Amount = 0;
+            pack.Places.Add(new PlaceDef
+            {
+                Key = BeachKey, InternalName = BeachObject, DisplayName = "Ambience Beach",
+                BaseSprite = sky, SecondarySprite = skyBack, KeepSeagulls = true, KeepAudio = true,
+                GameObjects =
+                {
+                    new GameObjectDef { Name = Gulls, X = 8f, Y = 2.5f, Effect = gulls },
+                    new GameObjectDef { Name = Held, X = 8f, Y = -0.5f, ScaleX = HeldScale, ScaleY = HeldScale, Effect = Seagulls() },
+                    new GameObjectDef { Name = BigGulls, X = 10f, Y = -5f, Effect = big },
+                    new GameObjectDef { Name = NoGulls, X = 4f, Y = -2f, Effect = none },
+                    new GameObjectDef { Name = Tied, X = TiedX, Y = TiedY, Sprite = tied, SortingOrder = 0 },
+                },
+            });
+            // S33: some of the game's effects as an object's, each twice - as it is, and at Size 2, Lifetime 2 and Speed 2.
+            var bareObjects = new List<GameObjectDef>();
+            float x = -8f;
+            foreach (var template in DoubledTemplates)
+            {
+                bareObjects.Add(new GameObjectDef { Name = "One" + template, X = x, Y = 2f, Effect = new EffectDef { Key = "", DisplayName = "", Template = SMSModForge.Shared.Effects.VanillaPrefix + template } });
+                bareObjects.Add(new GameObjectDef
+                {
+                    Name = "Two" + template, X = x, Y = -3f,
+                    Effect = new EffectDef { Key = "", DisplayName = "", Template = SMSModForge.Shared.Effects.VanillaPrefix + template, Size = 2, Lifetime = 2, Speed = 2 },
+                });
+                x += 5f;
+            }
+            // ...and the game's rain (whose drops' gravity is random between 0.2 and 2) with Gravity 0.7, and as it is.
+            bareObjects.Add(new GameObjectDef { Name = RainGravity, X = 0f, Y = 4f, Effect = new EffectDef { Key = "", DisplayName = "", Template = SMSModForge.Shared.Effects.VanillaPrefix + "rain", Gravity = 0.7f } });
+            bareObjects.Add(new GameObjectDef { Name = RainPlain, X = 4f, Y = 4f, Effect = new EffectDef { Key = "", DisplayName = "", Template = SMSModForge.Shared.Effects.VanillaPrefix + "rain" } });
+            // S39: where their particles start - the rain's line laid flat, the seagulls' sphere, ModForge's box.
+            static EffectDef Area(string template, float w, float h) => new() { Key = "", DisplayName = "", Template = template, AreaWidth = w, AreaHeight = h };
+            bareObjects.Add(new GameObjectDef { Name = RainArea, X = -4f, Y = 4f, Effect = Area(SMSModForge.Shared.Effects.VanillaPrefix + "rain", AreaW, AreaH) });
+            bareObjects.Add(new GameObjectDef { Name = GullsArea, X = -6f, Y = -6f, Effect = Area(SMSModForge.Shared.Effects.VanillaPrefix + "seagulls", GullsAreaW, GullsAreaH) });
+            bareObjects.Add(new GameObjectDef { Name = DriftArea, X = 6f, Y = -6f, Effect = Area(SMSModForge.Shared.Effects.ForgePrefix + "drifting", AreaW, AreaH) });
+            bareObjects.Add(new GameObjectDef { Name = DriftPlain, X = 0f, Y = -6f, Effect = new EffectDef { Key = "", DisplayName = "", Template = SMSModForge.Shared.Effects.ForgePrefix + "drifting" } });
+            pack.Places.Add(new PlaceDef
+            {
+                Key = BareKey, InternalName = BareObject, DisplayName = "Ambience Bare", GameObjects = bareObjects,
+                BaseSprite = PngOf(folder, "Places/bare.png", Looks.PlaceW, Looks.PlaceH, (_, _) => Color.FromRgb(Sky, Sky, Sky)),
+                SecondarySprite = PngOf(folder, "Places/bare-back.png", Looks.PlaceW, Looks.PlaceH, (_, _) => Color.FromRgb(Sky, Sky, Sky)),
+                KeepSeagulls = false, KeepAudio = false,
+            });
+            // Step 2's weather (S36-S38): a place set to Outside, one set to Inside, and one set to none, each plain grey like the
+            // bare place, with nothing else in them.
+            foreach (var (key, name, weather) in new[] { (OutsideKey, OutsideObject, WeatherType.Outside), (InsideKey, InsideObject, WeatherType.Inside),
+                                                       (DryKey, DryObject, WeatherType.None) })
+                pack.Places.Add(new PlaceDef
+                {
+                    Key = key, InternalName = name, DisplayName = "Ambience " + name,
+                    BaseSprite = PngOf(folder, "Places/" + key + ".png", Looks.PlaceW, Looks.PlaceH, (_, _) => Color.FromRgb(Sky, Sky, Sky)),
+                    SecondarySprite = PngOf(folder, "Places/" + key + "-back.png", Looks.PlaceW, Looks.PlaceH, (_, _) => Color.FromRgb(Sky, Sky, Sky)),
+                    KeepSeagulls = false, KeepAudio = false, WeatherType = weather,
+                });
             return pack;
         }
     }
@@ -1308,7 +1693,7 @@ internal static class InGameSuitePacks
     /// <see cref="PartsBust"/>, for how the art is loaded: the same art and a
     /// blink of the pack's own (S2).
     /// </summary>
-    public static class Looks
+    public static partial class Looks
     {
         public const string Id = "suitelook";
         public static readonly (string Key, string Bust, Color Mask)[] Outfits =
@@ -1347,6 +1732,36 @@ internal static class InGameSuitePacks
             if (hits == 0) return Color.FromArgb(0, 0, 0, 0);
             var c = ArtAt(Math.Clamp(x, Border, Size - Border - 1), Math.Clamp(y, Border, Size - Border - 1));
             return Color.FromArgb((byte)(hits * 255 / 16), c.R, c.G, c.B);
+        }
+
+        /// <summary>The look NPC's closed eyes: two shut lids on its head, a flat skin colour with a dark lash line,
+        /// smooth-edged, nothing else.</summary>
+        public static Color BlinkAt(int x, int y)
+        {
+            int hits = 0;
+            for (int sy = 0; sy < 4; sy++)
+                for (int sx = 0; sx < 4; sx++)
+                    if (InEye(x + (sx + 0.5) / 4, y + (sy + 0.5) / 4)) hits++;
+            if (hits == 0) return Color.FromArgb(0, 0, 0, 0);
+            return IsLash(y) ? Color.FromArgb((byte)(hits * 255 / 16), 40, 24, 30) : Color.FromArgb((byte)(hits * 255 / 16), 224, 180, 160);
+        }
+
+        /// <summary>The closed eyes' lash lines alone (<see cref="BlinkAt"/>'s dark rows).</summary>
+        public static Color LashAt(int x, int y) => IsLash(y) ? BlinkAt(x, y) : Color.FromArgb(0, 0, 0, 0);
+
+        private static bool IsLash(int y) => Math.Abs(y + 0.5 - (EyeRow + 2)) < 1.5;
+
+        public const int EyeRow = 78, EyeApart = 16;
+
+        private static bool InEye(double x, double y)
+        {
+            double dy = (y - EyeRow) / 6.0;
+            foreach (int side in new[] { -1, 1 })
+            {
+                double dx = (x - (128 + side * EyeApart)) / 11.0;
+                if (dx * dx + dy * dy < 1) return true;
+            }
+            return false;
         }
 
         /// <summary>Texel space, rows from the top.</summary>
@@ -1453,6 +1868,9 @@ internal static class InGameSuitePacks
                 Sprite = PngOf(folder, "Npcs/figure.png", Size, Size, FigureAt),
                 Mask = PngOf(folder, "Npcs/figure-mask.png", Size, Size, (_, _) => Color.FromArgb(255, 0, 0, 255)),
                 Shadow = { Enabled = false },
+                // Its eyes shut: only the eyes, see-through round them - where a glow of the
+                // closed eyes' own edges would show most (N2, the visual round of 2026-12-08).
+                Blink = { Sprite = PngOf(folder, "Npcs/figure-blink.png", Size, Size, BlinkAt) },
             });
             pack.VanillaExtensions.Add(new VanillaPlaceExtensionDef
             {
@@ -1467,6 +1885,8 @@ internal static class InGameSuitePacks
                     },
                 },
             });
+
+            People(pack, folder);
 
             // A place of the pack's own: coded art that changes smoothly (red across,
             // green down, in rising and falling ramps), moved by its mask's left half
@@ -1720,6 +2140,15 @@ internal static class InGameSuitePacks
                                    (x, y) => ((x / 8 + y / 8) % 2 == 0) ? Color.FromRgb(0xF0, 0xF0, 0xF0) : Color.FromRgb(0x20, 0x20, 0x20));
             string full = PngOf(folder, "Places/mask-full.png", 64, 64, (_, _) => Color.FromArgb(255, 255, 255, 255));
             string jiggleMask = PngOf(folder, "Places/mask-jiggle.png", 64, 64, (_, _) => Color.FromArgb(255, 0, 255, 255));
+            // A magenta square in the middle of a clear picture, and a mask of nothing but noise (S40).
+            string wholeArt = PngOf(folder, "Places/whole.png", WholeSize, WholeSize, (x, y) =>
+                x >= WholeSize / 4 && x < WholeSize * 3 / 4 && y >= WholeSize / 4 && y < WholeSize * 3 / 4
+                    ? Color.FromArgb(255, 255, 0, 255) : Color.FromArgb(0, 0, 0, 0));
+            string wholeMask = PngOf(folder, "Places/mask-whole.png", 64, 64, (_, _) => Color.FromArgb(255, 0, 0, 255));
+            // And one hard by its picture's right edge, which the same jiggle carries past it (S41).
+            string edgeArt = PngOf(folder, "Places/past-edge.png", WholeSize, WholeSize, (x, y) =>
+                x >= EdgeSquareLeft && x < WholeSize - EdgeGap && y >= WholeSize / 4 && y < WholeSize * 3 / 4
+                    ? Color.FromArgb(255, 255, 0, 255) : Color.FromArgb(0, 0, 0, 0));
             pack.Places.Add(new PlaceDef
             {
                 Key = MaskPlaceKey, InternalName = MaskPlaceObject, DisplayName = "Mask Place",
@@ -1733,6 +2162,13 @@ internal static class InGameSuitePacks
                     new GameObjectDef { Name = MaskLevel, Sprite = checker, X = 2f, Y = 1f, SortingOrder = 5, Mask = full },
                     new GameObjectDef { Name = MaskJiggle, Sprite = checker, X = 6f, Y = 1f, SortingOrder = 5, Mask = jiggleMask,
                                         MaskKind = GameObjectDef.MaskJiggle, Jiggle = NpcDef.NewNpcJiggle() },
+                    // ...and one the jiggle carries a fixed way off where it stands (S40, after 1.10.1, the author: "if
+                    // there's too much movement on the shader, some times the image gets clipped out"): noise at no
+                    // scale and no speed moves every pixel the same way, always.
+                    new GameObjectDef { Name = MaskWhole, Sprite = wholeArt, X = 0f, Y = -3f, SortingOrder = 5, Mask = wholeMask,
+                                        MaskKind = GameObjectDef.MaskJiggle, Jiggle = WholeJiggle },
+                    new GameObjectDef { Name = MaskPastEdge, Sprite = edgeArt, X = 4f, Y = -3f, SortingOrder = 5, Mask = wholeMask,
+                                        MaskKind = GameObjectDef.MaskJiggle, Jiggle = WholeJiggle },
                 },
             });
             // ...one with eleven navigator buttons (S18, after 1.10.0, the author: "do a proper render there instead of
@@ -1885,7 +2321,20 @@ internal static class InGameSuitePacks
         public const string CrowdPlaceKey = "crowdplace", CrowdPlaceObject = "CrowdPlace", CrowdCharacter = "CrowdGuest";
         /// <summary>The place whose objects move by masks (S19), and its four objects.</summary>
         public const string MaskPlaceKey = "maskplace", MaskPlaceObject = "MaskPlace",
-                            MaskStill = "Still", MaskBack = "BackLayers", MaskLevel = "OwnLevel", MaskJiggle = "OwnJiggle";
+                            MaskStill = "Still", MaskBack = "BackLayers", MaskLevel = "OwnLevel", MaskJiggle = "OwnJiggle",
+                            MaskWhole = "WholePicture", MaskPastEdge = "PastTheEdge";
+        /// <summary>The whole-picture object's art (S40): this many texels square, its middle half a magenta square.</summary>
+        public const int WholeSize = 128;
+        /// <summary>The past-the-edge object's art (S41): a magenta square from this column to this far short of the
+        /// picture's right edge, its middle half up and down.</summary>
+        public const int EdgeSquareLeft = 68, EdgeGap = 4;
+        /// <summary>Its jiggle: no bounce, no wave; noise at no scale and no speed, so the noise is the same everywhere
+        /// and always - by the shader's own sums, about a sixth of the picture to the right, and up or down by its
+        /// hash at 100.</summary>
+        public static JiggleParams WholeJiggle => new()
+        {
+            Speed = 0f, Strength = 0f, Frequency = 4f, NoiseScale = 0f, NoiseSpeed = 0f, NoiseStrength = 0.4f,
+        };
         /// <summary>The place with eleven navigator buttons (S18): where each goes and its words.</summary>
         public const string HudPlaceKey = "hudplace", HudPlaceObject = "HudPlace";
         /// <summary>The place with a picture whose texture scrolls (S26).</summary>
@@ -1985,6 +2434,15 @@ internal static class InGameSuitePacks
             {
                 Key = "newday", TriggerMode = UpdateRuleTriggerMode.OnDayChange,
                 Actions = { Act(NodeActionTypes.SetVariable, ("name", "dayTurned"), ("value", "true")) },
+            });
+            // The day after keptNumber last changed, as the save remembers it (2.0.0).
+            pack.Variables.Add(Var("aDayLater", PackVariableType.Bool, "false"));
+            pack.IntegrationRules.Add(new UpdateRuleDef
+            {
+                Key = "later", TriggerMode = UpdateRuleTriggerMode.OnRisingEdge,
+                Conditions = { new NodeConditionDef { Type = NodeConditionTypes.Day, Params = {
+                    ["look"] = SMSModForge.Shared.GameDay.SinceVariable, ["variable"] = "keptNumber", ["amount"] = SMSModForge.Shared.GameDay.Exactly, ["count"] = "1" } } },
+                Actions = { Act(NodeActionTypes.SetVariable, ("name", "aDayLater"), ("value", "true")) },
             });
             return pack;
         }

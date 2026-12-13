@@ -4,8 +4,8 @@ namespace SMSModForge.Rendering;
 
 /// <summary>
 /// Stamp-based brush/eraser for a single 8-bit channel of <see cref="MaskBuffer"/>.
-/// Uses a per-stroke contribution buffer so that overlapping stamps within one
-/// mouseDown→mouseUp drag track the maximum contribution at each pixel rather
+/// Uses a per-stroke coverage buffer so that overlapping stamps within one
+/// mouseDown→mouseUp drag track the maximum coverage at each pixel rather
 /// than summing additively. The caller is responsible for allocating the stroke
 /// buffer and applying it back to the channel after each stamp batch.
 /// </summary>
@@ -96,13 +96,29 @@ public static class BrushEngine
     }
 
     /// <summary>
-    /// Apply the stroke contribution buffer back to the channel within the dirty
-    /// rect, using <paramref name="original"/> (snapshot taken at stroke start)
-    /// as the base. Call after every Stamp/StampLine to keep the channel current.
+    /// Apply the stroke back to the channel within the dirty rect, using
+    /// <paramref name="original"/> (snapshot taken at stroke start) as the base.
+    /// <paramref name="strokeBuffer"/> holds how much the brush covers each pixel
+    /// (stamped at opacity 1); <paramref name="opacity"/> is the stroke's. Call
+    /// after every Stamp/StampLine to keep the channel current.
+    /// <para/>
+    /// Where the brush covers fully, the brush adds Opacity and the eraser takes
+    /// it away, stopping at full or at nothing; capped, the brush goes up to
+    /// Opacity and the eraser down to it, leaving what is past it (until after
+    /// 1.10.1 the capped eraser stopped at 1 - Opacity: at 20% it took paint
+    /// down to 80% and no further, and left anything under that alone). Out
+    /// from there every pixel fades from that back to what it was, by the
+    /// brush's own fade - the eraser's soft edge is the brush's (after 1.10.1).
+    /// Until then a stroke added or took away Opacity × the fade and stopped at
+    /// full or nothing, so an eraser stronger than the paint under it reached
+    /// nothing part way out and cut its soft edge off there: at 100% over a
+    /// layer at 40%, a soft eraser left a flat hole over half its size where
+    /// the brush leaves a glow. A brush over paint near full did the same.
+    /// </para>
     /// </summary>
     public static void ApplyStrokeBuffer(byte[] channel, byte[] original,
         float[] strokeBuffer, int x0, int y0, int x1, int y1,
-        bool capMode, bool erase)
+        float opacity, bool capMode, bool erase)
     {
         int size = MaskBuffer.Size;
         x0 = Math.Clamp(x0, 0, size - 1);
@@ -116,38 +132,17 @@ public static class BrushEngine
             for (int x = x0; x <= x1; x++)
             {
                 int idx = row + x;
-                float contribution = strokeBuffer[idx];
-                if (contribution <= 0f) continue;
+                float coverage = strokeBuffer[idx];
+                if (coverage <= 0f) continue;
 
                 float cur = original[idx] / 255f;
-                float result;
+                // What the stroke makes of this pixel where the brush covers it fully.
+                float full = erase
+                    ? (capMode ? MathF.Min(cur, opacity) : MathF.Max(0f, cur - opacity))
+                    : (capMode ? MathF.Max(cur, opacity) : MathF.Min(1f, cur + opacity));
+                float result = cur + (full - cur) * MathF.Min(coverage, 1f);
 
-                if (erase)
-                {
-                    if (capMode)
-                    {
-                        float floor = 1f - contribution;
-                        result = cur <= floor ? cur : MathF.Max(floor, cur - contribution);
-                    }
-                    else
-                    {
-                        result = MathF.Max(0f, cur - contribution);
-                    }
-                }
-                else
-                {
-                    if (capMode)
-                    {
-                        float ceiling = contribution;
-                        result = cur >= ceiling ? cur : MathF.Min(ceiling, cur + contribution);
-                    }
-                    else
-                    {
-                        result = MathF.Min(1f, cur + contribution);
-                    }
-                }
-
-                channel[idx] = (byte)(result * 255f + 0.5f);
+                channel[idx] = (byte)(Math.Clamp(result, 0f, 1f) * 255f + 0.5f);
             }
         }
     }

@@ -449,6 +449,53 @@ public sealed class MaskEditorCanvasTests
         });
     }
 
+    // ───────────────────────── the eraser's edge is the brush's (after 1.10.1)
+
+    /// <summary>One soft dab (size 20, hardness 0) at the middle of pixel (100, 100), with the tool and opacity
+    /// given, on a layer all at <paramref name="under"/>: the row through it, from the dab's centre outwards.</summary>
+    private static byte[] Dab(MaskStudio studio, MaskStudio.Tool tool, byte under, double opacity)
+    {
+        Array.Fill(studio.ActiveChannelBytes, under);
+        ((Slider)studio.FindName("SizeSlider")).Value = 20;
+        ((Slider)studio.FindName("HardnessSlider")).Value = 0;
+        ((Slider)studio.FindName("OpacitySlider")).Value = opacity;
+        studio.SetTool(tool);
+        studio.BeginStrokeAt(100.5, 100.5);
+        studio.EndStroke();
+        return Enumerable.Range(100, 23).Select(x => studio.ActiveChannelBytes[100 * MaskBuffer.Size + x]).ToArray();
+    }
+
+    /// <summary>
+    /// The eraser's soft edge is the brush's (the author, after 1.10.1: "I feel like the softness behaves
+    /// differently on the brush and eraser on the mask editors. Can we normalize the eraser with the brush?").
+    /// A soft eraser at 100% over a layer at 40% fades it out as a soft brush at 100% fades in on nothing: at
+    /// every pixel, the share of the 40% it takes away is the share of full the brush paints. Until then the
+    /// eraser took away 100% x its fade and stopped at nothing, so wherever its fade was past 40% it left
+    /// nothing: a flat hole of over half its size where the brush leaves a glow. The controls: the brush on
+    /// nothing is full at the centre and nothing at its rim, and the eraser still leaves nothing at the centre.
+    /// </summary>
+    [Fact]
+    public void TheErasersSoftEdgeIsTheBrushs()
+    {
+        WithStudio(studio =>
+        {
+            var brush = Dab(studio, MaskStudio.Tool.Brush, 0, 1);
+            var eraser = Dab(studio, MaskStudio.Tool.Eraser, 102, 1);
+            _out.WriteLine("brush at 100% on nothing: " + string.Join(" ", brush));
+            _out.WriteLine("eraser at 100% over 40%:  " + string.Join(" ", eraser));
+            Assert.Equal(255, brush[0]);
+            Assert.Equal(0, brush[21]);
+            Assert.Equal(0, eraser[0]);
+            Assert.Equal(102, eraser[21]);
+            for (int d = 0; d < brush.Length; d++)
+            {
+                double paints = brush[d] / 255.0, takes = (102 - eraser[d]) / 102.0;
+                Assert.True(Math.Abs(paints - takes) < 0.015,
+                    $"{d} px out the brush paints {paints:P1} of full, the eraser takes away {takes:P1} of what is there");
+            }
+        });
+    }
+
     /// <summary>Alt-click takes the strength under the pointer as the opacity.</summary>
     [Fact]
     public void TheStrengthUnderThePointerBecomesTheOpacity()

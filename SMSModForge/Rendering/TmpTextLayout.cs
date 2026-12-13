@@ -51,16 +51,28 @@ public enum TextAlign { Left, Center, Right }
 /// pack changes its words.
 /// </summary>
 public readonly record struct UiTextStyle(bool Bold, bool Italic, bool Underline, bool Strikethrough,
-                                          bool UpperCase, bool LowerCase, bool SmallCaps, bool Legacy = false)
+                                          bool UpperCase, bool LowerCase, bool SmallCaps, bool Legacy = false,
+                                          double ParagraphSpacing = 0)
 {
     /// <summary>Said of old-style text (UI.Text), whose bold is another thing.</summary>
     public const string LegacyMark = "Legacy, ";
+
+    /// <summary>Said of text whose paragraphs stand further apart, or closer, than its lines, with how much after it. Six of the
+    /// game's labels do ("Subscribe Star" on its PC's desktop).</summary>
+    public const string ParagraphMark = ", Paragraphs ";
 
     public static UiTextStyle Parse(string? unity)
     {
         bool Has(string flag) => unity != null && unity.Contains(flag, StringComparison.OrdinalIgnoreCase);
         return new UiTextStyle(Has("Bold"), Has("Italic"), Has("Underline"), Has("Strikethrough"),
-                               Has("UpperCase"), Has("LowerCase"), Has("SmallCaps"), Has("Legacy"));
+                               Has("UpperCase"), Has("LowerCase"), Has("SmallCaps"), Has("Legacy"), Paragraphs(unity));
+    }
+
+    private static double Paragraphs(string? unity)
+    {
+        int at = unity?.IndexOf(ParagraphMark, StringComparison.Ordinal) ?? -1;
+        return at >= 0 && double.TryParse(unity!.AsSpan(at + ParagraphMark.Length), System.Globalization.NumberStyles.Float,
+                                          System.Globalization.CultureInfo.InvariantCulture, out double v) ? v : 0;
     }
 
     /// <summary>TextMeshPro's small capitals: small letters drawn as capitals
@@ -121,8 +133,8 @@ public static class UiTextBlock
         // font says. Old-style text is bold by another route, with no such gap.
         if (style.Bold && !style.Legacy) characterSpacing += font.BoldSpacing;
         return style.SmallCaps
-            ? TmpTextLayout.MeasureRuns(font, style.SmallCapRuns(text), size, wrapWidth, align, lineSpacing, characterSpacing, fallbacks)
-            : TmpTextLayout.Measure(font, style.Cased(text), size, wrapWidth, align, lineSpacing, characterSpacing, fallbacks);
+            ? TmpTextLayout.MeasureRuns(font, style.SmallCapRuns(text), size, wrapWidth, align, lineSpacing, characterSpacing, fallbacks, 0, style.ParagraphSpacing)
+            : TmpTextLayout.Measure(font, style.Cased(text), size, wrapWidth, align, lineSpacing, characterSpacing, fallbacks, 0, style.ParagraphSpacing);
     }
 
     /// <summary>
@@ -314,15 +326,18 @@ public static class TmpTextLayout
     /// opening line with something drawn beside it — a speaker's name, say — so
     /// the wrap accounts for the room that name took rather than running under
     /// it.</param>
+    /// <param name="paragraphSpacing">Extra spacing after a line that ends its
+    /// paragraph, on top of <paramref name="lineSpacing"/> and in its units.</param>
     public static TextLayout Measure(TmpFont font, string? text, double fontSize,
                                      double wrapWidth = 0,
                                      TextAlign align = TextAlign.Center,
                                      double lineSpacing = 0,
                                      double characterSpacing = 0,
                                      IReadOnlyList<TmpFont>? fallbacks = null,
-                                     double firstLineIndent = 0)
+                                     double firstLineIndent = 0,
+                                     double paragraphSpacing = 0)
         => MeasureRuns(font, new[] { new StyledRun(text ?? "") }, fontSize, wrapWidth, align,
-                       lineSpacing, characterSpacing, fallbacks, firstLineIndent);
+                       lineSpacing, characterSpacing, fallbacks, firstLineIndent, paragraphSpacing);
 
     /// <summary>
     /// Lay out a string whose pieces are not all the same size.
@@ -342,7 +357,8 @@ public static class TmpTextLayout
                                          double lineSpacing = 0,
                                          double characterSpacing = 0,
                                          IReadOnlyList<TmpFont>? fallbacks = null,
-                                         double firstLineIndent = 0)
+                                         double firstLineIndent = 0,
+                                         double paragraphSpacing = 0)
     {
         var layout = new TextLayout();
         if (font == null || runs == null || runs.Count == 0) return layout;
@@ -392,7 +408,7 @@ public static class TmpTextLayout
             // The gap after a line belongs between it and the next one; the
             // last line's height is where the text ends.
             top += i < lines.Count - 1
-                 ? lineHeight + lineSpacing / 100.0 * font.Face.PointSize * s
+                 ? lineHeight + (lineSpacing + (line.EndsParagraph ? paragraphSpacing : 0)) / 100.0 * font.Face.PointSize * s
                  : lineHeight;
         }
 
@@ -413,6 +429,9 @@ public static class TmpTextLayout
     {
         public readonly List<Pending> Glyphs = new();
         public double Width;
+
+        /// <summary>Ended by the writer, not by the room running out.</summary>
+        public bool EndsParagraph;
 
         /// <summary>The biggest scale anything on this line was laid out at,
         /// which is what sets the line's height and its baseline.</summary>
@@ -476,6 +495,7 @@ public static class TmpTextLayout
                 if (ch == '\n')
                 {
                     line.Width = pen;
+                    line.EndsParagraph = true;
                     lines.Add(line);
                     line = new Line();
                     pen = 0;

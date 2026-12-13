@@ -270,6 +270,11 @@ public sealed class RuntimeNameFollowsTests : IDisposable
                 vm.SelectedTabIndex = tab;
                 select();
                 WindowHarness.Pump();
+                // Every runtime name is folded away until opened (2.0.0, Arco's visual rounds 1 and 2).
+                foreach (var open in Descendants<Expander>(window).Where(e => e.Name.EndsWith("InternalNames", StringComparison.Ordinal) && e.IsVisible))
+                    open.IsExpanded = true;
+                window.UpdateLayout();
+                WindowHarness.Pump();
                 var pencils = Descendants<Button>(window)
                     .Where(b => b.Style == style && b.IsVisible && b.Parent is DockPanel panel
                                 && panel.Children.OfType<TextBox>().Any(t => t.IsReadOnly

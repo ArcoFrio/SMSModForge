@@ -92,7 +92,7 @@ public sealed class GuideFollowTests : IDisposable
             ChooseYourPlace(ui, where);
             // "Then click + Add condition: Variable, GreetedToday, equals, false."
             ui.Click("+ Add condition", near: "Start conditions");
-            ui.Pick("Type", "Variable", near: "Start conditions");
+            ui.Pick("Type", "Variable Conditions", near: "Start conditions");
             ui.Pick("Name", "GreetedToday", near: "Start conditions");
             ui.Pick("Comparison", "equals", near: "Start conditions");
             ui.Click("False", near: "Start conditions");   // Value is a True / False choice for a Bool
@@ -103,14 +103,15 @@ public sealed class GuideFollowTests : IDisposable
             ui.Type("Text", "Good morning! You're early today.");
             // s4: "With that line chosen, add an action under Actions on finish: Variable, Set, GreetedToday, true."
             ui.Click("+ Add action", near: "Actions on finish");
-            ui.Pick("Type", "Variable", near: "Actions on finish");
+            ui.Pick("Type", "Variable Controls", near: "Actions on finish");
             ui.Pick("Operation", "Set", near: "Actions on finish");
             ui.Pick("Name", "GreetedToday", near: "Actions on finish");
             ui.Click("True", near: "Actions on finish");   // Value: True / False
 
             // What it promises: a line said once a day.
             Assert.Equal("Good morning! You're early today.", ui.ValueOf("Text"));
-            Assert.Equal("place:Gallery", ui.ValueOf("Level", near: "Start conditions"));
+            // The place by its name, as the box shows it once picked (2.0.0, D3).
+            Assert.Equal("Gallery", ui.ValueOf("Level", near: "Start conditions"));
             Assert.Equal("GreetedToday", ui.ValueOf("Name", near: "Actions on finish"));
             Done(ui);
         });
@@ -140,15 +141,16 @@ public sealed class GuideFollowTests : IDisposable
             ui.Click("Choice");   // Kind: a row of choices (Text, Choice, Random)
             ChooseYourCharacter(ui, who);
             ui.Type("Text", "Do you like jazz?");
-            // "Click + Child and write "Love it."; then, with that answer chosen, click + Sibling and write "Not really.""
-            ui.Click("+ Child");
+            // "Click the + on its row (+ Child) and write "Love it."; then, with that answer chosen, click + Sibling and
+            //  write "Not really.""
+            ui.ClickOnRow("+ Child");
             ui.Type("Text", "Love it.");
             ui.Click("+ Sibling");
             ui.Type("Text", "Not really.");
             // s3: "Choose "Love it." and add an action under Actions on finish: Variable, Set, LikesJazz, true."
             ui.Select("Love it.");
             ui.Click("+ Add action", near: "Actions on finish");
-            ui.Pick("Type", "Variable", near: "Actions on finish");
+            ui.Pick("Type", "Variable Controls", near: "Actions on finish");
             ui.Pick("Operation", "Set", near: "Actions on finish");
             ui.Pick("Name", "LikesJazz", near: "Actions on finish");
             ui.Click("True", near: "Actions on finish");
@@ -158,7 +160,7 @@ public sealed class GuideFollowTests : IDisposable
             ui.Type("Text", "I'll put some jazz on for you.");
             // "Under Conditions, add Variable, LikesJazz, equals, true."
             ui.Click("+ Add condition", near: "Conditions");
-            ui.Pick("Type", "Variable", near: "Conditions");
+            ui.Pick("Type", "Variable Conditions", near: "Conditions");
             ui.Pick("Name", "LikesJazz", near: "Conditions");
             ui.Pick("Comparison", "equals", near: "Conditions");
             ui.Click("True", near: "Conditions");
@@ -229,16 +231,16 @@ public sealed class GuideFollowTests : IDisposable
             ui.Type("Audio path", "TutorialArt/Audio/Neon Rain.mp3");   // the box beside the "..." picker
 
             // s2: "On the Places tab, choose your place. Under On enter, click + Add action group, then + Add action in
-            //      the group: SwitchMusic, Music key GalleryJazz."
+            //      the group: Music Controls, Music key GalleryJazz."
             ui.Tab("Places");
             ChooseYourPlaceInTheList(ui, where);
             ui.Click("+ Add action group", near: "On enter");
             ui.Click("+ Add action", near: "On enter");
-            ui.Pick("Type", "SwitchMusic", near: "On enter");
+            ui.Pick("Type", "Music Controls", near: "On enter");
             PickNamed(ui, "Music key", "GalleryJazz", "On enter", "placeMusic s2");
 
             // What it promises: the track starts as the player walks in.
-            Assert.Equal("SwitchMusic", ui.ValueOf("Type", near: "On enter"));
+            Assert.Equal("Music Controls", ui.ValueOf("Type", near: "On enter"));
             Assert.Equal("GalleryJazz", ui.ValueOf("Music key", near: "On enter"));
             Done(ui);
         });
@@ -269,7 +271,7 @@ public sealed class GuideFollowTests : IDisposable
             ui.Type("Text", "Ring");
             ui.Open("What clicking does");
             ui.Click("+ Action", near: "What clicking does");
-            ui.Pick("Type", "PlaySFX", near: "What clicking does");
+            ui.Pick("Type", "Play Sound", near: "What clicking does");
             PickNamed(ui, "Clip", "Chime", "What clicking does", "screenButton s3");
 
             // What it promises: an object the player clicks to hear the chime.
@@ -331,17 +333,17 @@ public sealed class GuideFollowTests : IDisposable
             ui.Pick("Type", "Int");
             ui.Type("Default value", "0");
             ui.Tick("Persisted");
-            // s2: "On the Integration tab, click + Rule, name it "Count visits" and set Trigger mode to OnRisingEdge."
+            // s2: "On the Integration tab, click + Rule, name it "Count visits" and set Trigger mode to "When it becomes true"."
             ui.Tab("Integration");
             ui.Click("+ Rule");
             NameIt(ui, "Count visits");
-            ui.Pick("Trigger mode", "OnRisingEdge");
+            ui.Pick("Trigger mode", "When it becomes true");
             // "Add the condition LevelActive, Level your place, and the action Variable, Increment, Visits, Delta 1."
             ui.Click("+ Add condition");
-            ui.Pick("Type", "LevelActive", near: "Conditions");
+            ui.Pick("Type", "Current Place", near: "Conditions");
             ui.Pick("Level", where, near: "Conditions");
             ui.Click("+ Add action");
-            ui.Pick("Type", "Variable", near: "Actions");
+            ui.Pick("Type", "Variable Controls", near: "Actions");
             ui.Pick("Operation", "Increment", near: "Actions");
             ui.Pick("Name", "Visits", near: "Actions");
             ui.Type("Delta", "1", near: "Actions");
@@ -353,7 +355,7 @@ public sealed class GuideFollowTests : IDisposable
             ui.Click("+ Sibling");
             ui.Type("Text", "You again! I'm starting to like this.");
             ui.Click("+ Add condition", near: "Conditions");
-            ui.Pick("Type", "Variable", near: "Conditions");
+            ui.Pick("Type", "Variable Conditions", near: "Conditions");
             ui.Pick("Name", "Visits", near: "Conditions");
             ui.Pick("Comparison", "greater or equal", near: "Conditions");
             ui.Type("Value", "3", near: "Conditions");
@@ -401,9 +403,10 @@ public sealed class GuideFollowTests : IDisposable
             ui.Click("+ Wallpaper");
             NameIt(ui, "Tidy reward");
             ui.Type("Sprite path", "TutorialArt/Wallpapers/DummyWPP.png");
-            // s2: "Under Unlock conditions, add QuestState: Tidy the gallery, Dust the vase., completed."
+            // s2: "Under Unlock conditions, add Quest Conditions, Progress: Tidy the gallery, Dust the vase., completed."
             ui.Click("+ Add condition", near: "Unlock conditions");
-            ui.Pick("Type", "QuestState", near: "Unlock conditions");
+            ui.Pick("Type", "Quest Conditions", near: "Unlock conditions");
+            ui.Pick("Check", "Progress", near: "Unlock conditions");
             ui.Pick("Quest", "Tidy the gallery", near: "Unlock conditions");
             ui.Pick("Task", "Dust the vase.", near: "Unlock conditions");
             ui.Pick("Is", "completed", near: "Unlock conditions");
@@ -442,14 +445,15 @@ public sealed class GuideFollowTests : IDisposable
             NameIt(ui, "Welcome Sparkle");
             ui.Pick("Template", "Sparkle ring");
             _out.WriteLine("template: " + ui.ValueOf("Template"));
-            // s4: "On the Map Buttons tab, click + Map button, set Target place to Back room and write its Label. Then add
-            //      the condition QuestState: Tidy the gallery, Dust the vase., completed."
-            ui.Tab("Map Buttons");
+            // s4: "On the Map tab, click + Map button, set Target place to Back room and write its Label. Then add
+            //      the condition Quest Conditions, Progress: Tidy the gallery, Dust the vase., completed."
+            ui.Tab("Map");
             ui.Click("+ Map button");
             ui.Pick("Target place", "Back room");
             ui.Type("Label", "Back room");
             ui.Click("+ Add condition");
-            ui.Pick("Type", "QuestState");
+            ui.Pick("Type", "Quest Conditions");
+            ui.Pick("Check", "Progress");
             ui.Pick("Quest", "Tidy the gallery");
             ui.Pick("Task", "Dust the vase.");
             ui.Pick("Is", "completed");
@@ -459,13 +463,13 @@ public sealed class GuideFollowTests : IDisposable
             ui.Select("Back room");
             ui.Click("+ Add action group", near: "On enter");
             ui.Click("+ Add action", near: "On enter");
-            ui.Pick("Type", "PlayEffect", near: "On enter");
+            ui.Pick("Type", "Play Effect", near: "On enter");
             PickNamed(ui, "Effect", "WelcomeSparkle", "On enter", "secretRoom s5");
 
             // What it promises: a room with a way back, a sparkle on arrival, a map button once the task is done.
             Assert.Equal("self:Gallery", ui.ValueOf("Target", near: "Navigator buttons"));
             Assert.Equal("WelcomeSparkle", ui.ValueOf("Effect", near: "On enter"));
-            ui.Tab("Map Buttons");
+            ui.Tab("Map");
             Assert.Equal("self:BackRoom", ui.ValueOf("Target place"));
             Assert.Equal("completed", ui.ValueOf("Is"));
             Done(ui);
@@ -488,12 +492,12 @@ public sealed class GuideFollowTests : IDisposable
         //      and 3), add an action under Actions on start: Quest, Tidy the gallery, start quest."
         AConversationOfYours(ui, who, where, "twoTaskQuest s3");
         ui.Click("+ Add action", near: "Actions on start");
-        ui.Pick("Type", "Quest", near: "Actions on start");
+        ui.Pick("Type", "Quest Controls", near: "Actions on start");
         ui.Pick("Quest", "Tidy the gallery", near: "Actions on start");
         ui.Pick("Do", "start quest", near: "Actions on start");
         // s4: "On that same line, add under Actions on finish: Quest, Tidy the gallery, complete task, Dust the vase."
         ui.Click("+ Add action", near: "Actions on finish");
-        ui.Pick("Type", "Quest", near: "Actions on finish");
+        ui.Pick("Type", "Quest Controls", near: "Actions on finish");
         ui.Pick("Quest", "Tidy the gallery", near: "Actions on finish");
         ui.Pick("Do", "complete task", near: "Actions on finish");
         ui.Pick("Task", "Dust the vase.", near: "Actions on finish");
@@ -501,7 +505,7 @@ public sealed class GuideFollowTests : IDisposable
         ui.Click("+ Sibling");
         ui.Type("Text", "All done!");
         ui.Click("+ Add action", near: "Actions on finish");
-        ui.Pick("Type", "Quest", near: "Actions on finish");
+        ui.Pick("Type", "Quest Controls", near: "Actions on finish");
         ui.Pick("Quest", "Tidy the gallery", near: "Actions on finish");
         ui.Pick("Do", "complete task", near: "Actions on finish");
         ui.Pick("Task", "Hang the poster.", near: "Actions on finish");
@@ -518,9 +522,9 @@ public sealed class GuideFollowTests : IDisposable
             var ui = new UiDriver(window, _out);
             ui.StartNewPack(_dir);
             CharacterAndPlace(ui);
-            // s1: "On the Characters tab, open THE GAME'S CHARACTERS and choose one - here, the Cop."
+            // s1: "On the Characters tab, open VANILLA and choose one - here, the Cop."
             ui.Tab("Characters");
-            ui.Open("THE GAME'S CHARACTERS");   // a list heading, shut until clicked: "THE GAME'S CHARACTERS (118)"
+            ui.Open("VANILLA");   // a list heading, shut until clicked: "VANILLA (118)" (2.0.0, C4)
             ui.Select("Cop");
             // s2: "In Identity, type the new Character name: "Officer Kane"."
             ui.Type("Character name", "Officer Kane", near: "Identity");
@@ -547,26 +551,28 @@ public sealed class GuideFollowTests : IDisposable
             ui.Click("+ Scene");
             NameIt(ui, "Beach Photo");
             ui.Type("Scene image", "TutorialArt/Scenes/Dummy/DummyScene01.png");   // the Sprite path box under that heading
-            // s2: "Tick Treat as a Starmaker photo and set Sound to Flash."
+            // s2: "Tick Treat as a Starmaker photo, then set Sound to Camera flash and Effect to Camera flash."
+            //     (The sound and its flash are chosen apart since 2.0.0: the old "Flash" was both.)
             ui.Tick("Treat as a Starmaker photo");
-            ui.Pick("Sound", "Flash");
+            ui.Pick("Sound", "Camera flash");
+            ui.Pick("Effect", "Camera flash");
             Assert.Equal("ticked", ui.ValueOf("Treat as a Starmaker photo"));
             // s3: "On a line of yours (none yet? make a conversation as in A greeting once a day, steps 2 and 3), add
             //      under Actions on start: SetGameObjectActive, Category Scene, Target BeachPhoto, Switch Activate."
             AConversationOfYours(ui, who, where, "starmakerScene s3");
             ui.Click("+ Add action", near: "Actions on start");
-            ui.Pick("Type", "SetGameObjectActive", near: "Actions on start");
+            ui.Pick("Type", "Show/Hide", near: "Actions on start");
             ui.Pick("Category", "Scene", near: "Actions on start");
             PickNamed(ui, "Target", "BeachPhoto", "Actions on start", "starmakerScene s3");
             ui.Pick("Switch", "Activate", near: "Actions on start");
-            // "On the line after it (click + Sibling if there is none), add DeactivateAllScenes under Actions on start."
+            // "On the line after it (click + Sibling if there is none), add Deactivate All Scenes under Actions on start."
             ui.Click("+ Sibling");
             ui.Type("Text", "That's enough photos.");
             ui.Click("+ Add action", near: "Actions on start");
-            ui.Pick("Type", "DeactivateAllScenes", near: "Actions on start");
+            ui.Pick("Type", "Deactivate All Scenes", near: "Actions on start");
 
             // What it promises: the photo shown from one line and put away from the next.
-            Assert.Equal("DeactivateAllScenes", ui.ValueOf("Type", near: "Actions on start"));
+            Assert.Equal("Deactivate All Scenes", ui.ValueOf("Type", near: "Actions on start"));
             ui.Select("Hello.");
             Assert.Equal("Scene", ui.ValueOf("Category", near: "Actions on start"));
             Assert.Equal("BeachPhoto", ui.ValueOf("Target", near: "Actions on start"));
@@ -670,7 +676,7 @@ public sealed class GuideFollowTests : IDisposable
         ui.Tab("Characters");
         ui.Click("+ Voice");
         ui.Type("Character name", "Mia");
-        ui.Pick("Pronouns", "Female");
+        ui.Click("Female");                         // Pronouns: three buttons side by side (2.0.0), a dropdown before
         // "On the Places tab, click + Place, type a Display name such as Gallery, and under Level art give it a Back
         //  sprite and a Front sprite: 2048x1136 PNG pictures inside your pack's folder (the tutorials copy practice
         //  ones into its TutorialArt folder)."

@@ -151,6 +151,15 @@ prompt, not for whoever wrote the code:
 
 ## Before publishing a release
 
+**Read the tutorials again against this version's changes - the last thing
+before the release procedure starts** (the author, 2026-12-11). Every
+tutorial's steps, hints, art and the guide pages it points at: a renamed
+control, a merged action, a moved field or a new default can leave a step
+that still passes its checks and no longer makes sense to a person
+following it. The tests prove a tutorial can be finished; only reading it
+proves it says the right thing. Go through the version's `## Unreleased`
+entries one by one and ask of each which tutorial touches it.
+
 **Build the plugin with `-c Release`.** Its diagnostics — the F10/F11/F12 scene
 dumps, and the 745 lines of reflection behind them — are compiled only under
 `#if DEBUG`. A Debug build ships three function keys a player can press by
@@ -391,3 +400,12 @@ repository, shared by all the SMS* repos and never committed:
 - Notes, logs and backups that still name `D:\Downloads\SkyrimM\...` (this
   file's older sections, `IN_GAME_LOOK.md`, `modpack BACKUP.json`, the
   `extract_shader*.py` scratch scripts) describe the old place.
+
+## Discord release posts
+
+Every release posted on the Discord server follows one template shared by all of the author's projects:
+`..\Discord posts\TEMPLATE.md` (beside this repository). In short: under 2000 characters, every change a player
+could notice on its own line, said in the simplest words, the fixed headings and emoji, no code or internals. Write
+the post as `..\Discord posts\posts\<Project> <version>.md`, check it with
+`python "..\Discord posts\check_post.py" "<post>" --changes <number of changes>` until it passes (`--copy` puts it
+on the clipboard), and hand it to the author, who posts it. The repo's CHANGELOG.md stays the detailed version.

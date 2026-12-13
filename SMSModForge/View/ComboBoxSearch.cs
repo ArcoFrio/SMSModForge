@@ -183,8 +183,10 @@ public static class ComboBoxSearch
     /// </summary>
     internal static bool IsTheChoice(ComboBox box, string text)
     {
-        if (box.SelectedItem is not { } chosen) return false;
         bool Same(string? a) => string.Equals(a?.Trim(), text.Trim(), StringComparison.CurrentCultureIgnoreCase);
+        // A box whose list is given to it after its words (an action's Target, by its category) holds no option, only
+        // the words of one: those of a whole option are it (2.0.0; it opened on the chosen object alone).
+        if (box.SelectedItem is not { } chosen) return box.Items.Cast<object>().Any(i => Same(i.ToString()));
         if (Same(chosen.ToString())) return true;
         string searched = Converters.SearchMatchConverter.TextOf(chosen, box);
         return Same(searched) || searched.Split('\n').Any(Same);

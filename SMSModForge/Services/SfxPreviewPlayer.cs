@@ -29,25 +29,60 @@ public sealed class SfxPreviewPlayer : IDisposable
         if (string.IsNullOrEmpty(absolutePath) || !File.Exists(absolutePath)) return;
         LastPlayedFile = absolutePath;
         LastVolume = volume;
-        // Nothing out loud under the test harness, as for a sound in memory.
-        if (TestMode.Active) return;
         try
         {
             _reader = OpenReader(absolutePath);
+            Length = _reader.TotalTime;
+            // Nothing out loud under the test harness, as for a sound in memory.
+            if (TestMode.Active)
+            {
+                _reader.Dispose();
+                _reader = null;
+                Playing(true);
+                return;
+            }
             // Not stopped at 1: a sound may be louder than full scale, as it
             // may in the game (see Model.GameLoudness).
             var sample = new VolumeSampleProvider(_reader.ToSampleProvider())
             {
                 Volume = Math.Max(0f, volume),
             };
-            _output = new WaveOutEvent();
+            _output = Output();
             _output.Init(sample);
             _output.Play();
+            Playing(true);
         }
         catch
         {
             Stop();   // decode / output failure — leave nothing dangling
         }
+    }
+
+    /// <summary>Whether something is playing: asked to play and not stopped or played to its end since. Under the
+    /// tests, where nothing is heard, until it is stopped.</summary>
+    public bool IsPlaying { get; private set; }
+
+    /// <summary>How long what is playing lasts, when it is known.</summary>
+    public TimeSpan? Length { get; private set; }
+
+    /// <summary>Something started, or stopped - stopped, or played to its end (the Music tab's small player at the
+    /// window's top, Arco's visual round 2).</summary>
+    public event EventHandler? PlayingChanged;
+
+    private void Playing(bool on)
+    {
+        if (IsPlaying == on) return;
+        IsPlaying = on;
+        PlayingChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>A new output that says when it has played to the end. Its end is told on the thread that made it;
+    /// one left behind by a newer sound says nothing.</summary>
+    private WaveOutEvent Output()
+    {
+        var output = new WaveOutEvent();
+        output.PlaybackStopped += (sender, _) => { if (ReferenceEquals(sender, _output)) Stop(); };
+        return output;
     }
 
     /// <summary>
@@ -56,20 +91,25 @@ public sealed class SfxPreviewPlayer : IDisposable
     /// on. The SFX tab's editor plays from where its cursor is, and draws a
     /// line where the playing has got to (<see cref="Position"/>).
     /// </summary>
-    public void Play(Audio.AudioData sound, float volume, double fromSeconds = 0)
+    /// <param name="loop">Frames of <paramref name="sound"/> that loop once reached, with no gap - a music
+    /// track's intro and the part after it (2026-12-08) - or null to play once.</param>
+    public void Play(Audio.AudioData sound, float volume, double fromSeconds = 0, (long Start, long End)? loop = null)
     {
         Stop();
         if (sound == null || sound.Frames == 0) return;
         LastPlayed = (sound, fromSeconds);
+        LastLoop = loop;
         LastVolume = volume;
         // Under the test harness nothing is played out loud on the machine of
         // whoever runs the suite; what would have been is kept for the tests.
-        if (TestMode.Active) return;
+        Length = sound.SampleRate > 0 ? TimeSpan.FromSeconds(sound.Frames / (double)sound.SampleRate) : null;
+        if (TestMode.Active) { Playing(true); return; }
         try
         {
-            _output = new WaveOutEvent();
-            _output.Init(Provider(sound, volume, fromSeconds, out _memory));
+            _output = Output();
+            _output.Init(Provider(sound, volume, fromSeconds, out _memory, loop));
             _output.Play();
+            Playing(true);
         }
         catch
         {
@@ -87,6 +127,9 @@ public sealed class SfxPreviewPlayer : IDisposable
 
     /// <summary>The last sound in memory asked to play, and from where.</summary>
     public (Audio.AudioData Sound, double From)? LastPlayed { get; private set; }
+
+    /// <summary>The frames it was asked to loop, or null when it was to play once.</summary>
+    public (long Start, long End)? LastLoop { get; private set; }
 
     /// <summary>How far into the sound in memory the playing has got, in
     /// seconds from its start; null when it is not playing one.</summary>
@@ -111,17 +154,18 @@ public sealed class SfxPreviewPlayer : IDisposable
         var format = device?.OutputWaveFormat;
         if (device == null || format == null || format.AverageBytesPerSecond <= 0) return memory.Seconds;
         double played = device.GetPosition() / (double)format.AverageBytesPerSecond;
-        return Math.Min(memory.StartSeconds + played, memory.Seconds);
+        return memory.Place(Math.Min(memory.StartSeconds + played, memory.Seconds));
     }
 
     /// <summary>What the output is given to play: the sound in memory, from
-    /// <paramref name="fromSeconds"/>, at <paramref name="volume"/>. Apart from
-    /// <see cref="Play(Audio.AudioData, float, double)"/> so a test can read it
+    /// <paramref name="fromSeconds"/>, at <paramref name="volume"/>, looping
+    /// <paramref name="loop"/>'s frames when given. Apart from
+    /// <see cref="Play(Audio.AudioData, float, double, ValueTuple{long, long}?)"/> so a test can read it
     /// the way the output does, with no sound card involved.</summary>
     internal static ISampleProvider Provider(Audio.AudioData sound, float volume, double fromSeconds,
-                                             out MemorySound memory)
+                                             out MemorySound memory, (long Start, long End)? loop = null)
     {
-        memory = new MemorySound(sound, sound.FrameAt(fromSeconds));
+        memory = new MemorySound(sound, sound.FrameAt(fromSeconds), loop);
         return new VolumeSampleProvider(memory) { Volume = Math.Max(0f, volume) };
     }
 
@@ -132,37 +176,72 @@ public sealed class SfxPreviewPlayer : IDisposable
         private readonly int _channels;
         private readonly int _rate;
         private readonly int _startFrame;
-        private int _at;
+        private readonly long _loopStart, _loopEnd;   // in frames; _loopEnd 0: plays once
+        private long _at;      // the next sample read, in the whole sound
+        private long _read;    // samples read since the start, counting every time round
 
-        public MemorySound(Audio.AudioData sound, int fromFrame)
+        public MemorySound(Audio.AudioData sound, int fromFrame, (long Start, long End)? loop = null)
         {
-            _samples = sound.Interleaved(fromFrame);
+            _samples = sound.Interleaved(0);
             _channels = sound.ChannelCount;
             _rate = sound.SampleRate;
             _startFrame = fromFrame;
+            _at = (long)fromFrame * _channels;
+            if (loop is { } l && l.End > l.Start && l.Start >= 0)
+            {
+                _loopEnd = Math.Min(l.End, sound.Frames);
+                _loopStart = Math.Min(l.Start, _loopEnd - 1);
+            }
             WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sound.SampleRate, sound.ChannelCount);
         }
 
         public WaveFormat WaveFormat { get; }
 
-        /// <summary>Where the reading has got to, from the sound's start: a
-        /// buffer ahead of what is heard (see <see cref="Heard"/>).</summary>
-        public double Seconds => (_startFrame + _at / (double)_channels) / _rate;
+        /// <summary>Whether part of it loops.</summary>
+        public bool Loops => _loopEnd > 0;
+
+        /// <summary>How far the reading has got, from the sound's start, counting every time round the loop:
+        /// a buffer ahead of what is heard (see <see cref="Heard"/>).</summary>
+        public double Seconds => (_startFrame + _read / (double)_channels) / _rate;
 
         /// <summary>Where the playing began, from the sound's start.</summary>
         public double StartSeconds => _startFrame / (double)_rate;
 
+        /// <summary>
+        /// Where in the sound a moment of the playing is: <paramref name="seconds"/> counted on from where it
+        /// began as if nothing looped (as <see cref="Seconds"/> counts), brought back round the loop. Begun
+        /// past the loop's end, the reading went to the loop's start at once.
+        /// </summary>
+        public double Place(double seconds)
+        {
+            if (!Loops) return seconds;
+            double from = _loopStart / (double)_rate, to = _loopEnd / (double)_rate;
+            double wrapAt = Math.Max(to, StartSeconds);
+            return seconds < wrapAt ? seconds : from + (seconds - wrapAt) % (to - from);
+        }
+
         public int Read(float[] buffer, int offset, int count)
         {
-            int n = Math.Min(count, _samples.Length - _at);
-            if (n <= 0) return 0;
-            // One at a time, never Array.Copy: the buffer NAudio hands over on
-            // its way to the sound card is a byte array wearing a float array's
-            // type (its WaveBuffer), which Array.Copy sees through and refuses -
-            // and the first read failing stopped every play before a sound.
-            for (int i = 0; i < n; i++) buffer[offset + i] = _samples[_at + i];
-            _at += n;
-            return n;
+            int written = 0;
+            while (written < count)
+            {
+                long limit = Loops ? _loopEnd * _channels : _samples.Length;
+                if (_at >= limit)
+                {
+                    if (!Loops) break;
+                    _at = _loopStart * _channels;
+                }
+                int n = (int)Math.Min(count - written, limit - _at);
+                // One at a time, never Array.Copy: the buffer NAudio hands over on
+                // its way to the sound card is a byte array wearing a float array's
+                // type (its WaveBuffer), which Array.Copy sees through and refuses -
+                // and the first read failing stopped every play before a sound.
+                for (int i = 0; i < n; i++) buffer[offset + written + i] = _samples[_at + i];
+                _at += n;
+                written += n;
+            }
+            _read += written;
+            return written;
         }
     }
 
@@ -173,12 +252,16 @@ public sealed class SfxPreviewPlayer : IDisposable
 
     public void Stop()
     {
-        try { _output?.Stop(); } catch { /* device already gone */ }
-        _output?.Dispose();
+        // Forgotten first, so its own end, told after, is one left behind.
+        var output = _output;
         _output = null;
+        try { output?.Stop(); } catch { /* device already gone */ }
+        output?.Dispose();
         _reader?.Dispose();
         _reader = null;
         _memory = null;
+        Length = null;
+        Playing(false);
     }
 
     public void Dispose() => Stop();

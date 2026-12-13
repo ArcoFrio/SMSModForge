@@ -102,13 +102,18 @@ public sealed partial class PlacePreview
     /// The scene's lit mask (1.9.2): every picture the world layer draws as a silhouette, white where it is lit and
     /// black where it is drawn with the unlit material, in the scene's own order - captured by <paramref name="render"/>
     /// as the scene is, its pictures put back after. False (and nothing captured) when nothing is unlit: all of it is
-    /// lit, and no mask is needed. The overlays (tints, reflections, the wet spots) are left out of it.
+    /// lit, and no mask is needed. The overlays (tints, reflections, the wet spots) are left out of it. The game's
+    /// particles that give light (the weather's rain and snow: <see cref="InTheMask"/>) are in it as solid as WPF draws
+    /// them, black for an unlit material (Task 9b): the processor lights what is over them as it lights an unlit picture's
+    /// pixels. Those that multiply (the seagulls) are left out: they only darken what is there, which the lights light
+    /// as it is either way.
     /// </summary>
     private bool WithSilhouettes(Action render)
     {
-        if (_unlitElements.Count == 0) return false;
+        if (_unlitElements.Count == 0 && !HasUnlitParticles()) return false;
         var swapped = new System.Collections.Generic.List<(Image Image, ImageSource Source)>();
         var hidden = new System.Collections.Generic.List<UIElement>();
+        var outlined = new System.Collections.Generic.List<GameParticleLayer>();
         foreach (UIElement child in _worldLayer.Children)
         {
             if (child.Visibility != Visibility.Visible) continue;
@@ -116,6 +121,12 @@ public sealed partial class PlacePreview
             {
                 swapped.Add((img, img.Source));
                 img.Source = Silhouette(img.Source, !_unlitElements.Contains(img));
+            }
+            else if (child is GameParticleLayer layer && InTheMask(layer.System))
+            {
+                outlined.Add(layer);
+                layer.Silhouette = layer.System.Lit;
+                layer.InvalidateVisual();
             }
             else
             {
@@ -134,9 +145,80 @@ public sealed partial class PlacePreview
         {
             foreach (var (img, source) in swapped) img.Source = source;
             foreach (var child in hidden) child.Visibility = Visibility.Visible;
+            foreach (var layer in outlined)
+            {
+                layer.Silhouette = null;
+                layer.InvalidateVisual();
+            }
             _worldLayer.UpdateLayout();
         }
     }
+
+    /// <summary>Whether a particle system is drawn in the lit mask: one whose particles give light of their own (drawn over
+    /// what is there, or added to it), not one that multiplies it.</summary>
+    private static bool InTheMask(GameParticleSystem s) => (s.DrawsParticles && s.Blend != ParticleBlend.Multiply) || TrailsGiveLight(s);
+
+    /// <summary>Whether the scene has particles that give light with an unlit material (the weather's, and the wind's trails):
+    /// the mask is needed for them, whatever else is lit.</summary>
+    private bool HasUnlitParticles()
+    {
+        foreach (UIElement child in _worldLayer.Children)
+            if (child.Visibility == Visibility.Visible && child is GameParticleLayer layer
+                && ((layer.System.DrawsParticles && layer.System.Blend != ParticleBlend.Multiply && !layer.System.Lit)
+                    || (TrailsGiveLight(layer.System) && !layer.System.Trails!.Lit))) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The game's picture of what its flares leave out under a weather's Volume (Beautify's _AFSourceDepth, Task 8's finding and
+    /// Task 9c's capture): what is drawn on its Default and UI layers - the game's particles and their trails, wherever the scene
+    /// hides them, nothing else of the scene - over black, 960x540, in linear light as 8-bit bytes (the game's ARGB32). On the
+    /// processor: the world layer captured with its game particle layers alone (WPF's form of a particle over nothing is the
+    /// card's, srgb(light x a), exactly), read back to linear light and rounded to the game's bytes; rows from the bottom, as
+    /// the look's passes take it. Null when the look's flares do not leave it out, or nothing of the game's gives light.
+    /// </summary>
+    private GamePost.Target? FlaresLayerNow(BackdropRender.PostParts parts, BackdropScene scene)
+    {
+        if (Rendering.Gpu.GpuPlaceScene.FlaresLayerOffForTests || !parts.Bloom || !parts.Flares || !(parts.Weather ?? scene.Backdrop.Post).FlaresLeaveOutLayer) return null;
+        var hidden = new System.Collections.Generic.List<UIElement>();
+        bool any = false;
+        foreach (UIElement child in _worldLayer.Children)
+        {
+            if (child.Visibility != Visibility.Visible) continue;
+            if (child is GameParticleLayer layer && InTheMask(layer.System)) { any = true; continue; }
+            hidden.Add(child);
+            child.Visibility = Visibility.Hidden;
+        }
+        try
+        {
+            if (!any) return null;
+            _worldLayer.UpdateLayout();
+            var capture = new RenderTargetBitmap(LookW, LookH, 48, 48, PixelFormats.Pbgra32);
+            capture.Render(_worldLayer);
+            var px = new byte[LookW * LookH * 4];
+            capture.CopyPixels(px, LookW * 4, 0);
+            var layerPicture = new GamePost.Target(LookW, LookH);
+            for (int y = 0; y < LookH; y++)
+            {
+                int src = (LookH - 1 - y) * LookW * 4;
+                for (int x = 0; x < LookW; x++)
+                {
+                    int i = src + x * 4, o = (y * LookW + x) * 4;
+                    layerPicture.Px[o] = GameByte(px[i + 2]); layerPicture.Px[o + 1] = GameByte(px[i + 1]); layerPicture.Px[o + 2] = GameByte(px[i]);
+                    layerPicture.Px[o + 3] = 1f;
+                }
+            }
+            return layerPicture;
+        }
+        finally
+        {
+            foreach (var child in hidden) child.Visibility = Visibility.Visible;
+            if (hidden.Count > 0) _worldLayer.UpdateLayout();
+        }
+    }
+
+    /// <summary>A byte WPF drew (the screen's, sRGB) as the game's flares' layer holds it: linear light, to a byte.</summary>
+    private static float GameByte(byte b) => (float)Math.Round(WpfParticleForm.LinearBytes[b] * 255) / 255f;
 
     /// <summary>The place's lights as the look draws them now, or null for none - for tests.</summary>
     internal PlaceLights? PlaceLightsNow => LookLights ? LightsNow() : null;
@@ -286,12 +368,46 @@ public sealed partial class PlacePreview
     }
 
     /// <summary>What of the game's look is drawn now: the tick boxes, within
-    /// what the preview quality draws.</summary>
+    /// what the preview quality draws - under the weather, when one is set
+    /// (<see cref="LookWeather"/>), each of its parts under its own box.</summary>
     private BackdropRender.PostParts LookParts()
     {
         var q = Services.PreviewQualityManager.Current;
-        return new BackdropRender.PostParts(LookBloom && q.Bloom, LookFlares && q.Flares, LookColour && q.Colour);
+        bool bloom = LookBloom && q.Bloom, flares = LookFlares && q.Flares, colour = LookColour && q.Colour;
+        // The weather's settings go with the parts as the level's do: each of its values reaches only its own part's
+        // output (see BackdropRender.PostParts.Weather), so the boxes already gate them. With no part of the post-
+        // processing drawn there is nothing for it to change: none, and no new look for a weather alone.
+        return new BackdropRender.PostParts(bloom, flares, colour, bloom || colour ? WeatherLook() : null);
     }
+
+    private (string Form, string Kind)? _lookWeather;
+
+    /// <summary>
+    /// The weather the look is drawn under (2026-11-30, the place preview's weather): its form ("Outside" or
+    /// "Inside", the place's Weather) and kind ("Rain" or "Snow"), or null for clear. The game switches that form's
+    /// colour Volume on with its weather (rainy_day_vol, Snowy_day_vol, Rain_Vol_Interior), and the look runs with
+    /// what the game's post-processing runs with under it (<see cref="GamePost.Settings.ForWeather"/>: Beautify's
+    /// values, its LUT and programs; URP's grading stays the level's). Each part of it under the look's box for
+    /// that part of the level's own post-processing (the controller's ruling, 2026-11-30): the Colour box its
+    /// exposure, brightness, colour temperature, contrast and LUT; the Bloom box its bloom; the Flares box its
+    /// flares. With a box unticked, that part is the same with any weather. The preview's weather button sets it
+    /// (PlacePreview.Weather: the place's form, the button's kind). Never written into the pack.
+    /// </summary>
+    internal (string Form, string Kind)? LookWeather
+    {
+        get => _lookWeather;
+        set
+        {
+            if (_lookWeather == value) return;
+            _lookWeather = value;
+            LookAgain();
+            SyncLook();
+        }
+    }
+
+    /// <summary>The weather's post-processing settings for the look now, or null for clear (or one the game's
+    /// Volume changes nothing for).</summary>
+    private GamePost.Settings? WeatherLook() => _lookWeather is { } w ? GamePost.Settings.ForWeather(w.Form, w.Kind) : null;
 
     /// <summary>Set the look's clock going, or stop it, for what is ticked and shown.</summary>
     private void SyncLook()
@@ -320,6 +436,7 @@ public sealed partial class PlacePreview
     private void OnLookFrame(object? sender, EventArgs e)
     {
         if (!_lookPacer.Due(DisplayRefresh.RateOf(this))) return;
+        SharedReadyAgain();
         LookTick();
     }
 
@@ -329,19 +446,24 @@ public sealed partial class PlacePreview
     /// <c>Services.PlaceExport</c>, Debug builds only). The same captures and the same passes as the look over the view
     /// (<see cref="LookTick"/>), with the view being the whole screen. Straight BGRA, rows from the top; null while
     /// the game's look is still loading. <paramref name="look"/> false: the scene as drawn, without the look.
+    /// <paramref name="part"/>: a part of the screen only, drawn over the whole size (a view zoomed in, for tests).
+    /// <paramref name="parts"/>: the look's parts other than all of them (for tests).
     /// </summary>
-    internal byte[]? RenderStill(bool look = true, bool lights = true, int width = 0, int height = 0)
+    internal byte[]? RenderStill(bool look = true, bool lights = true, int width = 0, int height = 0, Rect? part = null, BackdropRender.PostParts? parts = null)
     {
         FlushRebuild();
         var placeLights = lights && LookLights ? LightsNow() : null;
         // At the game's 1920x1080 screen, or at another size of it (the in-game checks' 960x540 test screen).
         int w = width > 0 ? width : (int)CanvasWidth, h = height > 0 ? height : (int)CanvasHeight;
+        var shown = part ?? new Rect(0, 0, CanvasWidth, CanvasHeight);
+        // The game's particles drawn for this size (the copies of their pictures it reads), and back after.
+        using var particlesAtThisSize = ParticlesDrawnAt(w / shown.Width);
         var shot = new DrawingVisual();
         using (var dc = shot.RenderOpen())
         {
             var brush = new VisualBrush(_worldLayer)
             {
-                Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, CanvasWidth, CanvasHeight),
+                Stretch = Stretch.Fill, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = shown,
                 ViewportUnits = BrushMappingMode.Absolute, Viewport = new Rect(0, 0, w, h),
             };
             dc.DrawRectangle(brush, null, new Rect(0, 0, w, h));
@@ -381,10 +503,12 @@ public sealed partial class PlacePreview
         var output = new byte[w * h * 4];
         // A screen pixel's centre on the screen: uv, v up (LookTick's mapping, for a view that is the whole screen).
         // Without the look, the lit scene alone (as the game's camera target holds it before the post).
-        GamePost.LookOverView(screen, new GamePost.Target(LookW, LookH), view, w, h, (float)(1.0 / w), 0f,
-                              (float)(-1.0 / h), 1f, scene.Backdrop.Post, scene.Backdrop.GradingTable, scene.Decode,
-                              look ? new BackdropRender.PostParts(true, true, true) : new BackdropRender.PostParts(false, false, false),
-                              new GamePost.Work(), output, placeLights, screenLit, viewLit, drops);
+        // The look in full, under the weather when one is set (LookWeather: the place pictures export sets none).
+        var stillParts = parts ?? (look ? new BackdropRender.PostParts(true, true, true, WeatherLook()) : new BackdropRender.PostParts(false, false, false));
+        var flaresLayer = FlaresLayerNow(stillParts, scene);
+        GamePost.LookOverView(screen, new GamePost.Target(LookW, LookH), view, w, h, (float)(shown.Width / w / CanvasWidth), (float)(shown.X / CanvasWidth),
+                              (float)(-shown.Height / h / CanvasHeight), (float)(1.0 - shown.Y / CanvasHeight), stillParts.Weather ?? scene.Backdrop.Post, scene.Backdrop.GradingTable, scene.Decode,
+                              stillParts, new GamePost.Work(), output, placeLights, screenLit, viewLit, drops, flaresLayer);
         return output;
     }
 
@@ -426,6 +550,9 @@ public sealed partial class PlacePreview
     {
         if (_lookInFlight) LookTime.Busy++;
         if (_lookInFlight || !IsVisible) return;
+        // The processor's way takes the world layer in its captures: the ambience's layers drawn at the moment now
+        // first, which the layout pass just below does (PlacePreview.Ambience).
+        if (!(Services.PreviewRendererManager.UseCard && !_cardBroken)) StepAmbience();
         FlushRebuild();
         long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
         var parts = LookParts();
@@ -455,6 +582,7 @@ public sealed partial class PlacePreview
         var next = _frameNext;
         next.Clear();
         bool described = DescribeScene(next, useCard);
+        NoteLookFrame(next, described);
         // The NPCs' wet drops, for the processor's passes (the card reads them from the frame).
         var drops = described ? next.DropsOver(CanvasWidth, CanvasHeight) : DropsNow();
         // Captures that keep coming out the same are taken up to five times a second (the processor's way).
@@ -523,6 +651,8 @@ public sealed partial class PlacePreview
                 screenMask.CopyPixels(_lookScreenLit, LookW * 4, 0);
             }
         });
+        // What the flares leave out under a weather's Volume: the game's particles alone (FlaresLayerNow).
+        var flaresLayer = FlaresLayerNow(parts, scene);
         long t2 = System.Diagnostics.Stopwatch.GetTimestamp();
         LookTime.Ticks++; LookTime.Capture += t1 - t0; LookTime.Mask += t2 - t1;
         bool same = _lookViewLast != null && parts == _lookLastParts && rect == _lookViewLastRect && ReferenceEquals(lights, _lookLastLights)
@@ -573,9 +703,9 @@ public sealed partial class PlacePreview
                 long w0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 // On the graphics card when that draws the previews: the exact passes there.
                 var card = postOnCard ? CardPost() : null;
-                if (card != null) card.LookOverView(screen, LookW, LookH, view, vw, vh, ax, bx, ay, by, scene, parts, output, lights, screenLit, viewLit, drops);
-                else GamePost.LookOverView(screen, frame, view, vw, vh, ax, bx, ay, by, scene.Backdrop.Post, scene.Backdrop.GradingTable, scene.Decode,
-                                           parts, work, output, lights, screenLit, viewLit, drops);
+                if (card != null) card.LookOverView(screen, LookW, LookH, view, vw, vh, ax, bx, ay, by, scene, parts, output, lights, screenLit, viewLit, drops, flaresLayer);
+                else GamePost.LookOverView(screen, frame, view, vw, vh, ax, bx, ay, by, parts.Weather ?? scene.Backdrop.Post, scene.Backdrop.GradingTable,
+                                           scene.Decode, parts, work, output, lights, screenLit, viewLit, drops, flaresLayer);
                 LookOnCard = card != null;
                 System.Threading.Interlocked.Add(ref LookTime.Work, System.Diagnostics.Stopwatch.GetTimestamp() - w0);
             })

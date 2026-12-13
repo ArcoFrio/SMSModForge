@@ -391,13 +391,17 @@ public sealed class LanguageSession
     /// words into another. Anything that fails the check is counted in
     /// <paramref name="unmatched"/> and left alone.
     /// </summary>
-    public static List<Slot> Slots(ModPack pack, out int unmatched)
+    public static List<Slot> Slots(ModPack pack, out int unmatched) => Slots(pack, out unmatched, null);
+
+    /// <summary>The same, from a writing-out of the pack as it is now, already parsed (read, never changed) - so
+    /// one writing-out can serve several readers of the same pack (2.0.0).</summary>
+    internal static List<Slot> Slots(ModPack pack, out int unmatched, JObject? saved)
     {
         unmatched = 0;
         var slots = new List<Slot>();
         if (pack == null) return slots;
 
-        var saved = JObject.Parse(PackRepository.SerializeAsSaved(pack));
+        saved ??= JObject.Parse(PackRepository.SerializeAsSaved(pack));
         var candidates = Candidates(pack)
             .GroupBy(c => (c.Kind, c.Owner, c.Detail))
             .ToDictionary(g => g.Key, g => new Queue<Candidate>(g));
@@ -532,6 +536,9 @@ public sealed class LanguageSession
         foreach (var b in pack.MapButtons)
             yield return Make(PackTexts.Kind.MapLabel, b.District ?? "", b.Target ?? "", b, "label",
                               () => b.Label, v => b.Label = v);
+        foreach (var b in pack.GameMapButtons)
+            if (!string.IsNullOrEmpty(b.Source))
+                yield return Make(PackTexts.Kind.MapLabel, b.Source, "", b, "label", () => b.Label, v => b.Label = v);
 
         foreach (var ui in pack.Uis)
         {
@@ -558,6 +565,12 @@ public sealed class LanguageSession
             if (string.IsNullOrEmpty(r.Key)) continue;
             foreach (var a in r.Actions.Concat(r.Branches.SelectMany(b => b.Actions)))
                 foreach (var t in TransitionTexts(a, r.Key, "")) yield return t;
+        }
+        foreach (var set in pack.ActionSets)
+        {
+            if (string.IsNullOrEmpty(set.Key)) continue;
+            foreach (var a in set.Actions)
+                foreach (var t in TransitionTexts(a, set.Key, "")) yield return t;
         }
         foreach (var p in pack.Places)
         {

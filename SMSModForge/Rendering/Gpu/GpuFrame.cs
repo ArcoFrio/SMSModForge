@@ -31,6 +31,21 @@ internal sealed class GpuFrame : IDisposable
     private ID3D11Buffer? _template, _lightFrame;
     private ID3D11ShaderResourceView? _lightFrameRead;
     private int _w, _h, _tw, _th, _bw, _bh;
+    // The coverage's width: the frame's (BackdropScene.Width - a bust's is wider than an NPC's, after 1.10.1).
+    private int _coverageW;
+
+    /// <summary>Thread groups across the scene's frame.</summary>
+    private static int Across(BackdropScene scene) => (scene.Width + 15) / 16;
+
+    /// <summary>The frame's own constants, after the screen's: its width and how far it reaches past the bust.</summary>
+    private static float[] FrameConstants(BackdropScene scene, params float[] first)
+    {
+        var all = new float[20];
+        Array.Copy(first, all, 16);
+        all[16] = BitConverter.Int32BitsToSingle(scene.Width);
+        all[17] = BitConverter.Int32BitsToSingle(scene.Margin);
+        return all;
+    }
     private ID3D11Buffer? _shadow, _lampTexels, _albedo, _noGlow, _room, _glowRgb, _texels, _target, _coverage;
     private ID3D11ShaderResourceView? _shadowRead, _lampTexelsRead, _albedoRead, _noGlowRead, _roomRead, _glowRead;
     private ID3D11UnorderedAccessView? _texelsWrite, _targetWrite, _coverageWrite;
@@ -52,7 +67,7 @@ internal sealed class GpuFrame : IDisposable
         _dropsPass = gpu.Kernel(source, "DropsPass", "Frame");
         _copy = gpu.Kernel(source, "CopyOut", "Frame");
         _lampsAdd = gpu.Kernel(source, "LampsAddPass", "Frame");
-        _frameCb = new GpuConstants(gpu, 16);
+        _frameCb = new GpuConstants(gpu, 20);
         _dropCb = new GpuConstants(gpu, 8);
     }
 
@@ -155,7 +170,7 @@ internal sealed class GpuFrame : IDisposable
     /// <summary>The lamp's room on the card, once per backdrop.</summary>
     private void Prepare(GameLamp lamp, BackdropScene scene)
     {
-        if (ReferenceEquals(_lampOf, lamp) && _sceneOf == null) return;
+        if (ReferenceEquals(_lampOf, lamp) && _sceneOf == null && _coverageW == scene.Width) return;
         ReleaseScene();
         _w = lamp.ScreenWidth; _h = lamp.ScreenHeight; _tw = lamp.Shadow.W; _th = lamp.Shadow.H;
         _bw = scene.Backdrop.BackgroundWidth; _bh = scene.Backdrop.BackgroundHeight;
@@ -167,7 +182,7 @@ internal sealed class GpuFrame : IDisposable
         _glowRgb = Floats(lamp.GlowRgb, false, out var gl); _glowRead = gl;
         _texels = Writable(_tw * _th, 16, out var tx); _texelsWrite = tx;
         _target = Writable(_w * _h, 16, out var tg); _targetWrite = tg;
-        _coverage = Writable(N * N, 4, out var cv); _coverageWrite = cv;
+        _coverage = Writable(scene.Width * scene.Height, 4, out var cv); _coverageWrite = cv; _coverageW = scene.Width;
         _backgroundTex = GpuTexture.Create<float>(_gpu, _bw, _bh, Format.R32G32B32A32_Float, true);
         _frameOut = GpuTexture.Create<float>(_gpu, _w, _h, Format.R32G32B32A32_Float, true);
         _lampOf = lamp;
@@ -213,7 +228,7 @@ internal sealed class GpuFrame : IDisposable
     public void Draw(GameLamp lamp, float[] shadow, BackdropScene scene, byte[] baseTex, byte[] maskTex, JiggleParams p,
                      (float r, float g, float b, float a) tint, float time, bool giOn, int bustBottom, bool bodyShows, float silhouette,
                      byte[]? expression, byte[]? mouth, byte[]? blink, BackdropRender.PostParts parts, int zoom, byte[] output,
-                     WetDrops.Over? drops = null)
+                     WetDrops.Over? drops = null, Shared.EdgeStrips? past = null)
     {
         lock (_gpu.Gate)
         {
@@ -226,11 +241,9 @@ internal sealed class GpuFrame : IDisposable
             _shadowZero = false;
             float I(int v) => BitConverter.Int32BitsToSingle(v);
             var (gr, gg, gb) = lamp.GlobalLight;
-            _frameCb.Upload(_gpu, new[]
-            {
+            _frameCb.Upload(_gpu, FrameConstants(scene,
                 I(_w), I(_h), I(_tw), I(_th), I(scene.Left), I(scene.FrameBottom), I(bustBottom), I(1),
-                gr, gg, gb, lamp.Intensity, lamp.VolumeIntensity, I(_bw), I(_bh), I(lamp.GlowWithTheRoom ? 1 : 0),
-            });
+                gr, gg, gb, lamp.Intensity, lamp.VolumeIntensity, I(_bw), I(_bh), I(lamp.GlowWithTheRoom ? 1 : 0)));
             ctx.CSSetConstantBuffer(0, _frameCb.Buffer);
             ctx.CSSetShaderResource(0, _shadowRead!); ctx.CSSetShaderResource(1, _lampTexelsRead!); ctx.CSSetShaderResource(2, _albedoRead!);
             ctx.CSSetShaderResource(3, _noGlowRead!); ctx.CSSetShaderResource(4, _roomRead!); ctx.CSSetShaderResource(5, _glowRead!);
@@ -242,13 +255,13 @@ internal sealed class GpuFrame : IDisposable
             Run(_light, (_tw * _th + 63) / 64, 1);
             Run(_roomPass, (_w + 15) / 16, (_h + 15) / 16);
             Run(_background, (_bw + 15) / 16, (_bh + 15) / 16);
-            Run(_clear, N / 16, N / 16);
+            Run(_clear, Across(scene), N / 16);
             UnbindAll();
 
             // The body, its edge glow reading that background.
             bool withSilhouette = silhouette > 0f;
             Body.Run(baseTex, maskTex, p, tint, time, scene.Gi, giOn, scene.Left, scene.FrameBottom, bustBottom, bodyShows, withSilhouette, silhouette,
-                     scene.Decode, zoom, _backgroundTex.Read);
+                     scene.Decode, zoom, _backgroundTex.Read, scene.Margin, past);
             UnbindAll();
 
             // Into the camera's target as the game draws them: body, faces, silhouette, then the glow.
@@ -261,17 +274,17 @@ internal sealed class GpuFrame : IDisposable
             }
             Rebind();
             ctx.CSSetShaderResource(6, Body.BodyRead);
-            Run(_layer, N / 16, N / 16);
+            Run(_layer, Across(scene), N / 16);
             foreach (var face in new[] { expression, mouth, blink })
             {
                 if (face == null) continue;
                 ctx.CSSetShaderResource(7, Face(face, scene.Decode).Read);
-                Run(_overlay, N / 16, N / 16);
+                Run(_overlay, Across(scene), N / 16);
             }
             if (withSilhouette)
             {
                 ctx.CSSetShaderResource(6, Body.SilhouetteRead);
-                Run(_layer, N / 16, N / 16);
+                Run(_layer, Across(scene), N / 16);
             }
             ctx.CSSetShaderResource(6, null);
             // A wet outfit's drops: before the glow, which the game adds over them too (WetDrops.BlendInto).
@@ -309,7 +322,7 @@ internal sealed class GpuFrame : IDisposable
         _bw = b.BackgroundWidth; _bh = b.BackgroundHeight;
         _template = WritableWith(scene.Template.Px);
         _target = Writable(_w * _h, 16, out var tg); _targetWrite = tg;
-        _coverage = Writable(N * N, 4, out var cv); _coverageWrite = cv;
+        _coverage = Writable(scene.Width * scene.Height, 4, out var cv); _coverageWrite = cv; _coverageW = scene.Width;
         _lightFrame = Floats(scene.LightFrame, false, out var lf); _lightFrameRead = lf;
         _backgroundTex = GpuTexture.Create<float>(_gpu, _bw, _bh, Format.R32G32B32A32_Float, false, b.Background);
         _frameOut = GpuTexture.Create<float>(_gpu, _w, _h, Format.R32G32B32A32_Float, true);
@@ -325,7 +338,7 @@ internal sealed class GpuFrame : IDisposable
     public void DrawNoLamp(BackdropScene scene, byte[] baseTex, byte[] maskTex, JiggleParams p,
                            (float r, float g, float b, float a) tint, float time, bool giOn, int bustBottom, bool bodyShows, float silhouette,
                            byte[]? expression, byte[]? mouth, byte[]? blink, BackdropRender.PostParts parts, int zoom, byte[] output,
-                           WetDrops.Over? drops = null)
+                           WetDrops.Over? drops = null, Shared.EdgeStrips? past = null)
     {
         lock (_gpu.Gate)
         {
@@ -333,35 +346,33 @@ internal sealed class GpuFrame : IDisposable
             PrepareNoLamp(scene);
             ctx.CopyResource(_target!, _template!);
             float I(int v) => BitConverter.Int32BitsToSingle(v);
-            _frameCb.Upload(_gpu, new[]
-            {
+            _frameCb.Upload(_gpu, FrameConstants(scene,
                 I(_w), I(_h), I(_tw), I(_th), I(scene.Left), I(scene.FrameBottom), I(bustBottom), I(0),
-                1f, 1f, 1f, 0f, 0f, I(_bw), I(_bh), 0f,
-            });
+                1f, 1f, 1f, 0f, 0f, I(_bw), I(_bh), 0f));
             bool withSilhouette = silhouette > 0f;
             Body.Run(baseTex, maskTex, p, tint, time, scene.Gi, giOn, scene.Left, scene.FrameBottom, bustBottom, bodyShows, withSilhouette, silhouette,
-                     scene.Decode, zoom, _backgroundTex!.Read);
+                     scene.Decode, zoom, _backgroundTex!.Read, scene.Margin, past);
             UnbindAll();
             ctx.CSSetConstantBuffer(0, _frameCb.Buffer);
             ctx.CSSetUnorderedAccessView(1, _targetWrite!); ctx.CSSetUnorderedAccessView(3, _coverageWrite!);
             ctx.CSSetUnorderedAccessView(4, _frameOut!.Write!);
-            Run(_clear, N / 16, N / 16);
+            Run(_clear, Across(scene), N / 16);
             ctx.CSSetShaderResource(6, Body.BodyRead);
-            Run(_layer, N / 16, N / 16);
+            Run(_layer, Across(scene), N / 16);
             foreach (var face in new[] { expression, mouth, blink })
             {
                 if (face == null) continue;
                 ctx.CSSetShaderResource(7, Face(face, scene.Decode).Read);
-                Run(_overlay, N / 16, N / 16);
+                Run(_overlay, Across(scene), N / 16);
             }
             if (withSilhouette)
             {
                 ctx.CSSetShaderResource(6, Body.SilhouetteRead);
-                Run(_layer, N / 16, N / 16);
+                Run(_layer, Across(scene), N / 16);
             }
             ctx.CSSetShaderResource(6, null);
             ctx.CSSetShaderResource(8, _lightFrameRead!);
-            Run(_lampsAdd, N / 16, N / 16);
+            Run(_lampsAdd, Across(scene), N / 16);
             BindDrops(drops);
             Run(_copy, (_w + 15) / 16, (_h + 15) / 16);
             UnbindAll();
@@ -382,7 +393,7 @@ internal sealed class GpuFrame : IDisposable
     public void DrawNpc(BackdropScene scene, FakeGi gi, bool giOn, NpcLight light, byte[] baseTex, byte[]? blinkTex, byte[] maskTex, int w, int h,
                         JiggleParams p, (float r, float g, float b, float a) tint, float time,
                         float left, float bottom, float width, float height, BackdropRender.PostParts parts, int zoom, byte[] output,
-                        WetDrops.Over? drops = null)
+                        WetDrops.Over? drops = null, Shared.EdgeStrips? past = null)
     {
         lock (_gpu.Gate)
         {
@@ -400,12 +411,10 @@ internal sealed class GpuFrame : IDisposable
                     _shadowZero = true;
                 }
                 var (gr, gg, gb) = lamp.GlobalLight;
-                _frameCb.Upload(_gpu, new[]
-                {
+                _frameCb.Upload(_gpu, FrameConstants(scene,
                     I(_w), I(_h), I(_tw), I(_th), I(scene.Left), I(scene.FrameBottom), I(0), I(1),
                     // the NPC stands on the room's layer: under the lamp's glow however it is drawn
-                    gr, gg, gb, lamp.Intensity, lamp.VolumeIntensity, I(_bw), I(_bh), I((lamp.GlowWithTheRoom ? 1 : 0) | 2),
-                });
+                    gr, gg, gb, lamp.Intensity, lamp.VolumeIntensity, I(_bw), I(_bh), I((lamp.GlowWithTheRoom ? 1 : 0) | 2)));
                 ctx.CSSetConstantBuffer(0, _frameCb.Buffer);
                 ctx.CSSetShaderResource(0, _shadowRead!); ctx.CSSetShaderResource(1, _lampTexelsRead!); ctx.CSSetShaderResource(2, _albedoRead!);
                 ctx.CSSetShaderResource(3, _noGlowRead!); ctx.CSSetShaderResource(4, _roomRead!); ctx.CSSetShaderResource(5, _glowRead!);
@@ -419,28 +428,26 @@ internal sealed class GpuFrame : IDisposable
             {
                 PrepareNoLamp(scene);
                 ctx.CopyResource(_target!, _template!);
-                _frameCb.Upload(_gpu, new[]
-                {
+                _frameCb.Upload(_gpu, FrameConstants(scene,
                     I(_w), I(_h), I(_tw), I(_th), I(scene.Left), I(scene.FrameBottom), I(0), I(0),
-                    1f, 1f, 1f, 0f, 0f, I(_bw), I(_bh), 0f,
-                });
+                    1f, 1f, 1f, 0f, 0f, I(_bw), I(_bh), 0f));
             }
             UnbindAll();
             _npc.Run(baseTex, blinkTex, maskTex, w, h, p, tint, time, gi, giOn, light, left, bottom, width, height,
-                     scene.Left, scene.FrameBottom, scene.Decode, zoom);
+                     scene.Left, scene.FrameBottom, scene.Decode, zoom, past);
             UnbindAll();
             // Into the camera's target: the body, the blink, then the lamp's glow or the lights.
             ctx.CSSetConstantBuffer(0, _frameCb.Buffer);
             if (lamp != null) { ctx.CSSetShaderResource(0, _shadowRead!); ctx.CSSetShaderResource(4, _roomRead!); ctx.CSSetShaderResource(5, _glowRead!); }
             ctx.CSSetUnorderedAccessView(1, _targetWrite!); ctx.CSSetUnorderedAccessView(3, _coverageWrite!);
             ctx.CSSetUnorderedAccessView(4, _frameOut!.Write!);
-            Run(_clear, N / 16, N / 16);
+            Run(_clear, Across(scene), N / 16);
             ctx.CSSetShaderResource(6, _npc.BodyRead);
-            Run(_layer, N / 16, N / 16);
+            Run(_layer, Across(scene), N / 16);
             if (blinkTex != null)
             {
                 ctx.CSSetShaderResource(6, _npc.BlinkRead);
-                Run(_layer, N / 16, N / 16);
+                Run(_layer, Across(scene), N / 16);
             }
             ctx.CSSetShaderResource(6, null);
             // The NPC's wet drops as a wet bust's (NpcRender.Compose): with a lamp before its glow, counted as drawn
@@ -455,7 +462,7 @@ internal sealed class GpuFrame : IDisposable
             else
             {
                 ctx.CSSetShaderResource(8, _lightFrameRead!);
-                Run(_lampsAdd, N / 16, N / 16);
+                Run(_lampsAdd, Across(scene), N / 16);
                 BindDrops(drops);
             }
             Run(_copy, (_w + 15) / 16, (_h + 15) / 16);

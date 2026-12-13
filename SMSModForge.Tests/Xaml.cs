@@ -45,8 +45,8 @@ internal static class Xaml
 
     public static string Text => File.ReadAllText(MainWindowPath);
 
-    /// <summary>An anchor as the window declares it: on a control, or the Add
-    /// button a list's bar builds (NavigatorBar.AddAnchor).</summary>
+    /// <summary>An anchor as the window declares it: on a control, or on what a
+    /// list's head builds (NavigatorBar.AddAnchor, RowAddAnchor).</summary>
     public static readonly Regex AnchorRe =
         new(@"(?:TutorialAnchor\.Id|AddAnchor)\s*=\s*""([^""]+)""", RegexOptions.Compiled);
 

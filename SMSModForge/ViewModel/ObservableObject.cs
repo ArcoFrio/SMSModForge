@@ -29,4 +29,8 @@ public abstract class ObservableObject : INotifyPropertyChanged
     /// model knows better: saying so costs undo a look at the pack, not saying so when it was one joins that
     /// edit to the next step.</summary>
     protected virtual bool TouchesPack(string? name) => true;
+
+    /// <summary>The same, for the window: what a control shows of <paramref name="name"/> is the editor's own (a tick
+    /// for the preview, a list's pick), so it says nothing of what an undo changed.</summary>
+    internal bool IsOnlyShown(string? name) => !TouchesPack(name);
 }

@@ -24,8 +24,8 @@ namespace SMSModForge.View.Controls;
 /// <item><b>Object</b>: the object's own move / turn / size handles, and nothing of its light's over them.</item>
 /// <item><b>Light</b>: the light's handles only, as a light of its own has them. The light is where the object is.</item>
 /// <item><b>Effect</b>: a box round where the effect's particles start. Dragged inside, the effect moves away from the
-/// object - an offset in the object's own units, the effect's local position under it in the game; its grips size it
-/// (the effect's Scale, one number for both ways, as the game's).</item>
+/// object - an offset in the object's own units, the effect's local position under it in the game; its sides and corners
+/// change that area (the effect's Area width and height, after 1.10.1; its Scale before), the side across staying put.</item>
 /// </list>
 /// Offered when there is something to tell apart: an effect, or a light on an object that draws a picture. A light
 /// and nothing else is a light, and keeps the handles it always had - its own and the light's together.
@@ -120,13 +120,18 @@ public sealed partial class PlacePreview
     }
 
     // ── The effect's box ────────────────────────────────────────────────
+    // The author (after 1.10.1): "we talked about and implemented scaling effects by dragging their edges in the preview, but
+    // that's not really what I meant. I wanted to be able to change their effective area by dragging instead, like we already do
+    // with the wet effect." So the box is where the particles start, and its sides and corners change that area (the effect's
+    // Area width and height) - never its Scale, which sizes the particles too - the side across staying where it is, as the wet
+    // box's does. An effect whose particles start at one point has no area: only a box to move it by.
 
-    /// <summary>The least a box is across before its Scale, canvas px: an effect whose particles start at one point
-    /// (a burst, a flame) still has a box to take hold of, sized with the effect as any other.</summary>
+    /// <summary>How far across the box is drawn along a way its particles do not spread, canvas px: something to take hold of
+    /// to move it (a burst's point, the rain's line).</summary>
     internal const double EffectBoxLeast = 60;
 
-    /// <summary>The smallest Scale a grip leaves an effect.</summary>
-    internal const double MinEffectScale = 0.05;
+    /// <summary>Less than this across, canvas px, and the particles start at a point that way: no side to drag.</summary>
+    private const double EffectNoArea = 0.5;
 
     private const double EffectGrip = 14;
     private static readonly Brush EffectBoxBrush = MakeEffectBoxBrush();
@@ -142,39 +147,86 @@ public sealed partial class PlacePreview
     /// units - as its copy stands under the object in the game.</summary>
     private Point EffectCentre(SceneEntry e, EffectDef def) => ObjectToCanvas(e.World, def.LocalX ?? 0, def.LocalY ?? 0);
 
-    /// <summary>The box round where the effect's particles start, as the preview starts them (EffectPreview's
-    /// spawn area: the template's, in the screen's height, times the effect's Scale) - never less than
-    /// <see cref="EffectBoxLeast"/> across before the Scale.</summary>
-    private static Size EffectBoxSize(EffectDef def)
+    /// <summary>The box round where an effect's particles start, on the canvas, as far as they spread each way. A way they do not
+    /// spread (<see cref="Wide"/> or <see cref="Tall"/> false: a burst's point, the rain's line) is drawn
+    /// <see cref="EffectBoxLeast"/> across and has no side to drag.</summary>
+    internal readonly record struct EffectArea(Rect Box, bool Wide, bool Tall);
+
+    private static EffectArea AreaAbout(Point middle, double width, double height)
+    {
+        bool wide = width >= EffectNoArea, tall = height >= EffectNoArea;
+        double w = wide ? width : EffectBoxLeast, h = tall ? height : EffectBoxLeast;
+        return new EffectArea(new Rect(middle.X - w / 2, middle.Y - h / 2, w, h), wide, tall);
+    }
+
+    /// <summary>A preset's area, as the preview starts its particles (EffectPreview's spawn area: the template's, in the screen's
+    /// height, times the effect's Scale and Area), about where the effect plays.</summary>
+    private static EffectArea PresetAreaOf(EffectDef def, Point at)
     {
         var look = EffectPreview.EffectLook.For(FX.Find(def.Template) ?? FX.Catalog[0]);
         double scale = def.Scale ?? 1;
-        return new Size(Math.Max(look.SpawnWidth * CanvasHeight, EffectBoxLeast) * scale,
-                        Math.Max(look.SpawnHeight * CanvasHeight, EffectBoxLeast) * scale);
+        return AreaAbout(at, look.SpawnWidth * CanvasHeight * scale * (def.AreaWidth ?? 1),
+                             look.SpawnHeight * CanvasHeight * scale * (def.AreaHeight ?? 1));
+    }
+
+    /// <summary>A GAME system's area: its own emitter shape as the player starts particles in it (GameParticles.SpawnExtent: turned as
+    /// the game turns it, in the system's space with its scale - the effect's Scale and Area on it, EffectSettingsOnSystem), about the
+    /// anchor moved by the shape's position.</summary>
+    private EffectArea GameAreaOf(GameParticleLayer layer, Point anchor)
+    {
+        var s = layer.System;
+        double ppu = ParticlePpu(s);   // in the units its particles are drawn in (a Local system's: the world's)
+        var (hw, hh, cx, cy) = Rendering.GameParticles.SpawnExtent(s);
+        return AreaAbout(new Point(anchor.X + ppu * cx, anchor.Y - ppu * cy), 2 * hw * ppu, 2 * hh * ppu);
+    }
+
+    /// <summary>The picked object's effect's area: of the system the box is for when the game's own draw it, else the preset's.</summary>
+    private EffectArea EffectAreaOf(SceneEntry e, EffectDef def)
+    {
+        var c = EffectCentre(e, def);
+        return e.Node != null && _effectGameLayers.TryGetValue(e.Node, out var layers)
+            ? GameAreaOf(layers[0], layers[0].Anchor ?? c)
+            : PresetAreaOf(def, c);
     }
 
     /// <summary>The effect's box as last drawn, on the canvas (tests); null when none is.</summary>
     internal Rect? EffectBoxDrawn { get; private set; }
 
+    /// <summary>The effect's area as last drawn: its box and which ways it has sides to drag (tests).</summary>
+    internal EffectArea? EffectAreaDrawn { get; private set; }
+
     /// <summary>Where the effect's grips were drawn, the corners first (tests take a grip there).</summary>
     internal Point[] EffectGripsDrawn { get; private set; } = Array.Empty<Point>();
 
-    /// <summary>The picked object's effect: its box, a grip at each corner and side, and a line back to the object
-    /// when it has been moved away from it.</summary>
+    /// <summary>Which way out of the box each of <see cref="EffectGripsDrawn"/> pulls: -1, 0 or 1 across, and up the canvas
+    /// (-1 its top).</summary>
+    private (int X, int Y)[] _effectGripWays = Array.Empty<(int, int)>();
+
+    /// <summary>Every grip a box can have, the corners first, then the sides' middles: top, right, bottom, left.</summary>
+    private static readonly (int X, int Y)[] AllGripWays = { (-1, -1), (1, -1), (1, 1), (-1, 1), (0, -1), (1, 0), (0, 1), (-1, 0) };
+
+    /// <summary>The picked object's effect: its box, a grip at each side it spreads to and the corners when it spreads both ways,
+    /// and a line back to the object when it has been moved away from it.</summary>
     private void DrawEffectBox()
     {
         EffectBoxDrawn = null;
+        EffectAreaDrawn = null;
         EffectGripsDrawn = Array.Empty<Point>();
+        _effectGripWays = Array.Empty<(int, int)>();
         var e = SelectedEntry();
         if (e?.Node?.Model.Effect is not { } def) return;
         var c = EffectCentre(e, def);
-        var size = EffectBoxSize(def);
-        var box = new Rect(c.X - size.Width / 2, c.Y - size.Height / 2, size.Width, size.Height);
+        var area = EffectAreaOf(e, def);
+        var box = area.Box;
         EffectBoxDrawn = box;
+        EffectAreaDrawn = area;
 
-        // Inside it: drag to move it.
-        var inside = new Rectangle { Width = box.Width, Height = box.Height, Fill = Brushes.Transparent };
-        Canvas.SetLeft(inside, box.X); Canvas.SetTop(inside, box.Y);
+        // Inside it: drag to move it - never less than EffectBoxLeast either way, a small area still something to take hold of.
+        var hold = box;
+        if (hold.Width < EffectBoxLeast) { hold.X -= (EffectBoxLeast - hold.Width) / 2; hold.Width = EffectBoxLeast; }
+        if (hold.Height < EffectBoxLeast) { hold.Y -= (EffectBoxLeast - hold.Height) / 2; hold.Height = EffectBoxLeast; }
+        var inside = new Rectangle { Width = hold.Width, Height = hold.Height, Fill = Brushes.Transparent };
+        Canvas.SetLeft(inside, hold.X); Canvas.SetTop(inside, hold.Y);
         Attach(inside, GizmoHandle.EffectMove);
         inside.Cursor = Cursors.SizeAll;
         inside.ToolTip = Loc.T("preview.effect.box.tip");
@@ -205,9 +257,10 @@ public sealed partial class PlacePreview
             _gizmoLayer.Children.Add(new Line { X1 = c.X - dx * 7, Y1 = c.Y - dy * 7, X2 = c.X + dx * 7, Y2 = c.Y + dy * 7, Stroke = EffectBoxBrush,
                                                 StrokeThickness = 2, IsHitTestVisible = false });
 
-        // The grips: the corners, then the sides' middles.
-        var grips = new[] { (-1, -1), (1, -1), (1, 1), (-1, 1), (0, -1), (1, 0), (0, 1), (-1, 0) };
-        EffectGripsDrawn = grips.Select(g => new Point(c.X + g.Item1 * box.Width / 2, c.Y + g.Item2 * box.Height / 2)).ToArray();
+        // The grips: a side's middle for each way the particles spread, the corners when they spread both ways.
+        var grips = AllGripWays.Where(g => (g.X == 0 || area.Wide) && (g.Y == 0 || area.Tall)).ToArray();
+        _effectGripWays = grips;
+        EffectGripsDrawn = grips.Select(g => new Point(box.X + box.Width / 2 + g.X * box.Width / 2, box.Y + box.Height / 2 + g.Y * box.Height / 2)).ToArray();
         for (int i = 0; i < grips.Length; i++)
         {
             var (gx, gy) = grips[i];
@@ -230,44 +283,59 @@ public sealed partial class PlacePreview
 
     private static bool IsEffectHandle(GizmoHandle h) => h is GizmoHandle.EffectMove or GizmoHandle.EffectSize;
 
-    private Point _effectFrom;      // the box's middle as it was taken
-    private Vector _effectGrab;     // from its middle to where a grip was taken
-    private double _effectStartScale;
+    private Point _effectFrom;           // where the effect played as it was taken
+    private Rect _effectBoxFrom;         // its box as it was taken
+    private (int X, int Y) _effectWay;   // the grip taken: which way out of the box it pulls
+    private double _effectAreaW, _effectAreaH;
 
-    /// <summary>The box taken: where it was, and how big.</summary>
+    /// <summary>The box taken: where the effect was, its box, its area, and - a grip - which one (the grip nearest where it was
+    /// taken).</summary>
     private void StartEffectHandle()
     {
         var e = SelectedEntry();
         if (e?.Node?.Model.Effect is not { } def) return;
         _effectFrom = EffectCentre(e, def);
-        _effectGrab = _dragStartMouse - _effectFrom;
-        _effectStartScale = def.Scale ?? 1;
+        _effectBoxFrom = EffectAreaOf(e, def).Box;
+        _effectAreaW = def.AreaWidth ?? 1;
+        _effectAreaH = def.AreaHeight ?? 1;
+        _effectWay = (0, 0);
+        if (_activeHandle != GizmoHandle.EffectSize || EffectGripsDrawn.Length == 0) return;
+        int nearest = 0;
+        for (int i = 1; i < EffectGripsDrawn.Length; i++)
+            if ((EffectGripsDrawn[i] - _dragStartMouse).Length < (EffectGripsDrawn[nearest] - _dragStartMouse).Length) nearest = i;
+        _effectWay = _effectGripWays[nearest];
     }
 
     /// <summary>
-    /// The box dragged to <paramref name="p"/>. Inside: its middle goes where the pointer went, the offset read back in
-    /// the object's own units. A grip: the box grows or shrinks about its middle by how far the pointer is from it
-    /// now, along the way it was taken, against how far it was - the grip stays under the pointer.
+    /// The box dragged to <paramref name="p"/>. Inside: the effect goes where the pointer went, its offset read back in the object's
+    /// own units. A grip: the side (or the two of a corner) goes as far out or in as the pointer did, the area across that way grown
+    /// or shrunk with it - the effect's Area width or height, times as wide or tall as it was - and the side across stays where it
+    /// is: the effect, the box's middle, goes half as far. Never less than <see cref="EffectViewModel.MinArea"/> of its own.
     /// </summary>
     private void DragEffectHandle(Point p)
     {
         var e = SelectedEntry();
         var effect = _selNode?.Effect;
         if (e == null || effect == null) return;
+        Vector pulled = p - _dragStartMouse;
         if (_activeHandle == GizmoHandle.EffectMove)
         {
-            var (x, y) = CanvasToObject(e.World, _effectFrom + (p - _dragStartMouse));
+            var (x, y) = CanvasToObject(e.World, _effectFrom + pulled);
             effect.LocalX = x;
             effect.LocalY = y;
         }
         else
         {
-            double grab = _effectGrab.Length;
-            if (grab < 1) return;
-            var along = _effectGrab / grab;
-            var now = p - _effectFrom;
-            double reach = now.X * along.X + now.Y * along.Y;
-            effect.Scale = Math.Max(MinEffectScale, _effectStartScale * reach / grab);
+            var (gx, gy) = _effectWay;
+            double w0 = _effectBoxFrom.Width, h0 = _effectBoxFrom.Height;
+            // The area first, as it is kept (rounded): the box's middle moves by what it truly grew.
+            if (gx != 0 && w0 > 0) effect.AreaWidth = _effectAreaW * (w0 + pulled.X * gx) / w0;
+            if (gy != 0 && h0 > 0) effect.AreaHeight = _effectAreaH * (h0 + pulled.Y * gy) / h0;
+            double grewW = gx != 0 ? w0 * (effect.AreaWidth / _effectAreaW - 1) : 0;
+            double grewH = gy != 0 ? h0 * (effect.AreaHeight / _effectAreaH - 1) : 0;
+            var (x, y) = CanvasToObject(e.World, _effectFrom + new Vector(gx * grewW / 2, gy * grewH / 2));
+            effect.LocalX = x;
+            effect.LocalY = y;
         }
         DrawEffects();
         DrawGizmo();

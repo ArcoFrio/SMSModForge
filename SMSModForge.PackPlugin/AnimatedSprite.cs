@@ -144,8 +144,9 @@ namespace SMSModForge.PackPlugin
             return sprites.ToArray();
         }
 
-        private static double[] ReadDelays(byte[] json)
+        internal static double[] ReadDelays(byte[] json)
         {
+            if (json == null) return null;
             try
             {
                 var parsed = Newtonsoft.Json.Linq.JObject.Parse(

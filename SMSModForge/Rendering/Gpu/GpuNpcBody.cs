@@ -91,7 +91,7 @@ internal sealed class GpuNpcBody : IDisposable
     /// </summary>
     internal void Run(byte[] baseTex, byte[]? blinkTex, byte[] maskTex, int w, int h, JiggleParams p, (float r, float g, float b, float a) tint, float time,
                       FakeGi gi, bool giOn, NpcLight light, float left, float bottom, float width, float height,
-                      int frameLeft, int frameBottom, float[]? decode, int zoom)
+                      int frameLeft, int frameBottom, float[]? decode, int zoom, Shared.EdgeStrips? past = null)
     {
         var ctx = _gpu.Context;
         var lin = decode ?? FakeGi.SrgbToLinear;
@@ -141,13 +141,14 @@ internal sealed class GpuNpcBody : IDisposable
         {
             I(frameLeft), I(frameBottom), I(zoom), 0f,
             (float)gi.ScreenWidth, (float)gi.ScreenHeight, left, bottom,
-            width, height, 1f / (zoom * zoom), 0f,
+            width, height, 1f / (zoom * zoom), I(past?.Count ?? 0),
             white ? 1f : Lin(tint.r), white ? 1f : Lin(tint.g), white ? 1f : Lin(tint.b), tint.a,
         });
 
         ctx.CSSetShader(_kernel);
         ctx.CSSetConstantBuffer(0, _cb0.Buffer); ctx.CSSetConstantBuffer(1, _cb1.Buffer); ctx.CSSetConstantBuffer(2, _frame.Buffer);
         ctx.CSSetShaderResource(1, _mask.Read); ctx.CSSetShaderResource(2, _background!.Read); ctx.CSSetShaderResource(3, _light!.Read);
+        ctx.CSSetShaderResource(4, past != null && past.Count > 0 ? StripsOnCard(past) : null);
         ctx.CSSetShaderResource(0, _art!.Read);
         ctx.CSSetUnorderedAccessView(0, _bodyView);
         ctx.Dispatch(N / 16, N / 16, 1);
@@ -158,7 +159,28 @@ internal sealed class GpuNpcBody : IDisposable
             ctx.Dispatch(N / 16, N / 16, 1);
         }
         ctx.CSSetUnorderedAccessView(0, null);
-        for (uint i = 0; i < 4; i++) ctx.CSSetShaderResource(i, null);
+        for (uint i = 0; i < 5; i++) ctx.CSSetShaderResource(i, null);
+    }
+
+    private Shared.EdgeStrips? _stripsOf;
+    private ID3D11Buffer? _strips;
+    private ID3D11ShaderResourceView? _stripsRead;
+
+    /// <summary>The strips past the NPC's art on the card (u0, v0, u1, v1 each): sent again only for others.</summary>
+    private ID3D11ShaderResourceView StripsOnCard(Shared.EdgeStrips past)
+    {
+        if (ReferenceEquals(_stripsOf, past) && _stripsRead != null) return _stripsRead;
+        _stripsRead?.Dispose(); _strips?.Dispose();
+        var uv = past.UvRects;
+        unsafe
+        {
+            fixed (float* p = uv)
+                _strips = _gpu.Device.CreateBuffer(new BufferDescription((uint)(uv.Length * 4), BindFlags.ShaderResource, ResourceUsage.Default,
+                                                                         CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 16), new SubresourceData((IntPtr)p));
+        }
+        _stripsRead = _gpu.Device.CreateShaderResourceView(_strips);
+        _stripsOf = past;
+        return _stripsRead;
     }
 
     /// <summary>The body as drawn, read back - for tests.</summary>
@@ -179,6 +201,7 @@ internal sealed class GpuNpcBody : IDisposable
         lock (_gpu.Gate)
         {
             _art?.Dispose(); _mask?.Dispose(); _blinkArt?.Dispose(); _light?.Dispose(); _background?.Dispose();
+            _stripsRead?.Dispose(); _strips?.Dispose();
             BodyRead.Dispose(); BlinkRead.Dispose();
             _bodyView.Dispose(); _blinkView.Dispose(); _body.Dispose(); _blink.Dispose(); _back.Dispose();
             _cb0.Dispose(); _cb1.Dispose(); _frame.Dispose();

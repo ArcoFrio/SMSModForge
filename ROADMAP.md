@@ -427,10 +427,10 @@ Status of 12-17 (2026-09-26):
   placed, so `PackSwitchFollow` re-reads the laid-out text every frame and
   moves the box with it.
 - [x] 13: `SaveCarry` - captured at binding (`SaveRecord.Carried`), written at
-  `CommitSleepSave` (slot 1, Monday slot 2) and `PackManualSaveSync.CopyPacks`;
-  `SaveRecord.Stale` taken out of the target. A file that could not be read is
-  never taken out. New-slot saves find the slot from the saves folder, so they
-  work with every pack off.
+  every save the game makes (2.0.0: `GameSaves`, on `SaveLoadManager.EventAfterSave`,
+  into the slot the game saved; before, at `CommitSleepSave` and the save menu's
+  buttons); `SaveRecord.Stale` taken out of the target. A file that could not be
+  read is never taken out. Works with every pack off: the event names the slot.
 - [x] 14: `SMSModForge-save.json` (`SaveRecord`), written at the same points;
   states running / off / notLoaded / notInstalled; a carried pack's version is
   the loaded record's, empty when unknown (not guessed).

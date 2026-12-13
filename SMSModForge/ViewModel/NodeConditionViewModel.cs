@@ -10,7 +10,7 @@ namespace SMSModForge.ViewModel;
 /// <summary>INPC wrapper for a <see cref="NodeConditionDef"/>. Mirrors
 /// <see cref="NodeActionViewModel"/> — see that class for the rationale
 /// behind <see cref="ParamRows"/> and the legacy named accessors.</summary>
-public sealed class NodeConditionViewModel : ObservableObject
+public sealed class NodeConditionViewModel : ObservableObject, IFoldingRow, View.Controls.ITargetRow
 {
     private readonly Action<NodeConditionViewModel>? _removeCallback;
 
@@ -101,9 +101,16 @@ public sealed class NodeConditionViewModel : ObservableObject
             foreach (var child in Model.Conditions)
                 Children.Add(new NodeConditionViewModel(child, removeCallback: RemoveChild, context: Context));
         }
+        Listen(Children, () => OnPropertyChanged(nameof(Sentence)));
         AddLeafCommand  = new RelayCommand(() => AddLeaf());
         AddGroupCommand = new RelayCommand(AddGroup);
+        GroupClip = new ConditionClip(() => Model.Conditions ??= new List<NodeConditionDef>(), Children,
+            c => new NodeConditionViewModel(c, removeCallback: RemoveChild, context: Context), () => OnPropertyChanged(nameof(Display)));
     }
+
+    /// <summary>A group's copy, paste and overwrite of its own conditions (2.0.0): a condition copied anywhere can be
+    /// pasted into a group as into a list.</summary>
+    public ConditionClip GroupClip { get; }
 
     // ── Group support ──────────────────────────────────────────────────
 
@@ -213,6 +220,7 @@ public sealed class NodeConditionViewModel : ObservableObject
                 foreach (var s in schemas) if (s.Key == k) return s.DefaultValue;
                 return "";
             };
+            row.GateIsShown = k => ParamRows.FirstOrDefault(r => r.Key == k)?.IsShown ?? true;
             row.IsBooleanVarChecker = MainViewModel.IsVariableBoolean;
             row.VariableKindChecker = VariableKindLookup;
             ParamRows.Add(row);
@@ -231,6 +239,12 @@ public sealed class NodeConditionViewModel : ObservableObject
             OnPropertyChanged(nameof(Display));
             OnPropertyChanged(nameof(DisplayType));
             OnPropertyChanged(nameof(IsVariableFamily));
+            OnPropertyChanged(nameof(Family));
+            OnPropertyChanged(nameof(IsInFamily));
+            OnPropertyChanged(nameof(FamilyLabel));
+            OnPropertyChanged(nameof(FamilyMembers));
+            OnPropertyChanged(nameof(FamilyMember));
+            OnPropertyChanged(nameof(IsStartsWith));
             // What the row shows of a variable, read again whichever way the type went (1.10.0). Left as it
             // was, a row that had compared a yes/no variable went on hiding Negate as whatever it became,
             // until its list was built again - found by the walk over every control, where the box was there
@@ -391,6 +405,60 @@ public sealed class NodeConditionViewModel : ObservableObject
         _                        => _polledTypes  ??= BuildPicker(NodeConditionTypes.All),
     };
 
+    /// <summary>Everything a condition Type list can hold, whichever host it is in.</summary>
+    public static IEnumerable<string> EveryEntry
+        => new[] { NodeConditionTypes.All, NodeConditionTypes.AllOneShot, NodeConditionTypes.AllRule }.SelectMany(BuildPicker).Distinct();
+
+    /// <summary>The stored types this row's host offers, before families make some of them one entry.</summary>
+    private string[] Offered => Context switch
+    {
+        ConditionContext.OneShot => NodeConditionTypes.AllOneShot,
+        ConditionContext.Rule    => NodeConditionTypes.AllRule,
+        _                        => NodeConditionTypes.All,
+    };
+
+    /// <summary>The family this row's type is one of (List Conditions, Quest Conditions, RNG Roll; 2.0.0), or none.</summary>
+    public TypeFamilies.Family? Family => TypeFamilies.Of(TypeFamilies.Conditions, Model.Type);
+    public bool IsInFamily => Family != null;
+    public string FamilyLabel => Family is { } f ? Loc.T(f.Label) : "";
+
+    /// <summary>What the row's second list offers: the family's types this host offers, and the row's own whatever it is
+    /// (a roll every time stays itself where only once a day is offered).</summary>
+    public IReadOnlyList<string> FamilyMembers
+        => Family?.Members.Where(m => m == Model.Type || Offered.Contains(m)).ToArray() ?? Array.Empty<string>();
+
+    /// <summary>Which of its family the row is: the stored type itself.</summary>
+    public string FamilyMember
+    {
+        get => Family != null ? Model.Type : "";
+        set
+        {
+            if (Family is not { } f || value == Model.Type || !f.Members.Contains(value)) return;
+            // A chance is a share of 100 once a day and of 1 every time: the same odds either way.
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (Model.Params.TryGetValue("chance", out var c) && double.TryParse(c, System.Globalization.NumberStyles.Float, inv, out var odds))
+            {
+                if (Model.Type == NodeConditionTypes.DailyChance && value == NodeConditionTypes.Random)
+                    Model.Params["chance"] = Math.Round(odds / 100, 4).ToString(inv);
+                else if (Model.Type == NodeConditionTypes.Random && value == NodeConditionTypes.DailyChance)
+                    Model.Params["chance"] = Math.Round(odds * 100, 2).ToString(inv);
+            }
+            Type = value;
+            // A word kept where the new one counts (a list's value become its count) is put aside, and back if the row
+            // goes back.
+            foreach (var schema in ConditionSchemas.For(value))
+                if (schema.Type is ParamType.Int or ParamType.Float or ParamType.Percent
+                    && Model.Params.TryGetValue(schema.Key, out var kept)
+                    && !double.TryParse(kept, System.Globalization.NumberStyles.Float, inv, out _))
+                {
+                    _setAside[schema.Key] = kept;
+                    Model.Params.Remove(schema.Key);
+                }
+            RebuildParamRows();
+            OnPropertyChanged(nameof(Display));
+        }
+    }
+
     // Built on first use, NOT in a static field initializer: those run in
     // declaration order, and BuildPicker reads the _variableTypes /
     // _legacyVariableTypes sets declared further down — which would still be
@@ -403,6 +471,7 @@ public sealed class NodeConditionViewModel : ObservableObject
     private static string[] BuildPicker(string[] source) => source
         .Where(t => !_variableTypes.Contains(t) && !_legacyVariableTypes.Contains(t))
         .Concat(new[] { VariableFamilyType })
+        .Fold(TypeFamilies.Conditions)
         .OrderBy(t => t, StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
@@ -417,11 +486,31 @@ public sealed class NodeConditionViewModel : ObservableObject
     public static IReadOnlyList<string> VariableSources { get; } = new[] { "Pack", "Vanilla" };
     // English on purpose: values packs store; the list shows them through choice.comparison.
     public static IReadOnlyList<string> VariableComparisons { get; } =
-        new[] { "equals", "greater than", "greater or equal", "less than", "less or equal", "exists" };
+        new[] { "equals", "greater than", "greater or equal", "less than", "less or equal",
+                Shared.VarChange.Between, Shared.VarChange.OneOf, "exists", StartsWith };
+
+    /// <summary>"Starts with" is its own type, as "exists" is: Variable Conditions offers it among the comparisons (2.0.0).</summary>
+    public const string StartsWith = "starts with";   // English on purpose: as above.
+
+    /// <summary>A variable's text begins a certain way: the comparison <see cref="StartsWith"/>.</summary>
+    public bool IsStartsWith => Model.Type == NodeConditionTypes.VariableStartsWith;
+
+    /// <summary>Starts with: whether capitals count.</summary>
+    public bool IgnoreCase
+    {
+        get => string.Equals(GetParam("ignoreCase"), "true", StringComparison.OrdinalIgnoreCase);
+        set
+        {
+            if (!IsStartsWith) return;   // a hidden box writes nothing
+            if (value) Model.Params["ignoreCase"] = "true"; else Model.Params.Remove("ignoreCase");
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(Display));
+        }
+    }
 
     private static readonly HashSet<string> _variableTypes = new()
     {
-        NodeConditionTypes.VariableCompare, NodeConditionTypes.VariableExists,
+        NodeConditionTypes.VariableCompare, NodeConditionTypes.VariableExists, NodeConditionTypes.VariableStartsWith,
 
         // The ten this replaced. Still recognised, because a row is built from
         // whatever the pack says before the migration has had a chance to
@@ -439,6 +528,9 @@ public sealed class NodeConditionViewModel : ObservableObject
 
     /// <summary>True for any of the six Variable* comparison types.</summary>
     public bool IsVariableFamily => _variableTypes.Contains(Model.Type);
+
+    /// <summary>Whether a stored type is one of Variable Conditions'.</summary>
+    public static bool IsVariableType(string type) => _variableTypes.Contains(type) || _legacyVariableTypes.Contains(type);
 
     /// <summary>
     /// Rewrite any of the ten superseded variable types to VariableCompare.
@@ -461,11 +553,13 @@ public sealed class NodeConditionViewModel : ObservableObject
     /// <summary>Type shown in the row's combo: one "Variable" entry for the family, else the real type.</summary>
     public string DisplayType
     {
-        get => IsVariableFamily ? VariableFamilyType : Model.Type;
+        get => IsVariableFamily ? VariableFamilyType : Family?.Id ?? Model.Type;
         set
         {
             if (value == DisplayType) return;
-            Type = value == VariableFamilyType ? NodeConditionTypes.VariableEquals : value;
+            Type = value == VariableFamilyType ? NodeConditionTypes.VariableEquals
+                 : TypeFamilies.Named(TypeFamilies.Conditions, value) is { } family ? family.Members.First(m => Offered.Contains(m))
+                 : value;
             // In the form a row read from the pack has, at once (1.10.0): "Variable" picked wrote the type's
             // old name, which the next building of the row rewrote - so the pack changed by itself the next
             // time its list was built again (an undo of anything in the rule, for one).
@@ -531,9 +625,9 @@ public sealed class NodeConditionViewModel : ObservableObject
     /// <summary>Comparison label, mapped to/from the underlying Variable* type.</summary>
     public string VarComparison
     {
-        get => Model.Type == NodeConditionTypes.VariableExists
-            ? "exists"
-            : VariableMerge.ComparisonOf(Model);
+        get => Model.Type == NodeConditionTypes.VariableExists ? "exists"
+             : Model.Type == NodeConditionTypes.VariableStartsWith ? StartsWith
+             : VariableMerge.ComparisonOf(Model);
         set
         {
             if (value == VarComparison) return;
@@ -544,16 +638,29 @@ public sealed class NodeConditionViewModel : ObservableObject
             {
                 Type = NodeConditionTypes.VariableExists;
             }
+            else if (value == StartsWith)
+            {
+                Type = NodeConditionTypes.VariableStartsWith;
+            }
             else
             {
                 if (Model.Type != NodeConditionTypes.VariableCompare)
                     Type = NodeConditionTypes.VariableCompare;
                 Model.Params["comparison"] = value;
+                // The far end belongs to "between" alone; another comparison puts it aside, as another type would.
+                SetAsideLeftOver();
+                if (value != Shared.VarChange.Between && Model.Params.Remove("valueTo", out var end)) _setAside["valueTo"] = end;
             }
 
             OnPropertyChanged();
             OnPropertyChanged(nameof(Display));
             OnPropertyChanged(nameof(ShowVariableValue));
+            OnPropertyChanged(nameof(IsBetween));
+            OnPropertyChanged(nameof(VarValueTo));
+            OnPropertyChanged(nameof(ValueHint));
+            OnPropertyChanged(nameof(IsStartsWith));
+            OnPropertyChanged(nameof(IgnoreCase));
+            RefreshVariableKind();
         }
     }
 
@@ -619,7 +726,33 @@ public sealed class NodeConditionViewModel : ObservableObject
     public string VarKindNote => SMSModForge.Model.VariableTypes.Label(VarKind);
 
     /// <summary>True when this condition compares a yes/no variable's value.</summary>
-    public bool VarValueIsBool => ShowVariableValue && VarKind == SMSModForge.Model.VariableKind.YesNo;
+    public bool VarValueIsBool => ShowVariableValue && VarKind == SMSModForge.Model.VariableKind.YesNo
+                                  && !IsBetween && VarComparison != Shared.VarChange.OneOf && !IsStartsWith;
+
+    /// <summary>"Between" takes two values: the lowest and the highest, both included (2.0.0).</summary>
+    public bool IsBetween => IsVariableFamily && VarComparison == Shared.VarChange.Between;
+
+    /// <summary>The far end of a "between".</summary>
+    public string VarValueTo
+    {
+        get => GetParam("valueTo");
+        set
+        {
+            if (!IsBetween) return;   // a hidden box writes nothing
+            SetParam("valueTo", value);
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ValueNamesAVariable));
+        }
+    }
+
+    /// <summary>What the value box takes, for the comparison picked.</summary>
+    public string ValueHint => VarComparison switch
+    {
+        Shared.VarChange.Between => Loc.T("condition.between.hint"),
+        Shared.VarChange.OneOf => Loc.T("condition.oneOf.hint"),
+        StartsWith => Loc.T("condition.variableStartsWith.value.tip"),
+        _ => Loc.T("condition.plainValueOthervariableCompare"),
+    };
 
     /// <summary>The complement, for the text box beside it.</summary>
     public bool VarValueIsText => ShowVariableValue && !VarValueIsBool;
@@ -666,7 +799,7 @@ public sealed class NodeConditionViewModel : ObservableObject
     /// A <c>$</c> anywhere, not only at the start: <c>${name}</c> is the other
     /// spelling, and a value can carry one mid-text.
     /// </summary>
-    public bool ValueNamesAVariable => (VarValue ?? "").Contains('$');
+    public bool ValueNamesAVariable => (VarValue ?? "").Contains('$') || (IsBetween && VarValueTo.Contains('$'));
 
     public bool Negate
     {
@@ -684,20 +817,32 @@ public sealed class NodeConditionViewModel : ObservableObject
         OnPropertyChanged(nameof(Display));
     }
 
-    public string Display
+    /// <summary>What the condition asks, in a sentence (<see cref="RowSentences"/>).</summary>
+    public string Display => RowSentences.Plain(Sentence);
+
+    /// <inheritdoc/>
+    public string Sentence => RowSentences.Heading(Model);
+
+    private bool _isOpen = true;
+    /// <inheritdoc/>
+    public bool IsOpen { get => _isOpen; set => SetField(ref _isOpen, value); }
+
+    protected override bool TouchesPack(string? name) => name is not (nameof(IsOpen) or nameof(Sentence));
+
+    public override string ToString() => Display;
+
+    /// <summary>Calls <paramref name="said"/> whenever what one of <paramref name="rows"/> says may have changed, or
+    /// which of them there are: the sentence of what they are in says it too.</summary>
+    internal static void Listen(ObservableCollection<NodeConditionViewModel> rows, Action said)
     {
-        get
+        void Changed(object? sender, System.ComponentModel.PropertyChangedEventArgs e) { if (e.PropertyName != nameof(IsOpen)) said(); }
+        foreach (var row in rows) row.PropertyChanged += Changed;
+        rows.CollectionChanged += (_, e) =>
         {
-            if (string.IsNullOrEmpty(Type)) return Loc.T("condition.display.empty");
-            string prefix = Negate ? Loc.T("condition.display.not") + " " : "";
-            if (IsGroup)
-                return prefix + Loc.F(Type == NodeConditionTypes.GroupAny ? "condition.display.any" : "condition.display.all",
-                                      "count", Children.Count);
-            if (Model.Params.Count == 0) return prefix + Type;
-            var pairs = new List<string>(Model.Params.Count);
-            foreach (var kv in Model.Params) pairs.Add(kv.Key + "=" + kv.Value);
-            return prefix + Type + " — " + string.Join(", ", pairs);
-        }
+            if (e.OldItems != null) foreach (NodeConditionViewModel row in e.OldItems) row.PropertyChanged -= Changed;
+            if (e.NewItems != null) foreach (NodeConditionViewModel row in e.NewItems) row.PropertyChanged += Changed;
+            said();
+        };
     }
 
     // ── InputKey: device, key, and what about it ───────────────────
@@ -978,6 +1123,8 @@ public sealed class NodeConditionViewModel : ObservableObject
     // found the same way (NodeActionViewModel.ArtOf / SceneOf), and bound by
     // the same template - so these carry the names that template reads. A
     // condition changes nothing, so it never has an "after".
+
+    (string Category, string Level) View.Controls.ITargetRow.PicksAmong => (GoCategory, GoOverlayLevel);
 
     public SceneViewModel? PreviewScene
         => IsGoActiveFamily ? NodeActionViewModel.SceneOf(GoCategory, GoTarget) : null;

@@ -284,11 +284,101 @@ public sealed partial class InGameSuiteTests
         Assert.True(off.Count == 0, "Lines the preview lays out differently:\n" + string.Join("\n", off));
     }
 
+    /// <summary>
+    /// The Wallpapers tab's desktop against the game's own (2.0.0): the pack's wallpaper put up, the icons and the browser bar over
+    /// it, part by part; then the screen's moving lines, which the preview lays over it itself. Controls: the same comparison with a
+    /// part left out of the preview, and with the lines left out, must come out different.
+    /// </summary>
+    [Fact]
+    public void E2_The_preview_of_a_wallpaper_is_the_games_desktop()
+    {
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.Story.Id;
+        const string desktop = "9_MainCanvas/Desktop";
+        string folder = Path.Combine(Path.GetDirectoryName(_s.Report)!, "preview-vs-game");
+        Directory.CreateDirectory(folder);
+
+        game.Ask($"pset {id} wallOk true");
+        Assert.True(ActiveSoon(game, $"9_MainCanvas/Wallpaperselection/UI_Core/List/WallpaperButton (pack:{id}.sunset)", true), "The wallpaper is not offered.");
+        game.Ask("resolution 1920 1080");
+        game.Ask("set-active 9_MainCanvas/Wallpaperselection true");
+        game.Ask($"press 9_MainCanvas/Wallpaperselection/UI_Core/List/WallpaperButton (pack:{id}.sunset)");
+        game.Ask("set-active 9_MainCanvas/Wallpaperselection false");
+        game.Ask($"set-active {desktop} true");
+        try
+        {
+            Assert.True(ActiveSoon(game, $"{desktop}/Wallpaper/pack:{id}.sunset", true), "The chosen wallpaper is not up.");
+            game.Ask($"set-active {desktop}/Desktop_SpamAds false");
+            game.Ask($"set-active {desktop}/Image false");
+            game.Ask("wait 2", 15);
+            var bare = ReadPicture(TakeShot(game, "desktop"), out int gw, out int gh);
+            game.Ask($"set-active {desktop}/Image true");
+            game.Ask("wait 1", 10);
+            var lined = ReadPicture(TakeShot(game, "desktoplines"), out _, out _);
+
+            var flat = new byte[64 * 64 * 4];
+            for (int i = 0; i < flat.Length; i += 4) { flat[i] = 0x30; flat[i + 1] = 0x60; flat[i + 2] = 0xE0; flat[i + 3] = 255; }
+            var picture = new UiSprite(flat, 64, 64);
+            byte[] Preview(DesktopParts parts)
+            {
+                var px = GameDesktop.Render(picture, parts, 1, out int w, out int h);
+                Assert.Equal((gw, gh), (w, h));
+                return px!;
+            }
+            var mine = Preview(DesktopParts.Icons | DesktopParts.Bar);
+            WritePicture(bare, gw, gh, Path.Combine(folder, "desktop-game.png"));
+            WritePicture(mine, gw, gh, Path.Combine(folder, "desktop-preview.png"));
+            WritePicture(Difference(bare, mine), gw, gh, Path.Combine(folder, "desktop-difference.png"));
+
+            var bar = new UiRect(0, 0, gw, 48);
+            var left = new UiRect(50, 60, 250, 440);
+            var right = new UiRect(1760, 60, 150, 320);
+            var rest = new UiRect(320, 60, 1400, 1000);
+            var noIcons = Preview(DesktopParts.Bar);
+            var noBar = Preview(DesktopParts.Icons);
+            foreach (var (name, box, without) in new[] { ("bar", bar, noBar), ("icons on the left", left, noIcons), ("icons on the right", right, noIcons) })
+            {
+                double same = MeanDifference(bare, mine, gw, box), control = MeanDifference(bare, without, gw, box);
+                _out.WriteLine($"{name}: {same:0.00} from the game; left out of the preview, {control:0.00}");
+                // A little more than a sheet's cells: these stand between two pixels (a third of one off), and an edge is most of an icon.
+                Assert.True(same < PictureTolerance + 1, $"The {name} is not as the game draws it: {same:0.0}, pictures in {folder}");
+                Assert.True(control > 2 * same, $"Control: the {name} left out came out as near the game ({control:0.0}).");
+            }
+            Assert.True(MeanDifference(bare, mine, gw, rest) < 1.5, "The wallpaper is not as the game draws it.");
+
+            // The lines: the same rows of plain wallpaper with and without them. How dark the darkest row is, and how far apart the bands.
+            double Row(byte[] px, int y) { double sum = 0; for (int x = 600; x < 1300; x++) sum += px[(y * gw + x) * 4 + 2]; return sum / 700; }
+            var rows = Enumerable.Range(500, 180).Select(y => Row(lined, y)).ToArray();
+            double plain = Row(bare, 600);
+            var bands = Enumerable.Range(1, rows.Length - 1).Where(i => rows[i] < rows[i - 1] - 1).ToArray();
+            double apart = bands.Length < 2 ? 0 : (bands[^1] - bands[0]) / (double)(bands.Length - 1);
+            double inLight = Math.Pow(Math.Pow(plain / 255, 2.2) * (1 - GameDesktop.LineAlpha), 1 / 2.2) * 255;
+            _out.WriteLine($"lines: plain {plain:0.0}, darkest row {rows.Min():0.0} (the preview's {inLight:0.0}), bands {apart:0.00} rows apart");
+            Assert.InRange(apart, GameDesktop.LineHeight - 0.3, GameDesktop.LineHeight + 0.3);
+            Assert.InRange(rows.Min(), inLight - 2.5, inLight + 2.5);
+            Assert.True(plain - rows.Min() > 4, "Control: the rows without the lines are as dark as those with them.");
+        }
+        finally
+        {
+            // The game's first wallpaper back, as a player would put it: E1 starts from a pack wallpaper not shown.
+            game.Ask("set-active 9_MainCanvas/Wallpaperselection true");
+            game.Ask("press 9_MainCanvas/Wallpaperselection/UI_Core/List/WallpaperButton (0)");
+            game.Ask("set-active 9_MainCanvas/Wallpaperselection false");
+            ActiveSoon(game, $"{desktop}/Wallpaper/pack:{id}.sunset", false);
+            game.Ask($"set-active {desktop} false");
+            game.Ask("resolution 960 540");
+        }
+    }
+
     /// <summary>A screenshot of the game as it stands, once the game has
     /// finished writing it. The file appears at the end of the next frame.</summary>
     private static string TakeShot(GameRun game, string name)
     {
-        string path = game.Ask("shot " + name).Trim();
+        // A name of its own each time: under one already used, the picture from before is there to be read in its place.
+        string path = game.Ask($"shot {name}-{DateTime.Now:HHmmssfff}").Trim();
+        foreach (string before in Directory.GetFiles(Path.GetDirectoryName(path)!, name + "-?????????.png").Where(f => !string.Equals(f, path, StringComparison.OrdinalIgnoreCase)))
+            try { File.Delete(before); } catch (IOException) { }
         var deadline = DateTime.Now.AddSeconds(15);
         while (DateTime.Now < deadline)
         {
@@ -309,7 +399,12 @@ public sealed partial class InGameSuiteTests
     /// <summary>A PNG as premultiplied BGRA, top row first: the renderer's form.</summary>
     private static byte[] ReadPicture(string path, out int width, out int height)
     {
-        using var s = File.OpenRead(path);
+        // The game may be at it still: its picture is there before it is written to the end.
+        FileStream? open = null;
+        for (int tries = 0; open == null; tries++)
+            try { open = File.OpenRead(path); }
+            catch (IOException) when (tries < 50) { Thread.Sleep(100); }
+        using var s = open;
         var frame = BitmapDecoder.Create(s, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
         var bgra = new FormatConvertedBitmap(frame, PixelFormats.Pbgra32, null, 0);
         width = bgra.PixelWidth;

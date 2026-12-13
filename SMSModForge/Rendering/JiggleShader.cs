@@ -116,24 +116,52 @@ public static class JiggleShader
         public float PerPixel => (float)(Across * Down) / (Step * Step);
     }
 
-    /// <summary>As the size-parameterised pass above, sampled as <paramref name="s"/> says.</summary>
+    /// <summary>As the size-parameterised pass above, sampled as <paramref name="s"/> says. With
+    /// <paramref name="past"/>, the output covers the picture and past its edges as far as the strips reach (after
+    /// 1.10.1, Shared/PastTheEdgeRule, as the game plugin draws it): u from -ReachU to 1 + ReachU, v likewise, drawn on
+    /// the picture and in the strips, nothing elsewhere.</summary>
     public static void Render(
         byte[] baseTex, byte[] maskTex, int srcW, int srcH,
         JiggleParams p, (float r, float g, float b, float a) tint, float time,
-        byte[] output, int outW, int outH, Sampling s)
+        byte[] output, int outW, int outH, Sampling s, Shared.EdgeStrips? past = null)
     {
         int srcStride = srcW * 4, outStride = outW * 4;
         if (baseTex.Length != srcStride * srcH) throw new ArgumentException("baseTex bad size", nameof(baseTex));
         if (maskTex.Length != srcStride * srcH) throw new ArgumentException("maskTex bad size", nameof(maskTex));
         if (output.Length  != outStride * outH) throw new ArgumentException("output bad size",  nameof(output));
         if (s.Across < 1 || s.Down < 1 || s.Step < 1) throw new ArgumentOutOfRangeException(nameof(s));
-        if (s.Step == 1) { Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, output, outW, outH, s.Across, s.Down); return; }
+        if (s.Step == 1) { Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, output, outW, outH, s.Across, s.Down, past); return; }
         // A coarser grid, each of its pixels filling its block of the output.
         int cw = (outW + s.Step - 1) / s.Step, ch = (outH + s.Step - 1) / s.Step;
         var coarse = new byte[cw * ch * 4];
-        Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, coarse, cw, ch, s.Across, s.Down);
+        Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, coarse, cw, ch, s.Across, s.Down, past);
         Enlarge(coarse, cw, ch, output, outW, outH, s.Step);
     }
+
+    /// <summary>A u across an output reaching <paramref name="reach"/> past the picture each side: from the output's
+    /// own fraction <paramref name="f"/> - the same sum as the previews' graphics card's (JiggleAlone).</summary>
+    internal static float Past(float f, float reach) => reach > 0f ? f * (1f + 2f * reach) - reach : f;
+
+    private static float[] PastColumns(int n, float reach)
+    {
+        var u = new float[n];
+        for (int x = 0; x < n; x++) u[x] = Past((x + 0.5f) / n, reach);
+        return u;
+    }
+
+    private static float[] PastRows(int n, float reach)
+    {
+        var v = new float[n];
+        for (int y = 0; y < n; y++) { float sy = y + 0.5f; v[y] = Past(1.0f - sy / n, reach); }
+        return v;
+    }
+
+    /// <summary>The strips of a picture (BGRA, rows from the top) for the jiggle <paramref name="p"/>: where the
+    /// game draws it past its edges (Shared/PastTheEdgeRule).</summary>
+    public static Shared.EdgeStrips StripsOf(byte[] bgra, int w, int h, JiggleParams p)
+        => Shared.PastTheEdgeRule.Strips((x, y) => bgra[((h - 1 - y) * w + x) * 4 + 3], w, h,
+                                         Shared.PastTheEdgeRule.ReachAcross(p.Strength, p.NoiseStrength, w),
+                                         Shared.PastTheEdgeRule.ReachUp(p.Strength, p.NoiseStrength, h));
 
     /// <summary>Each pixel of <paramref name="small"/> into its
     /// <paramref name="step"/> x <paramref name="step"/> block of <paramref name="output"/>.</summary>
@@ -153,12 +181,15 @@ public static class JiggleShader
     private static void Sampled(
         byte[] baseTex, byte[] maskTex, int srcW, int srcH,
         JiggleParams p, (float r, float g, float b, float a) tint, float time,
-        byte[] output, int outW, int outH, int zoomX, int zoomY)
+        byte[] output, int outW, int outH, int zoomX, int zoomY, Shared.EdgeStrips? past = null)
     {
         int srcStride = srcW * 4, outStride = outW * 4;
 
-        // The game's pixels: zoomX x zoomY of them in every output pixel.
-        var grid = new Grid(p, time, outW * zoomX, outH * zoomY);
+        // The game's pixels: zoomX x zoomY of them in every output pixel - over the picture, or past it too.
+        float reachU = past?.ReachU ?? 0f, reachV = past?.ReachV ?? 0f;
+        bool beyond = reachU > 0f || reachV > 0f;
+        int gw = outW * zoomX, gh = outH * zoomY;
+        var grid = beyond ? new Grid(p, time, PastColumns(gw, reachU), PastRows(gh, reachV)) : new Grid(p, time, gw, gh);
         var tintLinear = Colour.TintToLinear(tint);
         float share = 1f / (zoomX * zoomY);
 
@@ -176,6 +207,8 @@ public static class JiggleShader
                     {
                         int gx = x * zoomX + sx;
                         float u = grid.U[gx];
+                        // Past the picture: only in its strips (the game draws nothing else there).
+                        if (beyond && !past!.DrawsUv(u, v)) continue;
 
                         // The mask is read where the pixel is, undisplaced.
                         int mx = Math.Clamp((int)MathF.Floor(u * srcW), 0, srcW - 1);

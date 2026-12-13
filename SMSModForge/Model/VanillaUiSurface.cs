@@ -57,6 +57,7 @@ public sealed class VanillaUiSurface
         [JsonProperty("pixelsPerUnitMultiplier")] public float PixelsPerUnitMultiplier { get; set; } = 1f;
         [JsonProperty("sprite")] public string Sprite { get; set; } = "";
         [JsonProperty("spriteKey")] public string SpriteKey { get; set; } = "";
+        [JsonProperty("material")] public string Material { get; set; } = "";
         [JsonProperty("border")] public float[] Border { get; set; } = new float[4];
         [JsonProperty("spritePixelsPerUnit")] public float SpritePixelsPerUnit { get; set; } = 100f;
         /// <summary>A Filled image: which way it fills (Horizontal, Vertical, Radial...), how much of it, from which
@@ -67,6 +68,10 @@ public sealed class VanillaUiSurface
 
         public bool IsSliced => string.Equals(Type, "Sliced", StringComparison.OrdinalIgnoreCase);
         public bool IsFilled => string.Equals(Type, "Filled", StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>An image with no picture, which Unity draws as a plain box of its colour (the desktop's browser bar) -
+        /// with the ordinary material: one of the game's own draws something else in it (the desktop's lines).</summary>
+        public bool IsPlain => Sprite.Length == 0 && SpriteKey.Length == 0 && Material is "" or "Default UI Material";   // English on purpose: Unity's name for it
     }
 
     public sealed class Text
@@ -81,6 +86,7 @@ public sealed class VanillaUiSurface
         [JsonProperty("wordWrapping")] public string WordWrapping { get; set; } = "";
         [JsonProperty("characterSpacing")] public string CharacterSpacing { get; set; } = "";
         [JsonProperty("lineSpacing")] public string LineSpacing { get; set; } = "";
+        [JsonProperty("paragraphSpacing")] public string ParagraphSpacing { get; set; } = "";
         [JsonProperty("fontStyle")] public string FontStyle { get; set; } = "";
         [JsonProperty("autoSize")] public string AutoSize { get; set; } = "";
         [JsonProperty("fontSizeMin")] public string FontSizeMin { get; set; } = "";
@@ -96,6 +102,11 @@ public sealed class VanillaUiSurface
                ? v : null;
 
         public double Size => Number(FontSize) ?? 36;
+
+        /// <summary>Its style as <see cref="Rendering.UiTextStyle.Parse"/> reads it.</summary>
+        [JsonIgnore]
+        public string StyleWithParagraphs => Number(ParagraphSpacing) is { } gap && gap != 0
+            ? FontStyle + Rendering.UiTextStyle.ParagraphMark + gap.ToString(System.Globalization.CultureInfo.InvariantCulture) : FontStyle;
         public bool Wraps => !string.Equals(WordWrapping, "False", StringComparison.OrdinalIgnoreCase);
         public bool AutoSizes => string.Equals(AutoSize, "True", StringComparison.OrdinalIgnoreCase);
     }

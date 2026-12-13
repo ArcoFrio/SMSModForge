@@ -85,7 +85,7 @@ public sealed class RenameFollowsEverywhereTests
     {
         var pack = Pack();
         var rule = Rule(pack);
-        var fade = Aimed(NodeActionTypes.FadeSprite, "Bust", "Sarah_Swim");
+        var fade = Aimed(NodeActionTypes.Animate, "Bust", "Sarah_Swim");
         var scene = Aimed(NodeActionTypes.SetGameObjectActive, "Scene", "Sarah_Swim");
         rule.Actions.AddRange(new[] { fade, scene });
 
@@ -205,7 +205,7 @@ public sealed class RenameFollowsEverywhereTests
         var (pack, shower, _, _) = Cave();
         var rule = Rule(pack);
         var path = Aimed(NodeActionTypes.SetGameObjectActive, "GameObjects", "NPCs > Shower", "place:cave");
-        var slashes = Aimed(NodeActionTypes.FadeSprite, "GameObjects", "NPCs/Shower", "place:cave");
+        var slashes = Aimed(NodeActionTypes.Animate, "GameObjects", "NPCs/Shower", "place:cave");
         var deeper = Aimed(NodeActionTypes.SetGameObjectActive, "NPCs", "NPCs > Shower > anis", "place:cave");
         var props = Aimed(NodeActionTypes.SetGameObjectActive, "GameObjects", "Props > Shower", "place:cave");
         var elsewhere = Aimed(NodeActionTypes.SetGameObjectActive, "GameObjects", "NPCs > Shower", "vanilla:Beach");

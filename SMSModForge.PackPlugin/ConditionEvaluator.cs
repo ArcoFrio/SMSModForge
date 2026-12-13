@@ -195,6 +195,21 @@ namespace SMSModForge.PackPlugin
                             return vars.Compare(name, value) == 0;
                         }
 
+                        // One of several values, or a number between two (2.0.0).
+                        if (how == SMSModForge.Shared.VarChange.OneOf)
+                            return SMSModForge.Shared.VarChange.IsOneOf(
+                                IsVanilla(p) ? GameVariableBridge.Get(name) : vars.Value(name),
+                                DerefValue((string)p["value"] ?? "", p, vars));
+                        if (how == SMSModForge.Shared.VarChange.Between)
+                        {
+                            double number;
+                            if (IsVanilla(p)) number = GameVariableBridge.GetNumber(name);
+                            else if (!vars.TryNumber(name, out number)) return false;
+                            return SMSModForge.Shared.VarChange.IsBetween(number,
+                                DerefValue((string)p["value"] ?? "", p, vars),
+                                DerefValue((string)p["valueTo"] ?? "", p, vars));
+                        }
+
                         if (IsVanilla(p))
                         {
                             switch (how)
@@ -416,6 +431,25 @@ namespace SMSModForge.PackPlugin
                                     rolled, dpercent, rollDay, log);
                         return rolled < dchance;
                     }
+
+                // ── The calendar, and what the save remembers of it (2.0.0) ──
+                case SMSModForge.Shared.GameDay.Condition:
+                    return GameCalendar.DayHolds(p, vars);
+
+                case SMSModForge.Shared.DayLog.PlayedCondition:
+                    return GameCalendar.WasPlayed(p, vars);
+
+                // ── The PC, and what else is installed (2.0.0) ────────────
+                case SMSModForge.Shared.PcWallpaper.Condition:
+                    return WallpaperMemory.Is((string)p[SMSModForge.Shared.PcWallpaper.SelectParam],
+                                              DerefValue((string)p[SMSModForge.Shared.PcWallpaper.WallpaperParam] ?? "", p, vars),
+                                              Plugin.FindContext(thisPackId));
+
+                case SMSModForge.Shared.InstalledPack.Condition:
+                {
+                    string version = Plugin.VersionOf(((string)p[SMSModForge.Shared.InstalledPack.PackParam] ?? "").Trim());
+                    return SMSModForge.Shared.InstalledPack.Holds(version != null, version, (string)p[SMSModForge.Shared.InstalledPack.VersionParam]);
+                }
 
                 // ── Quests ────────────────────────────────────────────────
                 // Read from the game's own journal, so a pack's condition

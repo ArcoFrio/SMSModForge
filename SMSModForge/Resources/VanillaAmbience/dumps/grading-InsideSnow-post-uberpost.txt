@@ -1,0 +1,22 @@
+global keywords: BILLBOARD_FACE_CAMERA_POS
+material Hidden/Universal Render Pipeline/UberPost keywords: 
+material Hidden/Universal Render Pipeline/UberPost keywords: 
+material Hidden/Universal Render Pipeline/UberPost keywords: 
+material Hidden/Universal Render Pipeline/UberPost keywords: 
+material Hidden/Universal Render Pipeline/UberPost keywords: 
+material Hidden/Universal Render Pipeline/UberPost keywords: 
+  Float _Chroma_Params = 0
+  Vector _Lut_Params = 0.0009765625,0.03125,31,1
+  Vector _UserLut_Params = 0,0,0,0
+  Vector _Vignette_Params1 = 0,0,0,1
+  Vector _Vignette_Params2 = 0.5,0.5,0,1
+  Vector _Distortion_Params2 = 0.0279252678,0.027927082,1,0
+  Vector _Distortion_Params1 = 0,0,1,1
+  Vector _InternalLut_ST = 1,1,0,0
+  Vector _InternalLut_TexelSize = 0.0009765625,0.03125,1024,32
+  Vector _InternalLut_HDR = 1,1,0,0
+  Vector _UserLut_ST = 1,1,0,0
+  Vector _UserLut_TexelSize = 1,1,1,1
+  Vector _UserLut_HDR = 1,1,0,0
+  Texture _UserLut = -
+  Texture _InternalLut = -

@@ -668,6 +668,7 @@ internal static class QuestValidation
                 if (a == null) continue;
                 string w = $"{where}.{name}[{i}]";
                 if (a.Type == NodeActionTypes.Quest) found.Add(new Row(w, true, false, a.Params));
+                Conditions(a.OnlyIf, w);
                 if (a.Branches != null)
                     for (int b = 0; b < a.Branches.Count; b++)
                         if (a.Branches[b].Action != null)
@@ -699,6 +700,8 @@ internal static class QuestValidation
                 Actions(r.Branches[b].Actions, $"{rw}.branches[{b}]", "actions");
             }
         }
+
+        foreach (var set in pack.ActionSets) Actions(set.Actions, $"actionSets[{set.Key}]", "actions");
 
         void GameObjects(IEnumerable<GameObjectDef>? nodes, string where)
         {
@@ -740,9 +743,14 @@ internal static class QuestValidation
 
         for (int i = 0; i < pack.MapButtons.Count; i++)
             Conditions(pack.MapButtons[i].Conditions, $"mapButtons[{i}]");
+        foreach (var b in pack.GameMapButtons)
+            Conditions(b.Conditions, $"gameMapButtons[{b.Source}]");
 
         foreach (var w in pack.Wallpapers)
+        {
             Conditions(w.UnlockConditions, $"wallpapers[{w.Key}].unlock");
+            for (int i = 0; i < w.Pictures.Count; i++) Conditions(w.Pictures[i].Conditions, $"wallpapers[{w.Key}].pictures[{i}]");
+        }
 
         void UiNodes(IEnumerable<UiNodeDef>? nodes, string where)
         {

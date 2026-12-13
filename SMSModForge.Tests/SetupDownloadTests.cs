@@ -455,10 +455,18 @@ public sealed class SetupDownloadWindowTests : IDisposable
             WindowHarness.Pump();
             Press(window.Next);
             Press(window.Next);
+            // The folder page offers both shortcuts to the editor, ticked (the author, 2026-12-11:
+            // "the installer is offering a desktop shortcut for the editor? It should be").
+            window.UpdateLayout();
+            Assert.True(window.Desktop.IsVisible && window.Desktop.IsChecked == true);
+            Assert.True(window.StartMenu.IsVisible && window.StartMenu.IsChecked == true);
+            Assert.Contains(texts.T("setup.shortcut.desktop"), SetupLook.Words(window.Desktop).Text);
             Press(window.Next);                         // the folder page installs
             UntilEnd(window, texts);
             Assert.Null(window.Problem);
             Assert.True(File.Exists(Path.Combine(_root, "ModForge", Installer.EditorExe)));
+            Assert.True(File.Exists(Path.Combine(windows.DesktopFolder, Installer.ShortcutName)));
+            Assert.True(File.Exists(Path.Combine(windows.StartMenuFolder, Installer.ShortcutName)));
             Assert.Contains(net.Asked, u => u.Contains("ModForge.Editor."));
             window.Close();
 

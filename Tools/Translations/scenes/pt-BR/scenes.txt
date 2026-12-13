@@ -24,7 +24,6 @@ scenes.game.keeps = O que você deixar vazio abaixo continua sendo do jogo. O jo
 scenes.game.noCatalog = A lista de cenas do jogo deste editor está faltando (a pasta VanillaScenes ao lado dele). Reinstale o editor para recuperá-la.
 scenes.game.pictureKeeps = Deixe vazio para manter a imagem do jogo.
 scenes.game.frameKeeps = Numa cena do jogo, deixe os dois vazios para manter a moldura do jogo.
-scenes.game.sound.tip = O som do próprio jogo, ou Beijo, Flash ou Silencioso no lugar. Toca sempre que a cena aparece, seja quem for que a mostre.
 scenes.game.sound.kiss = Beijo
 scenes.game.sound.flash = Flash
 scenes.game.sound.silent = Silencioso

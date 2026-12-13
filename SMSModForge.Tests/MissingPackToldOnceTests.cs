@@ -236,13 +236,21 @@ public sealed class MissingPackToldOnceTests
         Assert.DoesNotContain("File.Write", text);
     }
 
+    /// <summary>
+    /// Every save the game makes keeps what the player has been told, as the session has it (2.0.0): the game
+    /// writes its live state on every save (SAVE_SYSTEM.md), so a save from the menu is as much the player's
+    /// progress as the morning's. Before, only the morning autosave kept it and a save from the menu carried the
+    /// last autosave's list - told again after a menu save and a quit. In the game: InGameSuiteTests.W3.
+    /// </summary>
     [Fact]
-    public void OnlyTheAutosaveCommits_AndASaveFromTheMenuTransfersTheSourcesList()
+    public void EverySaveKeepsTheSessionsList()
     {
-        Assert.Contains("SaveCarry.Complete(SavesRoot, 1, _contexts, Logger, SaveCarry.LiveTold);", PluginSource("Plugin.cs"));
-
-        string manual = PluginSource("PackManualSaveSync.cs");
-        Assert.Contains("SaveCarry.CommittedTold(Plugin.SavesRoot, source, Plugin.Log)", manual);
-        Assert.DoesNotContain("LiveTold", manual);
+        string saves = PluginSource("GameSaves.cs");
+        Assert.Contains("manager.EventAfterSave += OnGameSaved;", saves);
+        Assert.Contains("SaveCarry.Complete(Plugin.SavesRoot, slot, contexts, Plugin.Log, SaveCarry.LiveTold);", saves);
+        // Control: the old way - a list read back from another slot - is gone from every file of the plugin.
+        string carry = PluginSource("SaveCarry.cs");
+        Assert.DoesNotContain("CommittedTold", carry);
+        Assert.DoesNotContain("CommittedTold", PluginSource("Plugin.cs"));
     }
 }

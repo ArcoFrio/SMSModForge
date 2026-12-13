@@ -36,6 +36,7 @@ public sealed partial class InGameSuiteTests
         string level = InGameSuitePacks.Looks.NpcLevel;
         var hidden = new List<string> { "9_MainCanvas" };
         var folders = new List<string>();
+        string? blinkFolder = null;
         try
         {
             Travel(game, "vanilla:" + level, level);
@@ -45,6 +46,8 @@ public sealed partial class InGameSuiteTests
                                      .Select(p => p.Trim()).Where(p => p.Contains("5_Levels/" + level + "/")));
             hidden.AddRange(OnBusts(game));
             foreach (var h in hidden) game.Ask("set-active " + h + " false");
+            // Its eyes held open for the measures of its body; shut further down.
+            game.Ask("set-field BlinkingSprite MaxAlpha 0 " + npc + "/Blink");
             game.Ask("set-active " + npc + " true");
             game.Ask("wait 2", 10);
             game.Ask("freeze on");
@@ -77,6 +80,20 @@ public sealed partial class InGameSuiteTests
             game.Ask("freeze on");
             game.Ask("wait 0.3", 10);
             folders.Add(LookFolder(game.Ask("screen-look npc-later", 15)));
+
+            // Its eyes shut and held there, measured as drawn (N2, the visual round of 2026-12-08: the
+            // preview's closed eyes looked lit apart from the rest - "Can we confirm whether this is what
+            // actually happens in game?").
+            game.Ask("freeze off");
+            game.Ask("set-field BlinkingSprite MinAlpha 1 " + npc + "/Blink");
+            game.Ask("set-field BlinkingSprite MaxAlpha 1 " + npc + "/Blink");
+            game.Ask("set-active " + npc + "/Blink false");
+            game.Ask("set-active " + npc + "/Blink true");
+            game.Ask("wait 0.5", 10);
+            game.Ask("freeze on");
+            game.Ask("wait 0.3", 10);
+            string shut = game.Ask("bust-look " + npc + " npc-blink", 30);
+            blinkFolder = shut.Substring("npc-blink".Length).Trim();
         }
         finally
         {
@@ -195,5 +212,88 @@ public sealed partial class InGameSuiteTests
             Assert.True(Share(edgeWithin3, edgeCompared) >= 0.85, $"the NPC's edge glow is more than three levels off at {edgeCompared - edgeWithin3} of {edgeCompared}");
             Assert.True(Share(bareEdgeWithin3, edgeCompared) < Share(edgeWithin3, edgeCompared) - 0.3, "control: without its edge glow the NPC is nearly as close");
         }
+
+        // Its eyes shut. The game draws them as a sprite of their own through a copy of the body's material, one
+        // step above it (NpcFactory.BuildBlink); the preview lights them as that, with an edge glow read from their
+        // own picture (NpcPreview). Compared where they cover, at the game's frozen time of that frame, against two
+        // other readings: the eyes glowing as the body does there, and the eyes with no edge glow at all.
+        Assert.NotNull(blinkFolder);
+        var shutLook = LookOf(blinkFolder!);
+        var sc = shutLook.Corners("drawnCorners");
+        float sLeft = sc[0].x, sBottom = sc[0].y, sWidth = sc[1].x - sc[0].x, sHeight = sc[2].y - sc[0].y;
+        float sTime = shutLook.F("time");
+        byte[] Tex(Func<int, int, System.Windows.Media.Color> at)
+        {
+            var t = new byte[size * size * 4];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    var c = at(x, y);
+                    int i = (y * size + x) * 4;
+                    t[i] = c.B; t[i + 1] = c.G; t[i + 2] = c.R; t[i + 3] = c.A;
+                }
+            return t;
+        }
+        var eyes = Tex(InGameSuitePacks.Looks.BlinkAt);
+        var eyesArt = new FakeGi.Art(eyes, size, size, NpcRender.Reach(backdrop.Gi, size, size));
+        float[] Layer(byte[] tex, FakeGi? withGi, FakeGi.Art? glowArt)
+        {
+            var layer = new float[N * N * 4];
+            NpcRender.Body(tex, mask, size, size, p, (1f, 1f, 1f, 1f), sTime, withGi, glowArt, light.At,
+                           sLeft, sBottom, sWidth, sHeight, scene.Left, scene.FrameBottom, layer, true, scene.Decode, 1);
+            return layer;
+        }
+        var shutBody = Layer(art, npcGi, giArt);
+        byte[] Shut(float[] eyesLayer)
+        {
+            var output = new byte[N * N * 4];
+            NpcRender.Compose(scene, BackdropRender.Scene(scene), new float[backdrop.BackgroundWidth * backdrop.BackgroundHeight * 4], new float[N * N],
+                              BackdropRender.PostParts.All, output, shutBody, eyesLayer);
+            return output;
+        }
+        var ownLayer = Layer(eyes, npcGi, eyesArt);
+        var lashLayer = Layer(Tex(InGameSuitePacks.Looks.LashAt), null, null);
+        var ownGlow = Shut(ownLayer);
+        var bodysGlow = Shut(Layer(eyes, npcGi, giArt));
+        var noGlow = Shut(Layer(eyes, null, null));
+        SaveFrame(ownGlow, Path.Combine(shutLook.Folder, "preview.png"));
+        // The lids, and apart from them the lash lines and the pixel round them: a dark line three texels thick,
+        // where a pixel's difference in how the picture is moved shows as a jump in colour - a question of the
+        // jiggle, not of the light this measures.
+        bool NearLash(int x, int y)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx >= 0 && ny >= 0 && nx < N && ny < N && lashLayer[(ny * N + nx) * 4 + 3] > 0.05f) return true;
+                }
+            return false;
+        }
+        int lidPixels = 0, lashPixels = 0;
+        int[] own = new int[2], bodys = new int[2], none = new int[2], lash = new int[2];
+        for (int y = 0; y < N; y++)
+            for (int x = 0; x < N; x++)
+            {
+                int o = (y * N + x) * 4;
+                if (ownLayer[o + 3] < 0.5f) continue;
+                int sx = scene.Left + x, sy = scene.FrameBottom + (N - 1 - y);
+                var g = shutLook.At(sx, sy);
+                int D(byte[] f) => Math.Max(Math.Abs(f[o] - g.b), Math.Max(Math.Abs(f[o + 1] - g.g), Math.Abs(f[o + 2] - g.r)));
+                void Count(int[] n, byte[] f) { int d = D(f); if (d <= 3) n[0]++; if (d <= 12) n[1]++; }
+                if (NearLash(x, y)) { lashPixels++; Count(lash, ownGlow); continue; }
+                lidPixels++;
+                Count(own, ownGlow);
+                Count(bodys, bodysGlow);
+                Count(none, noGlow);
+            }
+        string Shares(int[] n, int of) => $"{Share(n[0], of):P2} within three, {Share(n[1], of):P2} within twelve";
+        _out.WriteLine($"its closed lids ({lidPixels} pixels): with their own edge glow {Shares(own, lidPixels)}; "
+                       + $"glowing as the body does there {Shares(bodys, lidPixels)}; with none {Shares(none, lidPixels)}");
+        _out.WriteLine($"   their lash lines ({lashPixels} pixels, how the picture is moved): {Shares(lash, lashPixels)}");
+        Assert.True(lidPixels >= 100, $"the closed lids cover only {lidPixels} pixels");
+        Assert.True(Share(own[0], lidPixels) >= 0.6, $"the closed lids are more than three levels off at {lidPixels - own[0]} of {lidPixels}");
+        Assert.True(Math.Max(Share(bodys[0], lidPixels), Share(none[0], lidPixels)) < Share(own[0], lidPixels) - 0.3,
+                    "control: the closed eyes lit another way are nearly as close - the check does not see how they glow");
     }
 }

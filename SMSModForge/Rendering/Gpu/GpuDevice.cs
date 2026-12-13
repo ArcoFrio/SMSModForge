@@ -45,9 +45,27 @@ internal sealed class GpuDevice : IDisposable
     /// <summary>Why there is no <see cref="Shared"/> device, when there is none.</summary>
     public static string? SharedFailure { get { _ = _shared.Value; return _sharedFailure; } }
 
-    private GpuDevice(ID3D11Device device, ID3D11DeviceContext context, string adapter, bool software)
+    /// <summary>The card's id in this session (its LUID), to find the same card through Direct3D 9
+    /// (<see cref="GpuSharedPicture"/>); null when Windows would not say.</summary>
+    public Vortice.Luid? AdapterLuid { get; }
+
+    private GpuDevice(ID3D11Device device, ID3D11DeviceContext context, string adapter, Vortice.Luid? luid, bool software)
     {
-        Device = device; Context = context; Adapter = adapter; Software = software;
+        Device = device; Context = context; Adapter = adapter; AdapterLuid = luid; Software = software;
+    }
+
+    private ID3D11Query? _done;
+
+    /// <summary>Until the card has done everything it was given so far: before another device reads what it drew
+    /// (<see cref="GpuSharedPicture"/>), or to time the card's part alone. The caller holds <see cref="Gate"/>.</summary>
+    public void Finish()
+    {
+        _done ??= Device.CreateQuery(new QueryDescription(QueryType.Event));
+        Context.End(_done);
+        Context.Flush();
+        // S_FALSE until it is done (with nowhere to put its answer, the event's BOOL, it is only asked whether).
+        while (Context.GetData(_done, IntPtr.Zero, 0, AsyncGetDataFlags.None) == SharpGen.Runtime.Result.False)
+            System.Threading.Thread.SpinWait(64);
     }
 
     /// <summary>A device on the PC's graphics card (or on Windows' software
@@ -66,14 +84,17 @@ internal sealed class GpuDevice : IDisposable
                 return null;
             }
             string adapter = "?";
+            Vortice.Luid? luid = null;
             try
             {
                 using var dxgi = device.QueryInterface<Vortice.DXGI.IDXGIDevice>();
                 using var a = dxgi.GetAdapter();
-                adapter = a.Description.Description;
+                var description = a.Description;
+                adapter = description.Description;
+                luid = description.Luid;
             }
-            catch (Exception) { /* a name only */ }
-            return new GpuDevice(device, context, adapter, software);
+            catch (Exception) { /* a name and an id only */ }
+            return new GpuDevice(device, context, adapter, luid, software);
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException or SharpGen.Runtime.SharpGenException or InvalidOperationException)
         {
@@ -127,7 +148,7 @@ internal sealed class GpuDevice : IDisposable
             Vortice.DXGI.Format.R32G32B32A32_Float => 16,
             Vortice.DXGI.Format.R16G16B16A16_Float => 8,
             Vortice.DXGI.Format.R8G8B8A8_UInt or Vortice.DXGI.Format.R8G8B8A8_UNorm or Vortice.DXGI.Format.B8G8R8A8_UNorm
-                or Vortice.DXGI.Format.R32_Float or Vortice.DXGI.Format.R32_UInt => 4,
+                or Vortice.DXGI.Format.B8G8R8A8_Typeless or Vortice.DXGI.Format.R32_Float or Vortice.DXGI.Format.R32_UInt => 4,
             _ => throw new NotSupportedException("a test's fill for " + desc.Format),   // English on purpose: a test's own failure
         };
         int pitch = (int)desc.Width * bytesPerTexel;
@@ -190,6 +211,7 @@ internal sealed class GpuDevice : IDisposable
         _vertex.Clear();
         foreach (var p in _pixel.Values) p.Dispose();
         _pixel.Clear();
+        _done?.Dispose();
         Context.Dispose();
         Device.Dispose();
     }

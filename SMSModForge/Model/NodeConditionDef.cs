@@ -260,6 +260,26 @@ public static class NodeConditionTypes
     public const string Weather = "Weather";
 
     /// <summary>
+    /// Something about the day being played (2.0.0): the day of the week, the season, a special day, how many days
+    /// since something. Params: <c>look</c>, one of <see cref="Shared.GameDay.Looks"/>, and what that one asks for.
+    /// </summary>
+    public const string Day = Shared.GameDay.Condition;
+
+    /// <summary>
+    /// Whether a conversation was played in this save (2.0.0). Params: <c>source</c>, <c>dialogue</c> or
+    /// <c>conversation</c> as Play dialogue names them, <c>played</c> (<see cref="Shared.DayLog.PlayedChoices"/>), and for
+    /// a number of times <c>amount</c> and <c>count</c>. It has been played once it has ended.
+    /// </summary>
+    public const string ConversationPlayed = Shared.DayLog.PlayedCondition;
+
+    /// <summary>Which wallpaper the PC has selected (2.0.0). Params as the Select PC wallpaper action's.</summary>
+    public const string PcWallpaperIs = Shared.PcWallpaper.Condition;
+
+    /// <summary>Whether another pack is in the player's game and switched on (2.0.0). Params: <c>pack</c>, its id, and
+    /// <c>minVersion</c>, the oldest that will do, or none.</summary>
+    public const string PackInstalled = Shared.InstalledPack.Condition;
+
+    /// <summary>
     /// Group: all child conditions must pass (AND). Carries a nested
     /// <see cref="NodeConditionDef.Conditions"/> list instead of params.
     /// Not a leaf type — created via the editor's "Add AND group" button,
@@ -283,7 +303,8 @@ public static class NodeConditionTypes
         // "is this set at all" is a different question from "what is it", and
         // it takes no value to compare against.
         VariableCompare, VariableExists,
-        LevelActive, GameObjectActive, DailyChance, AlwaysTrue, Weather,
+        LevelActive, GameObjectActive, Day, ConversationPlayed, DailyChance, AlwaysTrue, Weather,
+        PcWallpaperIs, PackInstalled,
         VariableStartsWith, ListContains, ListCount, InputKey,
         QuestState, QuestCounter,
     };

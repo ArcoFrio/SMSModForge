@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using SMSModForge.Model;
+using SMSModForge.Rendering;
 using FX = SMSModForge.Shared.Effects;
 
 namespace SMSModForge.View.Controls;
@@ -33,17 +35,18 @@ public sealed class EffectPreview : FrameworkElement
             if (self._rescaledTo != (int)e.NewValue) self.Restart();
         }));
 
-    /// <summary>The version a <see cref="Rescale"/> is being given: that change is the size, which plays on.</summary>
+    /// <summary>The version a <see cref="Reshape"/> is being given: that change is where particles start, which plays on.</summary>
     private int? _rescaledTo;
 
     /// <summary>
-    /// The effect's size changed while its box is dragged in the place preview (after 1.10.0): what is out plays on and
-    /// what comes next comes at the new size, where a change to anything else starts it again. Started again at every
-    /// step of a drag, a slow effect - fog, a few drifting lights - showed nothing at all until the box was let go.
+    /// Where the effect's particles start changed while its box is dragged in the place preview (its Area, after 1.10.1;
+    /// its Scale before): what is out plays on and what comes next starts in the new area, where a change to anything
+    /// else starts it again. Started again at every step of a drag, a slow effect - fog, a few drifting lights - showed
+    /// nothing at all until the box was let go.
     /// </summary>
-    internal void Rescale(double scale, int version)
+    internal void Reshape(EffectDef def, int version)
     {
-        _sim?.Rescale(scale);
+        _sim?.Reshape(def);
         _rescaledTo = version;
         try { Version = version; }
         finally { _rescaledTo = null; }
@@ -57,9 +60,35 @@ public sealed class EffectPreview : FrameworkElement
 
     /// <summary>Only the effect, over whatever is under the control (the place preview's objects' effects).</summary>
     public static readonly DependencyProperty BareProperty = DependencyProperty.Register(
-        nameof(Bare), typeof(bool), typeof(EffectPreview), new PropertyMetadata(false, (d, _) => ((EffectPreview)d).InvalidateVisual()));
+        nameof(Bare), typeof(bool), typeof(EffectPreview), new PropertyMetadata(false, (d, e) =>
+        {
+            // On its own it ends at its frame: the game's systems are visuals of their own, and a wide one (the club's lights, the
+            // rain) was drawn over the record around the preview. Over a place's picture, the place's preview does the cutting.
+            ((EffectPreview)d).ClipToBounds = !(bool)e.NewValue;
+            ((EffectPreview)d).InvalidateVisual();
+        }));
 
     public bool Bare { get => (bool)GetValue(BareProperty); set => SetValue(BareProperty, value); }
+
+    /// <summary>The effects it plays together with (2.0.0), each over it where it plays, started as it starts.</summary>
+    public static readonly DependencyProperty WithProperty = DependencyProperty.Register(
+        nameof(With), typeof(IReadOnlyList<EffectDef>), typeof(EffectPreview), new PropertyMetadata(null, (d, _) => ((EffectPreview)d).Restart()));
+
+    public IReadOnlyList<EffectDef>? With { get => (IReadOnlyList<EffectDef>?)GetValue(WithProperty); set => SetValue(WithProperty, value); }
+
+    /// <summary>A preview for each of <see cref="With"/>, only its effect, moved on by this one's time.</summary>
+    private readonly List<EffectPreview> _with = new();
+    internal IReadOnlyList<EffectPreview> Partners => _with;
+    private bool _led;
+
+    /// <summary>How long it and those it plays with have played since they last started together.</summary>
+    private double _round;
+
+    /// <summary>One of several played together: what runs its course waits for the others, to start with them again.</summary>
+    private bool InCompany => _led || _with.Count > 0;
+
+    /// <summary>Seconds until it has run its course; 0 for what keeps going.</summary>
+    private double Round => _layers.Count > 0 ? _again : _sim?.Round ?? 0;
 
     /// <summary>Where it plays (fractions of the control, from the bottom left), over the effect's own place - an
     /// object's, in the place preview. NaN: the effect's own. Moving it does not start the effect again.</summary>
@@ -73,6 +102,7 @@ public sealed class EffectPreview : FrameworkElement
 
     private void Moved()
     {
+        foreach (var layer in _layers) layer.InvalidateVisual();
         if (_sim == null || double.IsNaN(AtX) || double.IsNaN(AtY)) return;
         _sim.MoveTo(AtX, AtY);
         InvalidateVisual();
@@ -82,6 +112,7 @@ public sealed class EffectPreview : FrameworkElement
 
     public EffectPreview()
     {
+        ClipToBounds = true;
         Loaded += (_, _) => { Restart(); Animate(true); };
         Unloaded += (_, _) => Animate(false);
         IsVisibleChanged += (_, _) => Animate(IsVisible);
@@ -91,7 +122,133 @@ public sealed class EffectPreview : FrameworkElement
     protected override Size MeasureOverride(Size available)
     {
         double w = double.IsInfinity(available.Width) ? 480 : Math.Min(available.Width, 640);
-        return new Size(w, w * 9 / 16);
+        var size = new Size(w, w * 9 / 16);
+        foreach (var layer in _layers) layer.Measure(size);
+        foreach (var other in _with) other.Measure(size);
+        return size;
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        foreach (var layer in _layers) layer.Arrange(new Rect(finalSize));
+        foreach (var other in _with) other.Arrange(new Rect(finalSize));
+        return finalSize;
+    }
+
+    // ── One of the game's measured systems ─────────────────────────────────────────────────────
+
+    /// <summary>
+    /// A template that IS one of the game's measured particle systems (<see cref="FX.GameSystemOf"/>: the seagulls) is not
+    /// drawn by the preset below but by the same player the place preview uses, as a layer of this control: the game's
+    /// system with the effect's settings on it (<see cref="EffectSettingsOnSystem"/>), so the FX tab and a place show the
+    /// same flock. It stands in the screen's own frame - the game's 10.8-unit-high camera, the effect's X and Y (else
+    /// where the game has the system), at the game's scale (the root's scale over the system's own, as the plugin's copy
+    /// has it) - and plays from the time the preview has run.
+    /// </summary>
+    private readonly List<PlacePreview.GameParticleLayer> _layers = new();
+
+    /// <summary>The game's system layer this preview holds (the first of a template's copied systems), or null for a preset's
+    /// effect (tests).</summary>
+    internal PlacePreview.GameParticleLayer? GameLayer => _layers.Count > 0 ? _layers[0] : null;
+
+    /// <summary>Every game system layer this preview holds: a template whose game object holds several systems (the game's rain,
+    /// its snow) plays them all (tests).</summary>
+    internal IReadOnlyList<PlacePreview.GameParticleLayer> GameLayers => _layers;
+
+    protected override int VisualChildrenCount => _layers.Count + _with.Count;
+
+    protected override Visual GetVisualChild(int index)
+        => index >= 0 && index < _layers.Count ? _layers[index]
+         : index >= 0 && index < _layers.Count + _with.Count ? _with[index - _layers.Count]
+         : throw new ArgumentOutOfRangeException(nameof(index));
+
+    private void SetLayers(IReadOnlyList<PlacePreview.GameParticleLayer> layers)
+    {
+        foreach (var old in _layers) RemoveVisualChild(old);
+        _layers.Clear();
+        foreach (var layer in layers)
+        {
+            _layers.Add(layer);
+            AddVisualChild(layer);
+        }
+        InvalidateMeasure();
+        InvalidateArrange();
+    }
+
+    private readonly List<GameParticle> _scratch = new();
+    private readonly List<TrailRibbon.Vertex> _ribbon = new();
+
+    /// <summary>Where the system's origin is, as fractions of the control from the bottom left. With the effect's own X and Y, the
+    /// copy stands there: the system the template IS at that point, one of several it holds at its place in the copy (its
+    /// local position times the copy's scale: the root's, times the effect's Scale - EffectRuntime.CopyGames). Without them,
+    /// where the game has the system (its world position under the camera at the origin, as the plugin's fallback has it).</summary>
+    private (double X, double Y) GameHome(GameParticleSystem s)
+    {
+        double width = 2 * FX.CameraHalfHeight * 16.0 / 9.0, height = 2 * FX.CameraHalfHeight;
+        double hx = 0.5, hy = 0.5;
+        if (s.WorldPosition is { } w)
+        {
+            hx = 0.5 + (w.X - _shown.X) * _closer / width;
+            hy = 0.5 + (w.Y - _shown.Y) * _closer / height;
+        }
+        double? ex = !double.IsNaN(AtX) ? AtX : Effect?.X, ey = !double.IsNaN(AtY) ? AtY : Effect?.Y;
+        bool own = string.Equals(s.ScenePath, Effect != null ? FX.Find(Effect.Template)?.GamePath : null, StringComparison.Ordinal);
+        double k = own ? 0 : s.RootScale * (Effect?.Scale ?? 1);
+        double x = ex is { } px ? px + k * s.LocalPosition.X / width : hx;
+        double y = ey is { } py ? py + k * s.LocalPosition.Y / height : hy;
+        return (x, y);
+    }
+
+    private void DrawGame(DrawingContext dc, PlacePreview.GameParticleLayer layer)
+    {
+        // The layer's own size, arranged to the preview's: a layer is drawn as it is arranged, inside the preview's own arrange,
+        // when the preview's ActualWidth/Height are not set yet (0 the first time) - its particles were counted but drawn at no size.
+        double w = layer.ActualWidth, h = layer.ActualHeight;
+        var s = layer.System;
+        // One that runs its course comes again (the game's own, as the presets do): a burst is over before it is looked at.
+        double step = Math.Floor((_again > 0 && !InCompany ? _time % _again : _time) * 60) / 60;
+        GameParticles.At(s, step, layer.Seed, _scratch);
+        var (fx, fy) = GameHome(s);
+        double ax = fx * w, ay = (1 - fy) * h;
+        // Pixels to a game unit: the screen is 2 x CameraHalfHeight units high; the particles are in the level root's units, which
+        // the copy under the scene's root is bigger than by the root's own scale.
+        // A Local system (the seagulls) ignores every parent's scale, its copy's own being the game's (EffectRuntime.CopyGames,
+        // S34): no root's scale in it. Nor a Shape one, whose whole scale is already on where its particles start (the player's).
+        double ppu = h / (2 * FX.CameraHalfHeight) * (s.InWorldUnits ? 1 : s.RootScale) * _closer;
+        layer.Boxes.Clear();
+        int drawn = 0;
+        foreach (var p in _scratch)
+        {
+            // A system whose particles draw nothing of themselves is seen through its trails alone: no quad (PlacePreview's).
+            if (!(p.A > 0f) || !s.DrawsParticles) continue;
+            var m = PlacePreview.QuadMatrix(p, ppu, ax + ppu * p.X, ay - ppu * p.Y);
+            PlacePreview.DrawQuad(dc, s, p, m);
+            drawn++;
+            layer.Boxes.Add(new Rect(m.Transform(new Point(0, 0)), m.Transform(new Point(1, 1))));
+        }
+        // Its trails, as the place preview draws them in WPF (the speed lines and the snow's wind are nothing else).
+        int trails = 0;
+        if (s.Trails is { } t && PlacePreview.DrawTrails)
+            foreach (var p in _scratch)
+            {
+                if (p.Trail == null || !(p.TrailA > 0f)) continue;
+                int n = TrailRibbon.Build(t, p.Trail, ax, ay, ppu, Matrix.Identity, p.TrailWidth, p.TrailR, p.TrailG, p.TrailB, p.TrailA, _ribbon);
+                if (n < 4) continue;
+                PlacePreview.DrawRibbon(dc, t, _ribbon, null, 1);
+                trails++;
+            }
+        layer.DrawnCount = drawn;
+        layer.TrailCount = trails;
+        layer.DrawnAt = step;
+    }
+
+    /// <summary>The picture an effect asks to draw instead of the template's: one of the pack's (relative to
+    /// <paramref name="packRoot"/>), else one of the game's by name - as the plugin's Picture does. Null for neither.</summary>
+    internal static BitmapSource? PictureFor(EffectDef def, string? packRoot)
+    {
+        if (!string.IsNullOrEmpty(def.Texture) && !string.IsNullOrEmpty(packRoot))
+            if (LoadPicture(Path.Combine(packRoot, def.Texture)) is { } own) return own;
+        return GamePicture(def.GameTexture);
     }
 
     // ── Time ───────────────────────────────────────────────────────────────────────────────────
@@ -102,7 +259,7 @@ public sealed class EffectPreview : FrameworkElement
 
     private void Animate(bool on)
     {
-        on = on && IsLoaded && IsVisible && !Services.TestMode.Active;
+        on = on && !_led && IsLoaded && IsVisible && !Services.TestMode.Active;
         if (on == _animating) return;
         _animating = on;
         if (on) { _last = TimeSpan.Zero; CompositionTarget.Rendering += OnFrame; }
@@ -123,22 +280,161 @@ public sealed class EffectPreview : FrameworkElement
 
     private void Restart()
     {
+        RestartOne();
+        var with = With;
+        if (_led || (_with.Count == 0 && (with == null || with.Count == 0))) return;
+        foreach (var old in _with) RemoveVisualChild(old);
+        _with.Clear();
+        foreach (var def in with ?? Array.Empty<EffectDef>())
+        {
+            var other = new EffectPreview { _led = true, Bare = true, IsHitTestVisible = false, PackRoot = PackRoot, Effect = def };
+            _with.Add(other);
+            AddVisualChild(other);
+        }
+        _round = _time;   // the harness's still moment is 1.2 seconds in
+        if (_sim != null) _sim.Once = InCompany;
+        InvalidateMeasure();
+        InvalidateArrange();
+    }
+
+    private void RestartOne()
+    {
         _time = 0;
-        _sim = Effect == null ? null : new Sim(Effect, PackRoot);
+        _again = 0;
+        _shown = new Point(0, 0);
+        _closer = 1;
+        var template = Effect != null ? FX.Find(Effect.Template) : null;
+        _level = LevelOf(template, Effect);
+        IReadOnlyList<GameParticleSystem?>? games;
+        if (DrawsTheGames(template, Effect))
+        {
+            var all = Model.VanillaEffects.SystemsOf(template!.GamePath);
+            games = all.Count > 0 ? all : null;
+            if (games != null)
+            {
+                _again = ComesAgainAfter(all);
+                _shown = MiddleOfTheView(all[0]);
+                // One the game looks at from further off than its rooms (the race, in its own space) is drawn as small as it
+                // looks there, near enough: its biggest particle a third of the picture high.
+                if (_level == null && _shown != new Point(0, 0))
+                    _closer = Math.Min(1, 2 * FX.CameraHalfHeight / 3 / Math.Max(0.01, all.Max(s => s.Size.MaxValue() * Math.Abs(s.ScaleX) * (s.InWorldUnits ? 1 : s.RootScale))));
+            }
+        }
+        else games = (Effect != null ? FX.GameSystemsOf(Effect.Template) : null)?.Select(GameSystemOf).ToArray();
+        if (games != null && games.All(g => g != null))
+        {
+            // The game's own: every measured system its copy holds, the effect's settings on each, played from the start.
+            var layers = games.Select(game =>
+            {
+                var layer = new PlacePreview.GameParticleLayer(DrawGame, (_, _) => { }, EffectSettingsOnSystem.Apply(game!, Effect!, PackRoot), PlacePreview.SeedOf(game!.Id));
+                PlacePreview.ReadAsTheGame(layer);
+                return layer;
+            }).ToList();
+            SetLayers(layers);
+            _sim = null;
+            if (Services.TestMode.Active) _time = 1.2;
+            InvalidateVisual();
+            return;
+        }
+        SetLayers(Array.Empty<PlacePreview.GameParticleLayer>());
+        _sim = Effect == null ? null : new Sim(Effect, PackRoot) { Once = InCompany };
         if (_sim != null && !double.IsNaN(AtX) && !double.IsNaN(AtY)) _sim.MoveTo(AtX, AtY);
         if (_sim != null && Services.TestMode.Active)
-            for (int i = 0; i < 72; i++) Step(1 / 60.0);
+            for (int i = 0; i < 72; i++) StepOne(1 / 60.0);
         InvalidateVisual();
     }
 
-    private void Step(double dt)
+    internal void Step(double dt)
+    {
+        StepOne(dt);
+        if (_with.Count == 0) return;
+        foreach (var other in _with) { other.StepOne(dt); other.InvalidateVisual(); }
+        // Those that run their course start again together, once the longest of them has; what keeps going goes on.
+        _round += dt;
+        double whole = Math.Max(Round, _with.Max(o => o.Round));
+        if (whole <= 0 || _round < whole) return;
+        _round = 0;
+        foreach (var each in _with.Prepend(this))
+        {
+            if (each.Round <= 0) continue;
+            each._time = 0;
+            each._sim?.Rewind();
+        }
+    }
+
+    private void StepOne(double dt)
     {
         _time += dt;
         _sim?.Step(dt);
+        foreach (var layer in _layers) layer.InvalidateVisual();
+    }
+
+    /// <summary>Seconds after which the game's systems shown play again, when they run their course; 0 for what keeps going.</summary>
+    private double _again;
+
+    /// <summary>What of the scene the middle of the preview shows, in the game's units: the screen's own middle, or the effect
+    /// when the game keeps it out of its camera's sight (a minigame's, made up on a canvas of its own).</summary>
+    private Point _shown;
+
+    /// <summary>Whether the preview plays the game's own effect as the bridge measured it (<see cref="Model.VanillaEffects"/>):
+    /// for a change to one of the game's, which is that very effect with these settings on it. One made FROM a template keeps
+    /// to the template's own preview.</summary>
+    internal static bool DrawsTheGames(FX.Template? template, EffectDef? effect)
+        => template is { Kind: FX.Kind.Particles, IsVanilla: true } && (template.IsGames || (effect?.ChangesGame == true && template.CanChangeGames));
+
+    private static double ComesAgainAfter(IReadOnlyList<GameParticleSystem> systems)
+    {
+        if (systems.Any(s => s.Loop)) return 0;
+        return Math.Clamp(systems.Max(s => s.Delay + s.Duration + s.Lifetime.MaxValue()) + 0.6, 1.2, 8);
+    }
+
+    private static Point MiddleOfTheView(GameParticleSystem s)
+        => s.WorldPosition is { } w && (Math.Abs(w.X) > FX.CameraHalfHeight * 16 / 9 || Math.Abs(w.Y) > FX.CameraHalfHeight)
+            ? new Point(w.X, w.Y) : new Point(0, 0);
+
+    /// <summary>How much smaller than in the game it is drawn (1: as big).</summary>
+    private double _closer = 1;
+
+    /// <summary>The game's level the effect is in, whose picture it is shown over; null for any other, and for one made from a
+    /// template, which plays wherever the author puts it: those are over the bedroom.</summary>
+    private string? _level;
+
+    private static string? LevelOf(FX.Template? template, EffectDef? effect)
+    {
+        const string levels = "5_Levels/";
+        if (!DrawsTheGames(template, effect) || !template!.GamePath.StartsWith(levels, StringComparison.Ordinal)) return null;
+        return template.GamePath.Substring(levels.Length).Split('/')[0];
+    }
+
+    private static readonly Dictionary<string, Brush?> LevelPictures = new(StringComparer.Ordinal);
+
+    private static Brush? PictureOfLevel(string level)
+    {
+        if (!LevelPictures.TryGetValue(level, out var picture))
+            LevelPictures[level] = picture = PlaceArt.CardPictureOfLevel(level, null, Array.Empty<NpcDef>());
+        return picture;
+    }
+
+    private static GameParticleSystem? GameSystemOf(string id)
+    {
+        try { return GameParticleSystem.Vanilla(id); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or KeyNotFoundException or Newtonsoft.Json.JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The game's effect as it is this many seconds in (tests, and the pictures in the list).</summary>
+    internal void ShowAt(double seconds)
+    {
+        _time = seconds;
+        foreach (var layer in _layers) layer.InvalidateVisual();
+        foreach (var other in _with) other.ShowAt(seconds);
+        InvalidateVisual();
     }
 
     /// <summary>How many particles are out now (tests).</summary>
-    internal int Alive => _sim?.Count ?? 0;
+    internal int Alive => _layers.Count > 0 ? _layers.Sum(l => l.DrawnCount + l.TrailCount) : _sim?.Count ?? 0;
 
     // ── Drawing ────────────────────────────────────────────────────────────────────────────────
 
@@ -162,7 +458,8 @@ public sealed class EffectPreview : FrameworkElement
             _roomLooked = true;
             _room = LoadPicture(Path.Combine(AppContext.BaseDirectory, "Backdrops", "MyRoom", "room.png"));
         }
-        if (_room != null) dc.DrawImage(_room, frame);
+        if (_level != null && PictureOfLevel(_level) is { } level) dc.DrawRectangle(level, null, frame);
+        else if (_room != null) dc.DrawImage(_room, frame);
         else dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x2A, 0x24, 0x4A), Color.FromRgb(0x10, 0x0E, 0x1C), 90), null, frame);
         // A shade over the room, so a light effect reads on it as it does on the game's darker rooms.
         dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0x50, 0, 0, 0)), null, frame);
@@ -240,7 +537,7 @@ public sealed class EffectPreview : FrameworkElement
         public Point Out;
     }
 
-    private sealed class Sim
+    internal sealed class Sim
     {
         private readonly EffectDef _def;
         private readonly FX.Template _t;
@@ -250,11 +547,16 @@ public sealed class EffectPreview : FrameworkElement
         private readonly BitmapSource? _picture;
         private readonly Color? _tint;
         private readonly double _amount, _size, _speed, _life, _gravity;
-        private double _scale;
+        private double _scale, _areaW, _areaH;
         private double _x, _y;
 
-        /// <summary>From now on at this size: what is out stays as it is.</summary>
-        public void Rescale(double scale) => _scale = scale;
+        /// <summary>From now on at this size and from this area: what is out stays as it is.</summary>
+        public void Reshape(EffectDef def)
+        {
+            _scale = def.Scale ?? 1;
+            _areaW = def.AreaWidth ?? 1;
+            _areaH = def.AreaHeight ?? 1;
+        }
 
         /// <summary>Play it from here from now on (an object moved in the place preview).</summary>
         public void MoveTo(double x, double y)
@@ -266,6 +568,27 @@ public sealed class EffectPreview : FrameworkElement
         }
         private double _clock, _emitted, _cycle;
         private bool _burstDone;
+
+        /// <summary>Played with others: it does not start again by itself, the preview starts them all (<see cref="Rewind"/>).</summary>
+        public bool Once;
+
+        /// <summary>Seconds until it has run its course; 0 for what keeps going.</summary>
+        public double Round => _t.Kind switch
+        {
+            FX.Kind.Flash or FX.Kind.Popup => Seconds + 0.9,
+            FX.Kind.Points => PointsLife + 0.8,
+            _ when _look.Loops => _def.Seconds is > 0 and var s ? s + _look.LifeMax * _life + 1 : 0,
+            _ => _look.Replay,
+        };
+
+        private double PointsLife => (_def.FloatSeconds ?? FX.DefaultFloatSeconds) + (_def.TravelSeconds ?? FX.DefaultTravelSeconds);
+
+        public void Rewind()
+        {
+            _clock = _emitted = 0;
+            _burstDone = false;
+            _ps.Clear();
+        }
 
         public int Count => _ps.Count;
 
@@ -279,6 +602,8 @@ public sealed class EffectPreview : FrameworkElement
             _speed = def.Speed ?? 1;
             _life = def.Lifetime ?? 1;
             _scale = def.Scale ?? 1;
+            _areaW = def.AreaWidth ?? 1;
+            _areaH = def.AreaHeight ?? 1;
             _gravity = def.Gravity.HasValue ? def.Gravity.Value * 9.81 / 10.8 : _look.Gravity;
             _x = def.X ?? _look.HomeX;
             _y = def.Y ?? _look.HomeY;
@@ -294,11 +619,12 @@ public sealed class EffectPreview : FrameworkElement
             _clock += dt;
             if (_t.Kind == FX.Kind.Flash || _t.Kind == FX.Kind.Popup)
             {
-                if (_clock > Seconds + 0.9) _clock = 0;
+                if (_clock > Seconds + 0.9 && !Once) _clock = 0;
                 return;
             }
-            if (!_look.Loops && _clock > _cycle) { _clock = 0; _burstDone = false; _ps.Clear(); }
-            Emit(dt);
+            bool over = !_look.Loops && _clock > _cycle;
+            if (over && !Once) { _clock = 0; _burstDone = false; _ps.Clear(); }
+            if (!over || !Once) Emit(dt);
             for (int i = _ps.Count - 1; i >= 0; i--)
             {
                 var p = _ps[i];
@@ -313,7 +639,8 @@ public sealed class EffectPreview : FrameworkElement
             }
         }
 
-        private double Seconds => _def.Seconds ?? (_t.Kind == FX.Kind.Flash ? FX.DefaultFlashSeconds : FX.DefaultPopupSeconds);
+        private double Seconds => FX.GameFlashes.Is(_t.Id) ? FX.GameFlashes.Seconds
+            : _def.Seconds ?? (_t.Kind == FX.Kind.Flash ? FX.DefaultFlashSeconds : FX.DefaultPopupSeconds);
 
         private void Emit(double dt)
         {
@@ -328,16 +655,16 @@ public sealed class EffectPreview : FrameworkElement
                     double a = _rng.NextDouble() * Math.PI * 2, far = 0.05 + _rng.NextDouble() * Math.Max(0, spread - 0.05);
                     _ps.Add(new Particle
                     {
-                        X = _x * Aspect, Y = _y, Life = (_def.FloatSeconds ?? FX.DefaultFloatSeconds) + (_def.TravelSeconds ?? FX.DefaultTravelSeconds),
+                        X = _x * Aspect, Y = _y, Life = PointsLife,
                         Out = new Point(_x * Aspect + Math.Cos(a) * far, _y + Math.Sin(a) * far), Size = 0.042 * _scale,
                     });
                 }
-                _cycle = _ps.Count > 0 ? _ps[0].Life + 0.8 : 3;
+                _cycle = PointsLife + 0.8;
                 return;
             }
             double seconds = _def.Seconds ?? 0;
             bool emitting = !(seconds > 0 && _look.Loops && _clock > seconds);
-            if (!emitting) { if (_clock > seconds + _look.LifeMax * _life + 1) _clock = 0; return; }
+            if (!emitting) { if (_clock > seconds + _look.LifeMax * _life + 1 && !Once) _clock = 0; return; }
             if (_look.BurstEvery > 0)
             {
                 // Bursts again and again, each somewhere else (fireworks).
@@ -361,7 +688,8 @@ public sealed class EffectPreview : FrameworkElement
         private void Spawn(double? atX = null, double? atY = null)
         {
             double x = (atX ?? _x) * Aspect, y = atY ?? _y;
-            double w = _look.SpawnWidth * _scale, h = _look.SpawnHeight * _scale;
+            // The area it starts in, times the effect's Area (the plugin stretches the copy's emitter shapes so).
+            double w = _look.SpawnWidth * _scale * _areaW, h = _look.SpawnHeight * _scale * _areaH;
             x += (_rng.NextDouble() - 0.5) * w;
             y += (_rng.NextDouble() - 0.5) * h;
             double speed = Lerp(_look.SpeedMin, _look.SpeedMax) * _speed * _scale;
@@ -391,6 +719,17 @@ public sealed class EffectPreview : FrameworkElement
         public void Draw(DrawingContext dc, Size size)
         {
             double h = size.Height;
+            if (FX.GameFlashes.Is(_t.Id))
+            {
+                // The game's own: its colour, up to its peak over 0.1 s and back over 2 s (FX.GameFlashes).
+                double ga = FX.GameFlashes.AlphaAt((float)_clock, FX.GameFlashes.PeakOf(_t.Id));
+                var gc = FX.GameFlashes.ColourOf(_t.Id);
+                // Changed where it is, the colour is the author's, its alpha how strong at its height (EffectRuntime.ChangeGames).
+                if (_def.ChangesGame && _tint is { } own) { gc = new[] { own.R / 255f, own.G / 255f, own.B / 255f }; ga *= own.A / 255.0; }
+                dc.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round(255 * Math.Clamp(ga, 0, 1)),
+                    (byte)Math.Round(255 * gc[0]), (byte)Math.Round(255 * gc[1]), (byte)Math.Round(255 * gc[2]))), null, new Rect(size));
+                return;
+            }
             if (_t.Kind == FX.Kind.Flash)
             {
                 double s = Seconds, k = _clock / s;

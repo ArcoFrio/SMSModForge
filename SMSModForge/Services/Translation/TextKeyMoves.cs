@@ -114,8 +114,11 @@ public sealed class TextKeyMoves
     }
 
     /// <summary>Every key the pack's texts are filed under now.</summary>
-    public static HashSet<string> Made(ModPack pack)
-        => new(LanguageSession.Slots(pack, out _).Select(s => s.Key), StringComparer.OrdinalIgnoreCase);
+    public static HashSet<string> Made(ModPack pack) => Made(pack, null);
+
+    /// <summary>The same, from a writing-out of the pack as it is now, already parsed (read, never changed).</summary>
+    internal static HashSet<string> Made(ModPack pack, Newtonsoft.Json.Linq.JObject? saved)
+        => new(LanguageSession.Slots(pack, out _, saved).Select(s => s.Key), StringComparer.OrdinalIgnoreCase);
 
     private sealed class Identity : IEqualityComparer<(object, string)>
     {

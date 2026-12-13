@@ -172,6 +172,14 @@ public sealed class GpuPlaceSceneTests : IDisposable
             place.LevelArtUnlit = false;
             WindowHarness.Pump();
 
+            // Under the weather (Task 8's review): the outside rain's look - its colour and its bloom - on the place's look path.
+            place.LookWeather = ("Outside", "Rain");
+            WindowHarness.Pump();
+            Hold("look, rain outside", look: true, 0.97, 0.995);
+            place.LookWeather = null;
+            // Its drops on the look path are held pixel by pixel, at the pixels they cover: PlaceWeatherTests.
+            // TheProcessorsLookDrawsTheWeatherAsTheCardsDoes (a share of bytes here would let every drop's be wrong).
+
             // Control: one object a unit to the side is not the same place.
             var before = place.RenderStill(true, true)!;
             vm.SelectedPlace!.GameObjects.Single(g => g.Name == "Turned").X += 1;

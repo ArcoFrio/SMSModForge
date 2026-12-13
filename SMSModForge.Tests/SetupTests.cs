@@ -144,7 +144,11 @@ public sealed class SetupTests : IDisposable
         var result = Installer.Run(new Installer.Options(game, install, true, true), FakePayload(), windows);
 
         Assert.False(result.BepInExWasThere);
-        Assert.True(File.Exists(Path.Combine(install, "SMSModForge.exe")));
+        // The zip's SMSModForge.exe goes in as "Starmaker ModForge.exe" (2.0.0), and only so.
+        Assert.Equal("Starmaker ModForge.exe", Installer.EditorExe);
+        Assert.Equal("editor", File.ReadAllText(Path.Combine(install, Installer.EditorExe)));
+        Assert.False(File.Exists(Path.Combine(install, "SMSModForge.exe")));
+        Assert.Contains(Installer.EditorExe, Manifest.Read(install)!.Files);
         Assert.True(File.Exists(Path.Combine(install, Installer.UninstallerExe)));
         Assert.True(File.Exists(Path.Combine(game, "winhttp.dll")));
         Assert.Equal("shipped loader", File.ReadAllText(Path.Combine(game, "BepInEx", "core", "BepInEx.dll")));
@@ -245,6 +249,62 @@ public sealed class SetupTests : IDisposable
         Assert.True(File.Exists(Path.Combine(game, "BepInEx", "plugins", "SMSModForge.PackPlugin.dll")));
     }
 
+    /// <summary>
+    /// Installing over what 1.10.1's setup put in: the program was SMSModForge.exe and its
+    /// shortcuts "ModForge". The new program replaces the old file, and the old shortcuts -
+    /// pointing at a file that is gone - go with it, asked for again or not.
+    /// </summary>
+    [Fact]
+    public void InstallingOverAnOlderInstallReplacesItsProgramAndShortcuts()
+    {
+        string game = Game();
+        string install = Path.Combine(_root, "ModForge");
+        var windows = new FakeWindows(Path.Combine(_root, "windows"));
+        Directory.CreateDirectory(install);
+        File.WriteAllText(Path.Combine(install, "SMSModForge.exe"), "old editor");
+        string oldStart = Path.Combine(windows.StartMenuFolder, Installer.OldShortcutName);
+        string oldDesktop = Path.Combine(windows.DesktopFolder, Installer.OldShortcutName);
+        File.WriteAllText(oldStart, "lnk");
+        File.WriteAllText(oldDesktop, "lnk");
+        new Manifest
+        {
+            Version = "1.10.1", GameFolder = game, FolderWasEmpty = true,
+            Files = { "SMSModForge.exe", Manifest.FileName },
+            Shortcuts = { oldStart, oldDesktop },
+        }.Write(install);
+
+        // The Start menu asked for again, the desktop not.
+        Installer.Run(new Installer.Options(game, install, true, false), FakePayload(), windows);
+
+        Assert.False(File.Exists(Path.Combine(install, "SMSModForge.exe")));
+        Assert.True(File.Exists(Path.Combine(install, Installer.EditorExe)));
+        Assert.False(File.Exists(oldStart));
+        Assert.False(File.Exists(oldDesktop));
+        Assert.True(File.Exists(Path.Combine(windows.StartMenuFolder, Installer.ShortcutName)));
+        var manifest = Manifest.Read(install)!;
+        Assert.True(manifest.HasEditor);
+        Assert.DoesNotContain(oldStart, manifest.Shortcuts);
+
+        // The control: a shortcut under today's name, not asked for this time, still
+        // works - it stays, on the uninstaller's list.
+        string desktop = Path.Combine(windows.DesktopFolder, Installer.ShortcutName);
+        Installer.Run(new Installer.Options(game, install, false, true), FakePayload(), windows);
+        Installer.Run(new Installer.Options(game, install, false, false), FakePayload(), windows);
+        Assert.True(File.Exists(desktop));
+        Assert.Contains(desktop, Manifest.Read(install)!.Shortcuts);
+        Uninstaller.Run(install, plugin: false, windows);
+        Assert.False(File.Exists(desktop));
+    }
+
+    /// <summary>A manifest from before 2.0.0 lists the program as SMSModForge.exe: still an install with the editor.</summary>
+    [Fact]
+    public void AnOlderManifestStillHasTheEditor()
+    {
+        Assert.True(new Manifest { Files = { "SMSModForge.exe" } }.HasEditor);
+        Assert.True(new Manifest { Files = { Installer.EditorExe } }.HasEditor);
+        Assert.False(new Manifest { Files = { "SMSModForge.dll", Installer.UninstallerExe } }.HasEditor);
+    }
+
     [Fact]
     public void ANotGameFolderIsRefused()
         => Assert.Throws<InvalidOperationException>(() =>
@@ -286,7 +346,7 @@ public sealed class SetupTests : IDisposable
         Uninstaller.Run(install, plugin: false, windows);
 
         Assert.True(File.Exists(Path.Combine(install, "theirs.txt")));
-        Assert.False(File.Exists(Path.Combine(install, "SMSModForge.exe")));
+        Assert.False(File.Exists(Path.Combine(install, Installer.EditorExe)));
         // Not asked to: the plugin stays in the game.
         Assert.True(File.Exists(Path.Combine(game, "BepInEx", "plugins", "SMSModForge.PackPlugin.dll")));
     }

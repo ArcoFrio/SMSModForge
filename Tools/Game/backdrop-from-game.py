@@ -33,6 +33,23 @@ Writes SMSModForge/Resources/Backdrops/<name>:
                  the fake GI's settings (FakeGIManager's globals, live), and where a
                  single bust rests (SpriteManager: the anchor, the bust's height) and how far it breathes.
 Touches nothing else.
+
+--weather (2026-11-30, the place preview's weather): what the game's post-processing runs with while each of its
+weathers' colour Volumes is on, from InGameSuiteTests.S35's captures in the PC's room:
+
+    powershell -File Tools/Game/ingame-suite.ps1 -Filter "FullyQualifiedName~.S35_"
+    python Tools/Game/backdrop-from-game.py --weather "<...looks>"
+
+Reads weather-clear and weather-<Form><Kind> (OutsideRain, OutsideSnow, InsideRain, InsideSnow) and writes, into
+SMSModForge/Resources/VanillaAmbience (GamePost.Settings.ForWeather reads them):
+  grading-<Form><Kind>.json  the Volume (its path, profile, priority, weight and every setting it overrides), what it
+                 changes against no weather, and Beautify's and URP's UberPost materials' values and keywords with it
+                 on - post.json's shape. URP's grading table must be the one with no weather (every weather's Volume
+                 is Beautify's alone, measured 2026-11-30): it refuses otherwise, since the preview keeps the level's.
+  grading-<Form><Kind>.png   Beautify's own LUT the Volume names (its lutTexture), as the game's card reads it (8-bit
+                 RGB, rows from the top; exact: the texture is 8-bit and not sRGB).
+  dumps/grading-<Form><Kind>-*.txt  the bridge's files it was made from.
+A weather whose Volume changes nothing in the game gets no file (and a stale one is removed): ForWeather is then null.
 """
 import json
 import os
@@ -242,5 +259,77 @@ def write_png16(path, rgb16):
     open(path, "wb").write(png)
 
 
+WEATHERS = [("Outside", "Rain"), ("Outside", "Snow"), ("Inside", "Rain"), ("Inside", "Snow")]
+
+
+def weather(looks):
+    """S35's captures -> VanillaAmbience/grading-<Form><Kind>.json and .png (see the header)."""
+    import shutil
+    out = os.path.join(REPO, "SMSModForge", "Resources", "VanillaAmbience")
+    dumps = os.path.join(out, "dumps")
+    os.makedirs(dumps, exist_ok=True)
+    clear_dir = os.path.join(looks, "weather-clear")
+    clear_b = material_values(os.path.join(clear_dir, "post-beautify.txt"))
+    clear_u = material_values(os.path.join(clear_dir, "post-uberpost.txt"))
+    clear_lut = read_floats(os.path.join(clear_dir, "post-lut.bin"))
+    assert [l for l in open(os.path.join(clear_dir, "volumes.txt"), encoding="utf-8") if l.startswith("volume ")][0].startswith("volume Core_Volume "), \
+        "weather-clear was captured with another Volume on"
+    for form, kind in WEATHERS:
+        key = form + kind
+        d = os.path.join(looks, "weather-" + key)
+        b = material_values(os.path.join(d, "post-beautify.txt"))
+        u = material_values(os.path.join(d, "post-uberpost.txt"))
+        lut = read_floats(os.path.join(d, "post-lut.bin"))
+        assert np.array_equal(lut, clear_lut) and u == clear_u, key + ": the Volume changes URP's grading - the preview keeps the level's table"
+        changes = {k: [clear_b["values"].get(k), b["values"].get(k)] for k in list(clear_b["values"]) + [k for k in b["values"] if k not in clear_b["values"]]
+                   if clear_b["values"].get(k) != b["values"].get(k)}
+        added = [k for k in b["keywords"] if k not in clear_b["keywords"]]
+        removed = [k for k in clear_b["keywords"] if k not in b["keywords"]]
+        json_path, png_path = os.path.join(out, "grading-%s.json" % key), os.path.join(out, "grading-%s.png" % key)
+        if not changes and not added and not removed:
+            for p in (json_path, png_path):
+                if os.path.exists(p):
+                    os.remove(p)
+            print(key, ": its Volume changes nothing in the game - no file (ForWeather is null)")
+            continue
+        lines = [l.rstrip("\n") for l in open(os.path.join(d, "volumes.txt"), encoding="utf-8")]
+        at = next(i for i, l in enumerate(lines) if l.startswith("volume Weather_System_%s/" % form))
+        vol = re.match(r"volume (\S+) layer=(\S+) global=(\S+) priority=(\S+) weight=(\S+) blendDistance=(\S+) profile=(.*)$", lines[at])
+        effects = []
+        for l in lines[at + 1:]:
+            if not l.startswith("  effect "):
+                break
+            effects.append(l.strip())
+        overrides = [e for e in effects if e.startswith("effect Beautify")]
+        assert len(effects) == 1 and overrides, key + ": the Volume has effects besides Beautify's: " + "; ".join(effects)
+        settings = dict(s.split("=", 1) for s in overrides[0].split(": ", 1)[1].split("; ") if "=" in s)
+        # Beautify's LUT, as the card reads it: 8-bit and not sRGB, so each value is exactly a byte / 255.
+        said = open(os.path.join(d, "beautify-lut.txt"), encoding="utf-8").read().strip()
+        tex = read_floats(os.path.join(d, "beautify-lut.bin"))
+        q = tex[..., :3] * 255
+        assert np.abs(q - np.round(q)).max() < 1e-3, key + ": Beautify's LUT is not 8-bit as read"
+        Image.fromarray(np.round(q[::-1]).astype(np.uint8), "RGB").save(png_path, optimize=True)
+        sampling = dict(re.findall(r"\b(filter|wrap|mips|readable) (\S+)", said))
+        data = {
+            "form": form, "kind": kind,
+            "volume": {"path": vol.group(1), "layer": vol.group(2), "global": vol.group(3) == "True", "priority": float(vol.group(4)),
+                       "weight": float(vol.group(5)), "blendDistance": float(vol.group(6)), "profile": vol.group(7), "overrides": settings},
+            "changes": {"values": changes, "keywordsAdded": added, "keywordsRemoved": removed, "urpGrading": "unchanged"},
+            "lut": {"texture": settings.get("lutTexture"), "file": os.path.basename(png_path), "width": int(tex.shape[1]), "height": int(tex.shape[0]),
+                    "format": re.search(r" \d+x\d+ (\S+) readable ", said).group(1),
+                    "filter": sampling.get("filter"), "wrap": sampling.get("wrap"), "mips": int(sampling["mips"]) if "mips" in sampling else None,
+                    "intensity": b["values"]["_FXColor"][3]},
+            "beautify": b,
+            "uberpost": u,
+        }
+        json.dump(data, open(json_path, "w", encoding="utf-8", newline="\n"), indent=2)
+        for f in ("volumes.txt", "post-beautify.txt", "post-uberpost.txt", "beautify-lut.txt"):
+            shutil.copyfile(os.path.join(d, f), os.path.join(dumps, "grading-%s-%s" % (key, f)))
+        print(key, ": wrote", os.path.basename(json_path), "+", os.path.basename(png_path), "- changes", ", ".join(changes), "| keywords +", " ".join(added))
+
+
 if __name__ == "__main__":
-    main(sys.argv[1], *sys.argv[2:3])
+    if sys.argv[1] == "--weather":
+        weather(sys.argv[2])
+    else:
+        main(sys.argv[1], *sys.argv[2:3])

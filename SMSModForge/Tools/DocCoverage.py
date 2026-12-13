@@ -83,7 +83,7 @@ def action_picker():
     all_types = [t for t in re.findall(r"\b(\w+)\b", block) if t and t[0].isupper()]
 
     # MainViewModel.ActionTypes drops these and adds one synthetic entry.
-    folded = ["ActivateScene", "SetVariable", "IncrementVariable",
+    folded = ["ActivateScene", "SetVariable", "IncrementVariable", "ChangeVariable",
               "PickRandomFromList", "CountList"]
     shown = sorted(set(t for t in all_types if t not in folded) | {"Variable"},
                    key=str.lower)

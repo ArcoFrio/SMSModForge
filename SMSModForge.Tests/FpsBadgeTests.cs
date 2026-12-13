@@ -20,6 +20,9 @@ namespace SMSModForge.Tests;
 /// screen over the same time; off again, gone.
 /// </summary>
 [Trait("Speed", "Slow")]   // builds a real window; see CLAUDE.md
+// Frames a second, the badge's last half second against the whole wait's: beside eleven other testers the two parted
+// (the full run of 2026-12-12: no frames, then 50 against at most 47) - run by a tester alone (run-tests.ps1).
+[Trait("Timing", "Alone")]
 public sealed class FpsBadgeTests : IDisposable
 {
     private readonly ITestOutputHelper _out;
@@ -53,6 +56,9 @@ public sealed class FpsBadgeTests : IDisposable
         {
             var vm = (MainViewModel)window.DataContext;
             vm.OpenPackFromPath(_dir);
+            // The views built ahead first (MainWindow.WarmUp): each one holds the window's thread for its moment, up to
+            // most of a second in Neon, and counted meanwhile the preview drew six a second (2026-12-12).
+            Assert.True(WindowHarness.Until(() => window.WarmedUp, TimeSpan.FromSeconds(30)), "the views were not built ahead");
             ((TabControl)window.FindName("MainTabs")).SelectedIndex = MainTab.Characters;
             WindowHarness.Pump();
             vm.SelectedCharacter = vm.Characters.First(c => c.Model.Key == "anna");

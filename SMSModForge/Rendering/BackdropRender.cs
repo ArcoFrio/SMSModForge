@@ -39,18 +39,27 @@ internal static class BackdropRender
     /// game draws there on a 1920x1080 screen or larger, each at its own centre
     /// (its mask, displacement, art and fake GI, its screen position), and the
     /// frame pixel is their average, premultiplied, in linear light.
+    /// <para/>
+    /// <paramref name="margin"/> (after 1.10.1): the frame reaches that many screen pixels past the bust's art each
+    /// side (<see cref="BackdropScene.Margin"/>; <paramref name="left"/> is the frame's left, the art's is
+    /// <paramref name="left"/> + <paramref name="margin"/>), and the bust is drawn past its art's edges in
+    /// <paramref name="past"/>'s strips, as the game plugin draws it there (Shared/PastTheEdgeRule).
     /// </summary>
     public static void Body(byte[] baseTex, byte[] maskTex, JiggleParams p, (float r, float g, float b, float a) tint, float time,
                             FakeGi? gi, FakeGi.Art? art, int left, int frameBottom, int bustBottom,
                             float[] body, bool bodyShows, float[]? silhouetteOut, float silhouette, bool exactBlur = false, float[]? decode = null,
-                            int zoom = 1)
+                            int zoom = 1, int margin = 0, Shared.EdgeStrips? past = null)
     {
         const int S = JiggleShader.Size, N = FrameSize, stride = S * 4;
         if (zoom < 1) throw new ArgumentOutOfRangeException(nameof(zoom));
-        int G = N * zoom;                      // the game's pixels across the frame
-        // Each of them at its centre: u across the art, v up it (rows top-down).
-        var u = new float[G];
-        for (int x = 0; x < G; x++) u[x] = (x + 0.5f) / G;
+        margin = Math.Max(0, margin);
+        int W = N + 2 * margin;                // the frame across
+        int G = N * zoom;                      // the game's pixels across the bust's art
+        int M = margin * zoom;                 // and past it, each side
+        bool beyond = past != null && past.Count > 0 && margin > 0;
+        // Each of them at its centre: u across the art (past it in the margins), v up it (rows top-down).
+        var u = new float[W * zoom];
+        for (int x = 0; x < u.Length; x++) u[x] = (x - M + 0.5f) / G;
         var v = new float[G];
         for (int gy = 0; gy < G; gy++)
         {
@@ -69,31 +78,37 @@ internal static class BackdropRender
 
         Parallel.For(0, N, Options, y =>
         {
-            int row = y * N * 4;
+            int row = y * W * 4;
             // Above or below the bust's quad nothing of it is drawn; beside the
             // art, where no move can bring any of it, it is clear too.
-            int from = N, to = -1;
+            int from = W, to = -1;
             for (int sub = 0; sub < zoom; sub++)
             {
                 float vy = v[y * zoom + sub];
                 if (vy >= 0f && vy < 1f)
                 {
                     int ty = Math.Clamp((int)MathF.Floor(vy * S), 0, S - 1);
-                    from = Math.Min(from, spans[ty * 2] * 2); to = Math.Max(to, spans[ty * 2 + 1] * 2 + 1);
+                    int a = spans[ty * 2], b = spans[ty * 2 + 1];
+                    if (b < a) continue;
+                    from = Math.Min(from, margin + a * 2); to = Math.Max(to, margin + b * 2 + 1);
+                    // A span at the art's edge: past it, its strips may be drawn (the reads there clamp to that edge).
+                    if (beyond && a == 0) from = 0;
+                    if (beyond && b == S - 1) to = W - 1;
                 }
+                else if (beyond) { from = 0; to = W - 1; }   // above or below the art: only its strips there, tested below
             }
             if (to < from)
             {
-                Array.Clear(body, row, N * 4);
-                if (withSilhouette) Array.Clear(silhouetteOut!, row, N * 4);
+                Array.Clear(body, row, W * 4);
+                if (withSilhouette) Array.Clear(silhouetteOut!, row, W * 4);
                 return;
             }
             Array.Clear(body, row, from * 4);
-            Array.Clear(body, row + (to + 1) * 4, (N - 1 - to) * 4);
+            Array.Clear(body, row + (to + 1) * 4, (W - 1 - to) * 4);
             if (withSilhouette)
             {
                 Array.Clear(silhouetteOut!, row, from * 4);
-                Array.Clear(silhouetteOut!, row + (to + 1) * 4, (N - 1 - to) * 4);
+                Array.Clear(silhouetteOut!, row + (to + 1) * 4, (W - 1 - to) * 4);
             }
             int sy = frameBottom + (N - 1 - y);
             for (int x = from; x <= to; x++)
@@ -104,8 +119,9 @@ internal static class BackdropRender
                 {
                     int gy = y * zoom + sub;
                     float vy = v[gy];
-                    // Off the bust's quad (its top or bottom row, at a zoom): nothing drawn.
-                    if (!(vy >= 0f && vy < 1f)) continue;
+                    // Off the bust's quad (its top or bottom row, at a zoom): nothing drawn - but in its strips.
+                    bool onRows = vy >= 0f && vy < 1f;
+                    if (!onRows && !beyond) continue;
                     // The game pixel's centre on the screen (from the bottom left).
                     float syc = sy + (zoom - 1 - sub + 0.5f) / zoom;
                     // Its row of the bust drawn at this zoom, from the top, for the gather kept.
@@ -114,6 +130,10 @@ internal static class BackdropRender
                     {
                         int gx = x * zoom + subX;
                         float ux = u[gx];
+                        // On the art, or in its strips past the edges (Shared/PastTheEdgeRule, as BustBody.hlsl).
+                        bool onArt = onRows && ux >= 0f && ux < 1f;
+                        if (!onArt && (!beyond || !past!.DrawsUv(ux, vy))) continue;
+                        int bgx = gx - M;   // the bust's own column, for the gather kept (only on its art)
                         int mx = Math.Clamp((int)MathF.Floor(ux * S), 0, S - 1);
                         int my = Math.Clamp((int)MathF.Floor(vy * S), 0, S - 1);
                         int mi = (S - 1 - my) * stride + mx * 4;
@@ -132,7 +152,7 @@ internal static class BackdropRender
                         float rim = 0f, gdx = 0f, gdy = 0f;
                         if (canLight && bodyShows)
                         {
-                            int bi = keptRow >= 0 && keptRow < G ? keptRow * G + gx : -1;
+                            int bi = onArt && keptRow >= 0 && keptRow < G && bgx >= 0 && bgx < G ? keptRow * G + bgx : -1;
                             if (bi >= 0 && du == 0f && dv == 0f && art!.StillAlpha[bi] == a) { rim = art.StillRim[bi]; gdx = art.StillDx[bi]; gdy = art.StillDy[bi]; }
                             else
                             {
@@ -258,8 +278,17 @@ internal static class BackdropRender
     /// <summary>What the post-processing adds at a preview quality: bloom,
     /// the anamorphic flares, and the colour (tonemapping, vignetting, URP's
     /// grading). The scene itself - room, bust, fake GI, lamps - is the game's
-    /// at every quality but where the fake GI is left out.</summary>
-    internal readonly record struct PostParts(bool Bloom, bool Flares, bool Colour)
+    /// at every quality but where the fake GI is left out.
+    /// <para/>
+    /// <see cref="Weather"/> (2026-11-30, the place preview's weather): the settings the game's post-processing runs
+    /// with while one of its weathers' colour Volumes is on (<see cref="GamePost.Settings.ForWeather"/>), in place of
+    /// the backdrop's own - bloom, flares and colour alike; null for none. Each of its values reaches only its own
+    /// part's output, so each part of a weather shows exactly when that part is drawn, as the level's own does: the
+    /// bloom passes' (threshold, tint, the conservative knee, and the intensity the bloom is added with - by the
+    /// final pass, or as it is with the colour off) with <see cref="Bloom"/>; the flares' (<c>_AFData</c>, read only
+    /// by their passes) with <see cref="Flares"/>, which are drawn only with the bloom; the final pass's own
+    /// (exposure, brightness, colour temperature, contrast, Beautify's LUT and its share) with <see cref="Colour"/>.</summary>
+    internal readonly record struct PostParts(bool Bloom, bool Flares, bool Colour, GamePost.Settings? Weather = null)
     {
         public static readonly PostParts All = new(true, true, true);
         public static readonly PostParts None = new(false, false, false);
@@ -281,12 +310,15 @@ internal static class BackdropRender
     internal static void ResetFrame(GamePost.Target target, BackdropScene scene)
     {
         var t = scene.Template;
-        for (int y = 0; y < FrameSize; y++)
+        // The frame's columns on the screen (a wide one near its side reaches past it).
+        int x0 = Math.Max(scene.Left, 0), x1 = Math.Min(scene.Left + scene.Width, t.W);
+        if (x1 <= x0) return;
+        for (int y = 0; y < scene.Height; y++)
         {
             int sy = scene.FrameBottom + y;
             if (sy < 0 || sy >= t.H) continue;
-            int o = (sy * t.W + scene.Left) * 4;
-            Array.Copy(t.Px, o, target.Px, o, FrameSize * 4);
+            int o = (sy * t.W + x0) * 4;
+            Array.Copy(t.Px, o, target.Px, o, (x1 - x0) * 4);
         }
     }
 
@@ -308,27 +340,29 @@ internal static class BackdropRender
     /// rounds. Its alpha joins <paramref name="coverage"/>.</summary>
     internal static void Layer(GamePost.Target target, BackdropScene scene, float[] layer, float[] coverage)
     {
-        int w = target.W;
+        int w = target.W, W = scene.Width;
         // A light on the characters' layer (1.10.0): the bust's program multiplies its colour by that layer's light.
         var m = scene.CharactersFrame;
-        Parallel.For(0, FrameSize, Options, y =>
+        Parallel.For(0, scene.Height, Options, y =>
         {
-            int sy = scene.FrameBottom + (FrameSize - 1 - y);
+            int sy = scene.FrameBottom + (scene.Height - 1 - y);
             if (sy < 0 || sy >= target.H) return;
-            for (int x = 0; x < FrameSize; x++)
+            for (int x = 0; x < W; x++)
             {
-                int i = (y * FrameSize + x) * 4;
+                int i = (y * W + x) * 4;
                 float a = layer[i + 3];
                 if (a <= 0f) continue;
-                int o = (sy * w + scene.Left + x) * 4;
+                int sx = scene.Left + x;
+                if (sx < 0 || sx >= w) continue;
+                int o = (sy * w + sx) * 4;
                 float keep = 1f - a;
                 float mr = 1f, mg = 1f, mb = 1f;
-                if (m != null) { int j = (y * FrameSize + x) * 3; mr = m[j]; mg = m[j + 1]; mb = m[j + 2]; }
+                if (m != null) { int j = (y * W + x) * 3; mr = m[j]; mg = m[j + 1]; mb = m[j + 2]; }
                 target.Px[o] = layer[i] * mr + target.Px[o] * keep;
                 target.Px[o + 1] = layer[i + 1] * mg + target.Px[o + 1] * keep;
                 target.Px[o + 2] = layer[i + 2] * mb + target.Px[o + 2] * keep;
                 GamePost.ToFrameFormat(target.Px, o);
-                int c = y * FrameSize + x;
+                int c = y * W + x;
                 coverage[c] = a + coverage[c] * keep;
             }
         });
@@ -341,7 +375,7 @@ internal static class BackdropRender
     {
         const int S = JiggleShader.Size, N = FrameSize;
         var lin = scene.Decode;
-        int w = target.W;
+        int w = target.W, W = scene.Width, margin = scene.Margin;
         var m = scene.CharactersFrame;   // the characters' layer's light (1.10.0), as on the body
         for (int y = 0; y < N; y++)
         {
@@ -349,20 +383,23 @@ internal static class BackdropRender
             int up = sy - bustBottom;
             if (up < 0 || up >= N || sy < 0 || sy >= target.H) continue;
             int srcRow = (S - 1 - up / 2) * S * 4;
-            for (int x = 0; x < N; x++)
+            // Over the bust's art only (the frame's columns from its margin).
+            for (int bx = 0; bx < N; bx++)
             {
-                int oi = srcRow + (x / 2) * 4;
+                int oi = srcRow + (bx / 2) * 4;
                 float a = overlayStraight[oi + 3] / 255f;
                 if (a <= 0f) continue;
-                int o = (sy * w + scene.Left + x) * 4;
+                int x = bx + margin, sx = scene.Left + x;
+                if (sx < 0 || sx >= w) continue;
+                int o = (sy * w + sx) * 4;
                 float keep = 1f - a;
                 float mr = 1f, mg = 1f, mb = 1f;
-                if (m != null) { int j = (y * N + x) * 3; mr = m[j]; mg = m[j + 1]; mb = m[j + 2]; }
+                if (m != null) { int j = (y * W + x) * 3; mr = m[j]; mg = m[j + 1]; mb = m[j + 2]; }
                 target.Px[o] = lin[overlayStraight[oi + 2]] * a * mr + target.Px[o] * keep;
                 target.Px[o + 1] = lin[overlayStraight[oi + 1]] * a * mg + target.Px[o + 1] * keep;
                 target.Px[o + 2] = lin[overlayStraight[oi]] * a * mb + target.Px[o + 2] * keep;
                 GamePost.ToFrameFormat(target.Px, o);
-                int c = y * N + x;
+                int c = y * W + x;
                 coverage[c] = a + coverage[c] * keep;
             }
         }
@@ -373,8 +410,8 @@ internal static class BackdropRender
     internal static Func<int, int, bool> Covered(BackdropScene scene, float[] coverage)
         => (x, y) =>
         {
-            int fx = x - scene.Left, fy = FrameSize - 1 - (y - scene.FrameBottom);
-            return fx >= 0 && fx < FrameSize && fy >= 0 && fy < FrameSize && coverage[fy * FrameSize + fx] > 0f;
+            int fx = x - scene.Left, fy = scene.Height - 1 - (y - scene.FrameBottom);
+            return fx >= 0 && fx < scene.Width && fy >= 0 && fy < scene.Height && coverage[fy * scene.Width + fx] > 0f;
         };
 
     /// <summary>What the room's lamps add over the bust where it covers (over
@@ -382,16 +419,18 @@ internal static class BackdropRender
     internal static void Lamps(GamePost.Target target, BackdropScene scene, float[] coverage)
     {
         var light = scene.LightFrame;
-        int w = target.W;
-        Parallel.For(0, FrameSize, Options, y =>
+        int w = target.W, W = scene.Width;
+        Parallel.For(0, scene.Height, Options, y =>
         {
-            int sy = scene.FrameBottom + (FrameSize - 1 - y);
+            int sy = scene.FrameBottom + (scene.Height - 1 - y);
             if (sy < 0 || sy >= target.H) return;
-            for (int x = 0; x < FrameSize; x++)
+            for (int x = 0; x < W; x++)
             {
-                float a = coverage[y * FrameSize + x];
+                float a = coverage[y * W + x];
                 if (a <= 0f) continue;
-                int j = (y * FrameSize + x) * 3, o = (sy * w + scene.Left + x) * 4;
+                int sx = scene.Left + x;
+                if (sx < 0 || sx >= w) continue;
+                int j = (y * W + x) * 3, o = (sy * w + sx) * 4;
                 target.Px[o] += light[j] * a; target.Px[o + 1] += light[j + 1] * a; target.Px[o + 2] += light[j + 2] * a;
                 GamePost.ToFrameFormat(target.Px, o);
             }
@@ -423,19 +462,21 @@ internal static class BackdropRender
     internal static void Present(GamePost.Target target, BackdropScene scene, PostParts parts, byte[] output, GamePost.Work? work = null)
     {
         var b = scene.Backdrop;
-        GamePost.Target? bloom = parts.Bloom ? GamePost.BloomAndFlaresFast(target, b.Post, parts.Flares, work ?? new GamePost.Work()) : null;
-        int x0 = scene.Left, y0 = scene.FrameBottom;
-        Parallel.For(0, FrameSize, Options, y =>
+        var post = parts.Weather ?? b.Post;
+        GamePost.Target? bloom = parts.Bloom ? GamePost.BloomAndFlaresFast(target, post, parts.Flares, work ?? new GamePost.Work()) : null;
+        int x0 = scene.Left, y0 = scene.FrameBottom, W = scene.Width, H = scene.Height;
+        Parallel.For(0, H, Options, y =>
         {
-            int sy = y0 + (FrameSize - 1 - y);
-            for (int x = 0; x < FrameSize; x++)
+            int sy = y0 + (H - 1 - y);
+            for (int x = 0; x < W; x++)
             {
-                int o = (y * FrameSize + x) * 4;
-                if (sy < 0 || sy >= target.H) { output[o] = output[o + 1] = output[o + 2] = 0; output[o + 3] = 255; continue; }
+                int o = (y * W + x) * 4;
                 int sx = x0 + x;
+                // Off the screen (a wide frame near its side): black, as the game shows nothing there.
+                if (sy < 0 || sy >= target.H || sx < 0 || sx >= target.W) { output[o] = output[o + 1] = output[o + 2] = 0; output[o + 3] = 255; continue; }
                 float r, g, bl;
                 if (parts.Colour)
-                    (r, g, bl) = GamePost.ComposeAt(target, bloom, b.Post, sx, sy, b.GradingTable);
+                    (r, g, bl) = GamePost.ComposeAt(target, bloom, post, sx, sy, b.GradingTable);
                 else
                 {
                     int i = (sy * target.W + sx) * 4;
@@ -453,9 +494,10 @@ internal static class BackdropRender
         var room = scene.RoomFrame;
         var light = scene.LightFrame;
         var roomBytes = scene.RoomBytes;
-        Parallel.For(0, FrameSize, Options, y =>
+        int W = scene.Width;
+        Parallel.For(0, scene.Height, Options, y =>
         {
-            for (int x = 0, i = y * FrameSize * 4, j = y * FrameSize * 3; x < FrameSize; x++, i += 4, j += 3)
+            for (int x = 0, i = y * W * 4, j = y * W * 3; x < W; x++, i += 4, j += 3)
             {
                 float a = bust[i + 3], keep = 1f - a;
                 if (a <= 0f)
@@ -510,8 +552,24 @@ internal static class BackdropRender
 internal sealed class BackdropScene
 {
     public PreviewBackdrop Backdrop { get; }
+    /// <summary>The frame's left screen pixel: the bust's, less <see cref="Margin"/>.</summary>
     public int Left { get; }
     public int FrameBottom { get; }
+    /// <summary>
+    /// How many screen pixels the frame reaches past the bust's art each side (after 1.10.1, the bust preview made
+    /// wider so what its jiggle carries past the art's sides shows - the author: "We can go with widening the
+    /// frame"): 0 for a frame that is the bust's own square, as an NPC's and a place's stand-in's were.
+    /// </summary>
+    public int Margin { get; }
+    /// <summary>The bust preview's <see cref="Margin"/>: 64 screen pixels (32 of the art's texels) each side. Every
+    /// outfit and NPC in the author's pack moves at most 17 texels (strength 0.02, noise 0.06); a heavier jiggle is
+    /// cut at the wider frame's edge. Fixed rather than following the jiggle, so the preview's size never jumps.</summary>
+    public const int BustMargin = 64;
+    /// <summary>The bust's art rect's left screen pixel.</summary>
+    public int BustLeft => Left + Margin;
+    /// <summary>The frame's size in screen pixels: the bust's square and <see cref="Margin"/> each side.</summary>
+    public int Width => BackdropRender.FrameSize + 2 * Margin;
+    public int Height => BackdropRender.FrameSize;
     /// <summary>RGB, rows top-down, over the frame.</summary>
     public float[] RoomFrame { get; }
     public float[] LightFrame { get; }
@@ -545,27 +603,32 @@ internal sealed class BackdropScene
     /// </summary>
     public float[] Decode { get; }
 
-    public BackdropScene(PreviewBackdrop backdrop)
+    /// <summary>The scene around a bust's art (<paramref name="margin"/> screen pixels past it each side: see
+    /// <see cref="Margin"/>).</summary>
+    public BackdropScene(PreviewBackdrop backdrop, int margin = 0)
     {
         Backdrop = backdrop;
         Decode = backdrop.LookupDecode ?? FakeGi.SrgbToLinear;
-        Left = backdrop.BustLeft;
+        Margin = Math.Max(0, margin);
+        Left = backdrop.BustLeft - Margin;
         FrameBottom = 0;
-        const int N = BackdropRender.FrameSize;
+        int W = Width, H = Height;
         int w = backdrop.ScreenWidth, h = backdrop.ScreenHeight;
         var lin = FakeGi.SrgbToLinear;
-        RoomFrame = new float[N * N * 3];
-        LightFrame = new float[N * N * 3];
-        RoomBytes = new byte[N * N * 4];
-        for (int y = 0; y < N; y++)
+        RoomFrame = new float[W * H * 3];
+        LightFrame = new float[W * H * 3];
+        RoomBytes = new byte[W * H * 4];
+        for (int y = 0; y < H; y++)
         {
-            int sy = FrameBottom + (N - 1 - y);
+            int sy = FrameBottom + (H - 1 - y);
             int roomRow = (h - 1 - Math.Clamp(sy, 0, h - 1)) * w;
-            for (int x = 0; x < N; x++)
+            for (int x = 0; x < W; x++)
             {
-                int j = (y * N + x) * 3, ri = (roomRow + Math.Clamp(Left + x, 0, w - 1)) * 4;
+                int j = (y * W + x) * 3, ri = (roomRow + Math.Clamp(Left + x, 0, w - 1)) * 4;
+                int bi = (y * W + x) * 4;
+                // Past the screen's side (a bust near it, in a wide frame): black, as the game shows nothing there.
+                if (!OnScreen(x)) { RoomBytes[bi + 3] = 255; continue; }
                 RoomFrame[j] = lin[backdrop.Room[ri + 2]]; RoomFrame[j + 1] = lin[backdrop.Room[ri + 1]]; RoomFrame[j + 2] = lin[backdrop.Room[ri]];
-                int bi = (y * N + x) * 4;
                 RoomBytes[bi] = backdrop.Room[ri]; RoomBytes[bi + 1] = backdrop.Room[ri + 1]; RoomBytes[bi + 2] = backdrop.Room[ri + 2]; RoomBytes[bi + 3] = 255;
                 var (lr, lg, lb) = backdrop.LightAt(Left + x + 0.5f, sy + 0.5f);
                 LightFrame[j] = lr; LightFrame[j + 1] = lg; LightFrame[j + 2] = lb;
@@ -573,18 +636,22 @@ internal sealed class BackdropScene
         }
         if (backdrop.CharactersLight is { } cl)
         {
-            CharactersFrame = new float[N * N * 3];
-            for (int y = 0; y < N; y++)
+            CharactersFrame = new float[W * H * 3];
+            for (int y = 0; y < H; y++)
             {
-                int sy = Math.Clamp(FrameBottom + (N - 1 - y), 0, h - 1);
-                for (int x = 0; x < N; x++)
+                int sy = Math.Clamp(FrameBottom + (H - 1 - y), 0, h - 1);
+                for (int x = 0; x < W; x++)
                 {
-                    int sx = Math.Clamp(Left + x, 0, w - 1), j = (y * N + x) * 3, k = (sy * w + sx) * 3;
+                    int sx = Math.Clamp(Left + x, 0, w - 1), j = (y * W + x) * 3, k = (sy * w + sx) * 3;
                     CharactersFrame[j] = cl[k]; CharactersFrame[j + 1] = cl[k + 1]; CharactersFrame[j + 2] = cl[k + 2];
                 }
             }
         }
     }
+
+    /// <summary>Whether a frame column is on the game's screen (a wide frame round a bust near the screen's side
+    /// reaches past it).</summary>
+    public bool OnScreen(int frameX) => Left + frameX >= 0 && Left + frameX < Backdrop.ScreenWidth;
 
     /// <summary>Make the lamp, the fake GI and its blur table over the frame
     /// and the bust's breathing (about half a second the first time).</summary>
@@ -595,7 +662,7 @@ internal sealed class BackdropScene
         if (Backdrop.Lamp != null && Backdrop.RoomNoGlowHdr != null && Lamp == null)
             System.Threading.Volatile.Write(ref _lamp, new GameLamp(Backdrop));
         gi = new FakeGi(Backdrop);
-        gi.PrepareTable(Left, FrameBottom, BackdropRender.FrameSize, BackdropRender.FrameSize);
+        gi.PrepareTable(Left, FrameBottom, Width, Height);
         System.Threading.Volatile.Write(ref _gi, gi);
         return gi;
     }

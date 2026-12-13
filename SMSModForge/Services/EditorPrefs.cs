@@ -112,6 +112,28 @@ public static class EditorPrefs
         set => SetBool(KeyPlacePreviewShaders, value);
     }
 
+    private const string KeyPlaceAmbientEffects = "placeAmbientEffects", KeyPlaceAmbientSound = "placeAmbientSound";
+
+    /// <summary>
+    /// The place preview's Ambient effects: a pack place's own ambience shown in its preview - the beach's seagulls it
+    /// keeps (2026-11-29, the author: "Should also be togglable, as both are a bit intrusive, but default to on"). One
+    /// for every place in every pack, kept between sessions like <see cref="PlacePreviewParallax"/>; on until unticked.
+    /// Never an effect the author put on an object, which always shows.
+    /// </summary>
+    public static bool PlaceAmbientEffects
+    {
+        get => GetBool(KeyPlaceAmbientEffects, defaultValue: true);
+        set => SetBool(KeyPlaceAmbientEffects, value);
+    }
+
+    /// <summary>The place preview's Ambient sound: every sound a place's ambience plays while its preview is on screen
+    /// (the beach's, the weather's). As <see cref="PlaceAmbientEffects"/>: remembered, on until unticked.</summary>
+    public static bool PlaceAmbientSound
+    {
+        get => GetBool(KeyPlaceAmbientSound, defaultValue: true);
+        set => SetBool(KeyPlaceAmbientSound, value);
+    }
+
     /// <summary>Whether the live previews show the frame rate they draw at
     /// (1.9.1, Options; off by default).</summary>
     public static bool ShowPreviewFps
@@ -511,33 +533,19 @@ public static class EditorPrefs
     /// starts from what was picked there (<see cref="GetPreviewScale"/>).</summary>
     private const string KeyBustPreviewZoom = "bustPreviewZoom";
 
-    private const string KeyCharactersPreviewSplit = "charactersPreviewSplit";
+    private const string KeyListPictureScale = "listPictureScale";
 
-    /// <summary>The share of the outfit's fields and the bust preview the
-    /// preview takes on the Characters tab (1.9.1), as its splitter was last
-    /// left; three sevenths by default.</summary>
-    public static double CharactersPreviewSplit
+    /// <summary>How big the pictures at the head of the Characters list's rows are, and so its rows: times the
+    /// look's own row (2.0.0, Arco: "We can go with default of 2x for both, but now I feel like we could have a
+    /// slider up top to change that as well"). One for both looks and every pack; 1 to 3, twice by default.</summary>
+    public static double ListPictureScale
     {
         get
         {
-            double v = GetDouble(KeyCharactersPreviewSplit, 3.0 / 7.0);
-            return double.IsNaN(v) || v < 0.15 || v > 0.85 ? 3.0 / 7.0 : v;
+            double v = GetDouble(KeyListPictureScale, 2.0);
+            return double.IsNaN(v) || v < 1 || v > 3 ? 2.0 : v;
         }
-        set => SetDouble(KeyCharactersPreviewSplit, Math.Clamp(value, 0.15, 0.85));
-    }
-
-    private const string KeyNpcsPreviewSplit = "npcsPreviewSplit";
-
-    /// <summary>The same on the NPCs tab (1.9.1): the share of the NPC's fields
-    /// and its preview the preview takes; three sevenths by default.</summary>
-    public static double NpcsPreviewSplit
-    {
-        get
-        {
-            double v = GetDouble(KeyNpcsPreviewSplit, 3.0 / 7.0);
-            return double.IsNaN(v) || v < 0.15 || v > 0.85 ? 3.0 / 7.0 : v;
-        }
-        set => SetDouble(KeyNpcsPreviewSplit, Math.Clamp(value, 0.15, 0.85));
+        set => SetDouble(KeyListPictureScale, Math.Clamp(value, 1, 3));
     }
 
     /// <summary>The sizes the preview is offered at. Whole steps are exact;
@@ -569,6 +577,27 @@ public static class EditorPrefs
     {
         if (double.IsNaN(scale)) { Load().Remove("previewScale." + preview); Save(); }
         else SetDouble("previewScale." + preview, scale);
+    }
+
+    private const string DividersPrefix = "dividers|";
+
+    /// <summary>Where a pack's dividers were left (2.0.0, <see cref="View.Dividers"/>): the shares of one grid's
+    /// columns or rows, "0.2,0.8", by the pack's folder and the grid's key; null if never dragged.</summary>
+    public static string? GetDividers(string pack, string key)
+    {
+        var d = Load();
+        return d.TryGetValue(DividersPrefix + pack + "|" + key, out var v) && v != null ? v.ToString() : null;
+    }
+
+    public static void SetDividers(string pack, string key, string shares) => SetString(DividersPrefix + pack + "|" + key, shares);
+
+    /// <summary>Every grid's shares written down for one pack, by the grid's key.</summary>
+    public static IReadOnlyList<(string key, string shares)> AllDividers(string pack)
+    {
+        string head = DividersPrefix + pack + "|";
+        return Load().Where(kv => kv.Key.StartsWith(head, StringComparison.Ordinal) && kv.Value != null)
+                     .Select(kv => (kv.Key.Substring(head.Length), kv.Value.ToString() ?? ""))
+                     .ToList();
     }
 
     private static double GetDouble(string key, double defaultValue)

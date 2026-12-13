@@ -218,6 +218,7 @@ public sealed partial class PlacePreview
             _gizmoToolbar.Margin = new Thickness(0, 8, 8, 8);
             Panel.SetZIndex(_objectMenu, 15);
             Panel.SetZIndex(_gizmoToolbar, 15);
+            KeepAsPictures(true);
             ShowExtras();
         }
         else
@@ -232,10 +233,53 @@ public sealed partial class PlacePreview
             _gizmoToolbar.ClearValue(WidthProperty);
             Panel.SetZIndex(_objectMenu, 0);
             Panel.SetZIndex(_gizmoToolbar, 0);
+            KeepAsPictures(false);
             ShowExtras();
         }
         InvalidateMeasure();
     }
+
+    /// <summary>
+    /// Over a picture that changes every frame, each panel kept as a picture of itself, drawn again only when it changes
+    /// (2.0.0). Without it the window drew every control of both panels again for every frame of the picture under them -
+    /// Neon's glowing frames each through an effect of its own: full screen drew 80 pictures a second in Neon against 158
+    /// in the page's box, and about 125 with them kept (PlacePreviewPerformanceTests).
+    /// <para/>
+    /// Their background solid meanwhile (it lets 5% of the picture through): words kept in a picture are drawn with
+    /// ClearType only over a solid background, grey-smoothed over any other. And only on a screen at 100%: whether a kept
+    /// picture is made at a larger screen scale's own size is not something we could check, and blurred words over the
+    /// whole screen would cost more than the frames won.</para>
+    /// </summary>
+    private void KeepAsPictures(bool on)
+    {
+        // Moved into the full screen host after this is set: not on a screen yet, the window's own screen tells.
+        Visual where = PresentationSource.FromVisual(this) != null ? this : Application.Current?.MainWindow ?? (Visual)this;
+        bool keep = on && AtFullSize(where);
+        foreach (var panel in new Border[] { _objectMenu, _gizmoToolbar, _extrasHost })
+        {
+            KeepAsPicture(panel, keep, clearType: true);
+            // The extras' background is the theme's surface, solid already; the two panels' are their own colour.
+            if (panel != _extrasHost && panel.Background is SolidColorBrush { Color: var c })
+                panel.Background = new SolidColorBrush(Color.FromArgb(keep ? (byte)0xFF : PanelAlpha, c.R, c.G, c.B));
+        }
+    }
+
+    /// <summary>Whether <paramref name="e"/>'s screen is at 100%, where a kept picture is drawn pixel for pixel.</summary>
+    internal static bool AtFullSize(Visual e)
+    {
+        var dpi = VisualTreeHelper.GetDpi(e);
+        return Math.Abs(dpi.DpiScaleX - 1) < 0.01 && Math.Abs(dpi.DpiScaleY - 1) < 0.01;
+    }
+
+    /// <summary><paramref name="e"/> kept as a picture of itself, or drawn as itself again (see <see cref="KeepAsPictures"/>).</summary>
+    internal static void KeepAsPicture(UIElement e, bool keep, bool clearType)
+    {
+        if (keep) e.CacheMode = new BitmapCache { EnableClearType = clearType, SnapsToDevicePixels = true };
+        else e.ClearValue(CacheModeProperty);
+    }
+
+    /// <summary>How solid the hierarchy's and the settings' backgrounds are, the picture showing a little through.</summary>
+    private const byte PanelAlpha = 0xF2;
 
     /// <summary>Where the hierarchy and the settings are drawn, and the picture, in this control's own pixels - for tests.</summary>
     internal (Rect Hierarchy, Rect Settings, Rect Picture) PanelsDrawnAt

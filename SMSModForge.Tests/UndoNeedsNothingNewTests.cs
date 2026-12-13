@@ -230,6 +230,7 @@ public sealed class UndoNeedsNothingNewTests : IDisposable
         ["LightDef.GameLayers"] = "kept in a step as LightDef.GameLayersKept",
         ["UiNodeDef.HiddenInPreview"] = "the editor's own memory of what is hidden (Services.UiPreviewHiding), put on the rows as they are made",
         ["UiNodeDef.GameTint"] = "from the game's screen, by VanillaUiSeed.GameLookOnto when the screen is read back",
+        ["UiNodeDef.GameBox"] = "from the game's screen, by VanillaUiSeed.GameLookOnto when the screen is read back",
         ["UiTextDef.GameStyle"] = "from the game's screen, by VanillaUiSeed.GameLookOnto when the screen is read back",
         ["CharacterDef.Pronouns"] = "saved, under another member: CharacterDef.PronounsText writes it as \"pronouns\"",
         ["ModPack.PackVersion"] = "saved, under another member: it is ModPack.Version read as a number",

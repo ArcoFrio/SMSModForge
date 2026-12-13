@@ -113,7 +113,6 @@ validation.param.actorMissing = パラメーター「actor」が必要です
 validation.action.unknownActor = アクター「{actor}」はこのパックに定義されていません
 validation.param.activeMissing = パラメーター「active」（true/false）が必要です
 validation.param.signalMissing = パラメーター「signal」が必要です
-validation.param.musicMissing = パラメーター「music」が必要です
 validation.action.secondsNotNumber = パラメーター「seconds」は 0 以上の小数でなければなりません
 validation.nav.targetMalformed = ナビゲーターの対象「{target}」の形式が正しくありません（'vanilla:<goName>'、'pack:<packId>.<key>'、'self:<key>' のいずれかが必要です）
 validation.nav.crossPackTarget = ほかのパックの対象「{target}」です。そのパックがインストールされていることが前提になります

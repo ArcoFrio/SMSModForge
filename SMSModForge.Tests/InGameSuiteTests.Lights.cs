@@ -238,6 +238,9 @@ public sealed partial class InGameSuiteTests
 
         int size = InGameSuitePacks.Looks.Size;
         const int N = BackdropRender.FrameSize;
+        // The stand-in's frame is the bust preview's since 2.0.0: the bust's square and BackdropScene.BustMargin each side.
+        int W = sceneOn.Width;
+        Assert.Equal(W, sceneOff!.Width);
         var art = new byte[size * size * 4];
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++)
@@ -275,10 +278,10 @@ public sealed partial class InGameSuiteTests
                 gi.UseBackground(background);
             }
             else target = BackdropRender.Scene(scene);
-            var body = new float[N * N * 4];
+            var body = new float[W * N * 4];
             BackdropRender.Body(art, mask, p, (1f, 1f, 1f, 1f), time, gi, new FakeGi.Art(art, size, size, gi.Reach), scene.Left, scene.FrameBottom, bustBottom,
-                                body, true, null, 0f, true, scene.Decode);
-            var coverage = new float[N * N];
+                                body, true, null, 0f, true, scene.Decode, 1, scene.Margin, scene.Margin > 0 ? JiggleShader.StripsOf(art, size, size, p) : null);
+            var coverage = new float[W * N];
             BackdropRender.Layer(target, scene, body, coverage);
             if (lampNow != null)
             {
@@ -286,7 +289,7 @@ public sealed partial class InGameSuiteTests
                 BackdropRender.OthersOver(target, scene);
             }
             else BackdropRender.Lamps(target, scene, coverage);
-            var output = new byte[N * N * 4];
+            var output = new byte[W * N * 4];
             BackdropRender.Present(target, scene, BackdropRender.PostParts.All, output);
             return output;
         }
@@ -295,26 +298,27 @@ public sealed partial class InGameSuiteTests
         // The same light lighting the place only, at the moment the game's frame with it on the characters was taken:
         // what the control compares with that frame.
         var previewOffThen = Frame(sceneOff!, lookOn, meshOn);
-        SaveFrame(previewOn, Path.Combine(lookOn.Folder, "preview.png"));
-        SaveFrame(previewOff, Path.Combine(lookOff.Folder, "preview.png"));
+        SaveFrame(previewOn, Path.Combine(lookOn.Folder, "preview.png"), W);
+        SaveFrame(previewOff, Path.Combine(lookOff.Folder, "preview.png"), W);
 
         int Diff(byte[] f, Look look, int x, int y)
         {
             int sx = sceneOn.Left + x, sy = sceneOn.FrameBottom + (N - 1 - y);
             var g = look.At(sx, sy);
-            int o = (y * N + x) * 4;
+            int o = (y * W + x) * 4;
             return Math.Max(Math.Abs(f[o] - g.b), Math.Max(Math.Abs(f[o + 1] - g.g), Math.Abs(f[o + 2] - g.r)));
         }
         int all = 0, onNear = 0, offNear = 0, lit = 0, litOnNear = 0, litOffNear = 0;
         for (int y = 0; y < N; y++)
-            for (int x = 0; x < N; x++)
+            for (int x = 0; x < W; x++)
             {
+                if (!sceneOn.OnScreen(x)) continue;   // a wide frame past the screen's side: nothing of the game's there
                 all++;
                 int dOn = Diff(previewOn, lookOn, x, y);
                 if (dOn <= 3) onNear++;
                 if (Diff(previewOff, lookOff, x, y) <= 3) offNear++;
                 // What lighting the characters changes, at the moment of the frame with it.
-                int o = (y * N + x) * 4;
+                int o = (y * W + x) * 4;
                 if (Math.Max(Math.Abs(previewOn[o] - previewOffThen[o]), Math.Max(Math.Abs(previewOn[o + 1] - previewOffThen[o + 1]), Math.Abs(previewOn[o + 2] - previewOffThen[o + 2]))) > 3)
                 {
                     lit++;
@@ -336,8 +340,8 @@ public sealed partial class InGameSuiteTests
             var unshadowed = Frame(sceneOn, lookOn, meshOn, castShadow: false);
             int near = 0;
             for (int y = 0; y < N; y++)
-                for (int x = 0; x < N; x++)
-                    if (Diff(unshadowed, lookOn, x, y) <= 3) near++;
+                for (int x = 0; x < W; x++)
+                    if (sceneOn.OnScreen(x) && Diff(unshadowed, lookOn, x, y) <= 3) near++;
             _out.WriteLine($"without the bust's shadow from the template light: within three {Share(near, all):P2}");
             Assert.True(Share(near, all) < Share(onNear, all) - 0.05, "control: without the bust's shadow the preview is as close - the check does not see it");
         }

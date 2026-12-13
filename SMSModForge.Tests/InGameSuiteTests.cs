@@ -291,21 +291,28 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         if (Off) return;
         var game = _s.InGame();
         const string id = InGameSuitePacks.World.Id;
-        _out.WriteLine("the test save starts on " + game.Ask("level"));
-        // Control: nothing has run before anybody arrived.
-        Assert.Equal("0", game.PackVar(id, "entered"));
-        Assert.Equal("0", game.PackVar(id, "left"));
+        string level = game.Ask("level");
+        _out.WriteLine("the test save starts on " + level);
+        // Counted from what is there: B10 sorts before B1 (by name, ordinal) and its World Map button passes
+        // through the room on its way. Control: nothing runs while nobody arrives.
+        Assert.DoesNotContain("_" + InGameSuitePacks.World.RoomObject, level);
+        int entered = int.Parse(game.PackVar(id, "entered"), CultureInfo.InvariantCulture);
+        int left = int.Parse(game.PackVar(id, "left"), CultureInfo.InvariantCulture);
+        string N(int n) => n.ToString(CultureInfo.InvariantCulture);
+        game.Ask("wait 1", 10);
+        Assert.Equal(N(entered), game.PackVar(id, "entered"));
+        Assert.Equal(N(left), game.PackVar(id, "left"));
 
         TravelToRoom(game);
-        Assert.Equal("1", VarSoon(game, id, "entered", "1"));
-        Assert.Equal("0", game.PackVar(id, "left"));
+        Assert.Equal(N(entered + 1), VarSoon(game, id, "entered", N(entered + 1)));
+        Assert.Equal(N(left), game.PackVar(id, "left"));
 
         Travel(game, "vanilla:" + InGameSuitePacks.World.Store, InGameSuitePacks.World.Store);
-        Assert.Equal("1", VarSoon(game, id, "left", "1"));
-        Assert.Equal("1", game.PackVar(id, "entered"));
+        Assert.Equal(N(left + 1), VarSoon(game, id, "left", N(left + 1)));
+        Assert.Equal(N(entered + 1), game.PackVar(id, "entered"));
 
         TravelToRoom(game);
-        Assert.Equal("2", VarSoon(game, id, "entered", "2"));
+        Assert.Equal(N(entered + 2), VarSoon(game, id, "entered", N(entered + 2)));
     }
 
     [Fact]
@@ -466,6 +473,165 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
             Arrived(game, "_" + InGameSuitePacks.World.RoomObject, "pressing Map Room");
         }
         finally { game.Ask($"set-active {map} false"); }
+    }
+
+    [Fact]
+    public void B8_The_World_Map_takes_the_packs_picture_fade_and_ring_radius()
+    {
+        if (Off) return;
+        var game = _s.InGame();
+        const string big = "World_Map/Canvas/Core/Map_Big", seaside = "World_Map/Canvas/Core/Radial_Buttons/Seaside";
+        const string part = big + "/Part1";
+
+        // The pack's picture, drawn, the size it was made; the game's parts there but not drawn.
+        string mine = Find(game, big + "/SMSModForge_MapPicture");
+        _out.WriteLine(mine);
+        string sprite = Field(mine, "sprite");
+        Assert.Contains(InGameSuitePacks.World.MapPictureWidth + "x" + InGameSuitePacks.World.MapPictureHeight, sprite);
+        Assert.EndsWith("enabled True", sprite);
+        string gamePart = Field(Find(game, part), "sprite");
+        Assert.DoesNotContain("(none)", gamePart);   // control: the game's part has its picture
+        Assert.EndsWith("enabled False", gamePart);
+        // Laid where the game's parts were: the same order and its own fade, set as theirs.
+        Assert.Equal(Regex.Match(gamePart, @"order -?\d+").Value, Regex.Match(sprite, @"order -?\d+").Value);
+
+        // A district's own picture (Arco's visual round 2, MA3): Seaside's part draws the pack's picture, stretched
+        // over the space the game's art took (304 x 210 at 100 a unit), one order over the whole picture. Control: the
+        // part beside it keeps the game's art, hidden under the whole picture.
+        string seaside1 = Find(game, big + "/" + InGameSuitePacks.World.SeasidePart);
+        _out.WriteLine(seaside1);
+        string seaSprite = Field(seaside1, "sprite");
+        Assert.StartsWith(InGameSuitePacks.World.SeasidePicture + " " + InGameSuitePacks.World.SeasidePictureWidth + "x" + InGameSuitePacks.World.SeasidePictureHeight, seaSprite);
+        Assert.EndsWith("enabled True", seaSprite);
+        Assert.Equal("Sliced 3.04x2.1", Field(seaside1, "draw"));
+        Assert.Equal(int.Parse(Regex.Match(sprite, @"order (-?\d+)").Groups[1].Value) + 1, int.Parse(Regex.Match(seaSprite, @"order (-?\d+)").Groups[1].Value));
+        Assert.DoesNotContain(InGameSuitePacks.World.SeasidePicture, gamePart);
+        Assert.StartsWith("Simple", Field(Find(game, part), "draw"));
+
+        // The fade: the pack's length on the game's parts and on the picture. Control: the game's is 1.
+        string fade = "fadeDuration=" + InGameSuitePacks.World.MapFade.ToString("0.####", CultureInfo.InvariantCulture) + ";";
+        Assert.Contains(fade, game.Ask("fields FadeInAlpha " + part) + ";");
+        Assert.Contains(fade, game.Ask("fields FadeInAlpha " + big + "/SMSModForge_MapPicture") + ";");
+        Assert.DoesNotContain("fadeDuration=1;", game.Ask("fields FadeInAlpha " + part) + ";");
+
+        // The rings' radius, and a ring laid out round it. Control: the game's is 100.
+        string ring = game.Ask("fields ArrangeInCircle " + seaside);
+        _out.WriteLine(ring);
+        Assert.Contains("radius=" + InGameSuitePacks.World.MapRingRadius.ToString("0.####", CultureInfo.InvariantCulture) + ";", ring + ";");
+        Assert.DoesNotContain("radius=100;", ring + ";");
+        var (bx, by) = XY(Field(Find(game, seaside + "/Beach"), "local"));
+        Near(InGameSuitePacks.World.MapRingRadius, (float)Math.Sqrt(bx * bx + by * by), "the Beach button's distance from its ring's middle", within: 0.5f);
+
+        // A ring restyled in the UI tab: the pack's own button in it is restyled with it, its words still the pack's.
+        // Controls: the game's button the pack restyled has the tint (the restyle is in), one in a ring it left alone has not.
+        string tint = "colour " + InGameSuitePacks.World.RingTint.Substring(0, 7);
+        Assert.Contains(tint + ";", game.Ask("image-info " + seaside + "/Beach") + ";");
+        Assert.Contains(tint + ";", game.Ask("image-info " + seaside + "/" + InGameSuitePacks.World.Room) + ";");
+        Assert.Contains("'Map Room'", Field(Find(game, seaside + "/" + InGameSuitePacks.World.Room + "/Text (TMP)"), "text"));
+        Assert.DoesNotContain(tint + ";", game.Ask("image-info World_Map/Canvas/Core/Radial_Buttons/Shopside/Mall") + ";");
+    }
+
+    [Fact]
+    public void B10_The_games_own_map_buttons_are_as_the_pack_leaves_them()
+    {
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.World.Id, map = "World_Map", core = "World_Map/Canvas/Core/", rings = core + "Radial_Buttons/", districts = core + "District_Buttons/";
+        const string hospital = "Events_6[hospital-unlocked]", farm = "Milking Save[bafarm-unlocked]";
+        string Get(string variable) => game.Ask("gget " + variable).Split('=').Last().Trim();
+
+        // As built, before the map is opened. A district moved and renamed, beside one left alone.
+        var suburbs = Rendering.GameMapButtons.Find(GameMapButtonDef.Districts + "Suburbs")!;
+        string moved = Find(game, districts + "Suburbs"), kept = Find(game, districts + "Downtown");
+        _out.WriteLine(moved + "\n" + kept);
+        var (mx, my) = XY(Field(moved, "local"));
+        var (kx, ky) = XY(Field(kept, "local"));
+        var downtown = Rendering.GameMapButtons.Find(GameMapButtonDef.Districts + "Downtown")!;
+        Near(-300 - suburbs.X, mx - (kx - downtown.X) - suburbs.X, "Suburbs moved across", within: 0.5f);
+        Near(40 - suburbs.Y, my - (ky - downtown.Y) - suburbs.Y, "Suburbs moved up", within: 0.5f);
+        Assert.Contains("'Old Town'", Field(Find(game, districts + "Suburbs/Text (TMP)"), "text"));
+        Assert.DoesNotContain("Old Town", Field(Find(game, districts + "Downtown/Text (TMP)"), "text"));
+        Assert.StartsWith("False/", Field(Find(game, districts + "Plainview"), "active"));
+        Assert.StartsWith("True/", Field(kept, "active"));
+        Assert.StartsWith("True/", Field(Find(game, districts + "Canyon"), "active"));   // the game has it off
+
+        // The picture, untinted; the one beside it keeps the game's.
+        string mine = game.Ask("image-info " + rings + "Shopside/Gasstation"), games = game.Ask("image-info " + rings + "Shopside/Mall");
+        _out.WriteLine(mine + "\n" + games);
+        Assert.Contains("sprite " + InGameSuitePacks.World.MapButtonPicture + " rect 64x48", mine);
+        Assert.Contains("colour #FFFFFF", mine);
+        Assert.DoesNotContain(InGameSuitePacks.World.MapButtonPicture, games);
+        Assert.Contains("'Fuel Stop'", Field(Find(game, rings + "Shopside/Gasstation/Text (TMP)"), "text"));
+
+        string hospitalWas = Get(hospital), farmWas = Get(farm);
+        game.Ask($"pset {id} trailOk false");
+        Travel(game, "vanilla:" + InGameSuitePacks.World.Store, InGameSuitePacks.World.Store);
+        try
+        {
+            // Both locked in the game's story; the pack lifts one lock.
+            game.Ask($"gset {hospital} false");
+            game.Ask($"gset {farm} false");
+            game.Ask($"set-active {map} true");
+            game.Ask("wait 1.5", 10);
+            string Open(string ring)
+            {
+                game.Ask($"set-active {rings}{ring} true");
+                game.Ask("wait 0.6", 10);
+                string on = game.Ask("children " + rings + ring);
+                _out.WriteLine(ring + ": " + on);
+                return on;
+            }
+            void Close(string ring) => game.Ask($"set-active {rings}{ring} false");
+
+            string inDowntown = Open("Downtown");
+            Assert.Contains("Hospital", inDowntown);
+            Assert.Contains("Home", inDowntown);
+            Assert.DoesNotContain("Streets", inDowntown);
+            // The ring closed up where Streets was: three buttons left, the second a third of the way round.
+            var (hx, hy) = XY(Field(Find(game, rings + "Downtown/Hospital"), "local"));
+            Near(120, (float)(Math.Atan2(hy, hx) * 180 / Math.PI), "the Hospital button's angle", within: 1f);
+            Close("Downtown");
+            // Control: the one whose lock the pack leaves is locked.
+            Assert.DoesNotContain("Farm", Open("Plainview"));
+            Close("Plainview");
+            // Foundry's Harbor has a lock too, on a variable the game no longer has: it is never locked.
+            Assert.Contains("Harbor", Open("Foundry"));
+            Close("Foundry");
+
+            // Gated by the pack, and back once its condition holds.
+            Assert.DoesNotContain("Trail", Open("Evergreen"));
+            game.Ask($"pset {id} trailOk true");
+            Assert.True(ActiveSoon(game, rings + "Evergreen/Trail", true), "The Trail button stayed away once its condition held.");
+            Close("Evergreen");
+
+            // First in its ring (at the right), and it goes to the pack's place with the track.
+            Open("Shopside");
+            var (gx, gy) = XY(Field(Find(game, rings + "Shopside/Gasstation"), "local"));
+            Near(0, (float)(Math.Atan2(gy, gx) * 180 / Math.PI), "the first button's angle", within: 1f);
+            string track = InGameCheckPacksTests.ControlTrack;
+            Assert.Contains(track + "=off", game.Ask("music " + track));
+            game.Ask("press " + rings + "Shopside/Gasstation");
+            Arrived(game, "_" + InGameSuitePacks.World.RoomObject, "pressing Fuel Stop");
+            Assert.Contains(track + "=on", game.Ask("music " + track));
+
+            // The game's own journey, with a track of the pack's choosing (which puts the game's music back).
+            game.Ask($"set-active {map} true");
+            game.Ask("wait 1.5", 10);
+            Open("Evergreen");
+            game.Ask("press " + rings + "Evergreen/Trail");
+            Arrived(game, Rendering.GameMapButtons.Find(GameMapButtonDef.Rings + "Evergreen/Trail")!.Level!, "pressing Trail");
+            string after = game.Ask("music " + track + "," + VanillaMusic.Default);
+            _out.WriteLine(after);
+            Assert.Contains(track + "=off", after);
+            Assert.Contains(VanillaMusic.Default + "=on", after);
+        }
+        finally
+        {
+            game.Ask($"gset {hospital} {hospitalWas.ToLowerInvariant()}");
+            game.Ask($"gset {farm} {farmWas.ToLowerInvariant()}");
+            game.Ask($"pset {id} trailOk false");
+            game.Ask($"set-active {map} false");
+        }
     }
 
     [Fact]
@@ -917,6 +1083,124 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         finally { Play(game, "closepanel"); }
     }
 
+    /// <summary>What the bridge's <c>scene-show</c> saw since it was last asked: the pink and white flashes'
+    /// peaks, the skip checks, the sounds that started, and the kiss and flash signals heard.</summary>
+    private sealed record ShowSeen(double Pink, double White, int Skips, string[] Sounds, string Signals)
+    {
+        public bool Played(params string[] clips) => Sounds.Any(s => clips.Any(c => s.StartsWith(c + "@", StringComparison.Ordinal)));
+    }
+
+    private ShowSeen SeenOfShow(GameRun game)
+    {
+        string said = game.Ask("scene-show");
+        string signals = game.Ask("signals");
+        _out.WriteLine(said + " | signals " + signals);
+        double Num(string name) => double.Parse(Regex.Match(said, name + @"=([\d.]+)").Groups[1].Value, CultureInfo.InvariantCulture);
+        string list = Regex.Match(said, @"sounds=\[(.*)\]").Groups[1].Value;
+        return new ShowSeen(Num("pink"), Num("white"), (int)Num("skip"),
+                            list.Length == 0 ? Array.Empty<string>() : list.Split(','), signals);
+    }
+
+    [Fact]
+    public void D7_A_scenes_sound_and_effect_play_apart_and_a_silent_scene_with_neither_does_nothing()
+    {
+        if (Off) return;
+        var game = _s.InGame();
+        string[] kisses = SMSModForge.Shared.SceneShow.KissClips;
+        string camera = SMSModForge.Shared.SceneShow.CameraClip;
+        game.Ask("signals");
+        Assert.DoesNotContain("no skip check", game.Ask("scene-show"));
+        // Each scene from a still screen: the last one's flash faded (2.1 s).
+        void Settle()
+        {
+            game.Ask("wait 2.5", 10);
+            SeenOfShow(game);
+        }
+        Settle();
+
+        ShowSeen Pack(string script)
+        {
+            Play(game, script);
+            var seen = SeenOfShow(game);
+            Play(game, "hidescenes");
+            Settle();
+            return seen;
+        }
+        // One of the game's scenes, shown with no conversation on, and the dialogue speed at Skip Until Photo
+        // (3) as it is shown: what the skip check is for is putting it back to Manual (0) at a scene.
+        const string speed = "Core_2[2025dialoguespeed]";
+        string SpeedNow() => game.Ask("gget " + speed).Split('=').Last().Trim();
+        string speedBefore = SpeedNow();
+        string speedAfter = "";
+        ShowSeen Game(string path)
+        {
+            game.Ask("gset " + speed + " 3");
+            game.Ask("set-active " + path + " true");
+            game.Ask("wait 1", 10);
+            var seen = SeenOfShow(game);
+            speedAfter = SpeedNow();
+            game.Ask("set-active " + path + " false");
+            game.Ask("gset " + speed + " " + speedBefore);
+            Settle();
+            return seen;
+        }
+
+        // The control the recorder must see: one of the game's scenes, nobody's change, raising its kiss -
+        // the kiss's pink flash and one of its two sounds, and the skip check, which stops the skipping.
+        var control = Game(InGameSuitePacks.Story.GameSceneControl);
+        Assert.Contains("kiss(ameliastrip)", control.Signals);
+        Assert.True(control.Pink > 0.2, "The game's own kiss showed no pink flash: " + control.Pink);
+        Assert.True(control.Played(kisses), "The game's own kiss played no kiss: " + string.Join(", ", control.Sounds));
+        Assert.True(control.Skips >= 1, "The game's own kiss turned no skip check on.");
+        Assert.Equal("0", speedAfter);
+
+        // And one the pack made Silent: nothing, and the skipping goes on.
+        var silentGame = Game(InGameSuitePacks.Story.GameSceneQuiet);
+        Assert.Equal(0, silentGame.Skips);
+        Assert.Equal(0, silentGame.Pink);
+        Assert.Equal("3", speedAfter);
+
+        // Silent with no effect: nothing at all, as before.
+        var quiet = Pack("showsquiet");
+        Assert.Equal(0, quiet.Pink);
+        Assert.Equal(0, quiet.White);
+        Assert.Equal(0, quiet.Skips);
+        Assert.False(quiet.Played(kisses) || quiet.Played(camera), "The silent scene played: " + string.Join(", ", quiet.Sounds));
+        Assert.DoesNotContain("kiss(", quiet.Signals);
+        Assert.DoesNotContain("flash(", quiet.Signals);
+
+        // The camera's pop with the pink flash: each played on its own, no signal raised (a signal brings its
+        // own sound and flash with it), and the skip check on as the signals turn it on.
+        var parts = Pack("showsparts");
+        Assert.True(parts.Pink > 0.2, "The pink flash did not show: " + parts.Pink);
+        Assert.Equal(0, parts.White);
+        Assert.True(parts.Played(camera), "The camera's pop did not play: " + string.Join(", ", parts.Sounds));
+        Assert.False(parts.Played(kisses), "A kiss played with the camera's pop.");
+        Assert.DoesNotContain("kiss(", parts.Signals);
+        Assert.DoesNotContain("flash(", parts.Signals);
+        Assert.True(parts.Skips >= 1, "The scene turned no skip check on.");
+
+        // A kiss with no flash: the kiss's sound, and the screen left as it is.
+        var noPink = Pack("showsnopink");
+        Assert.True(noPink.Played(kisses), "The kiss did not play: " + string.Join(", ", noPink.Sounds));
+        Assert.Equal(0, noPink.Pink);
+        Assert.Equal(0, noPink.White);
+        Assert.DoesNotContain("kiss(", noPink.Signals);
+
+        // One of the game's scenes keeping its own sound with the camera's flash: its kiss switched off where
+        // it stands, a component playing the parts - its kiss's sound and the white flash, no pink.
+        var gameParts = GameScene(game, InGameSuitePacks.Story.GameSceneParts);
+        Assert.Equal("[kiss off]", gameParts["signals"]);
+        Assert.Contains("PackSceneSignal", gameParts["components"]);
+        var shown = Game(InGameSuitePacks.Story.GameSceneParts);
+        Assert.True(shown.White > 0.5, "The camera's flash did not show: " + shown.White);
+        Assert.Equal(0, shown.Pink);
+        Assert.True(shown.Played(kisses), "The scene's own kiss did not play: " + string.Join(", ", shown.Sounds));
+        Assert.DoesNotContain("kiss(AmeliaBeach)", shown.Signals);
+        Assert.True(shown.Skips >= 1, "The scene turned no skip check on.");
+        Assert.Equal("0", speedAfter);
+    }
+
     // ── E: wallpapers ────────────────────────────────────────────────────
 
     [Fact]
@@ -945,6 +1229,177 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
             Assert.Equal("#E06030FF", Field(Find(game, shown), "texel"));
         }
         finally { game.Ask($"set-active {selection} false"); }
+    }
+
+    [Fact]
+    public void E4_The_games_own_sounds_are_heard_as_the_pack_changes_them()
+    {
+        // 2.0.0 (R4): one softer and higher, one with another recording in its place, one silent; beside one left alone.
+        if (Off) return;
+        var game = _s.InGame();
+        (int Was, double WasPeak, int Frames, double Peak, string Said) Of(string name)
+        {
+            string said = game.Ask("recording " + name);
+            _out.WriteLine(said);
+            var m = System.Text.RegularExpressions.Regex.Match(said, @"game (\d+) frames, peak ([\d.]+).*?\| plays (\d+) frames, peak ([\d.]+)");
+            Assert.True(m.Success, said);
+            static double D(string v) => double.Parse(v, System.Globalization.CultureInfo.InvariantCulture);
+            return ((int)D(m.Groups[1].Value), D(m.Groups[2].Value), (int)D(m.Groups[3].Value), D(m.Groups[4].Value), said);
+        }
+        // The recordings are made as the packs load, over a few frames.
+        game.Ask("wait 1", 10);
+
+        // Half the volume is a quarter of the samples' height, twice the pitch half their number (so the highest may be one of
+        // those passed over). The object of the scene that came with the game's recording has the changed one.
+        var soft = Of("FaucetSound");
+        Assert.InRange(soft.Frames, soft.Was / 2 - 1, soft.Was / 2 + 1);
+        Assert.InRange(soft.Peak, soft.WasPeak * 0.2, soft.WasPeak * 0.25 + 0.001);
+        Assert.Contains("sources with the game's 0, with what plays 1 ", soft.Said);
+        // It stops when the game stops its own: playing until then, gone a moment after.
+        game.Ask("wait 0.5", 10);
+        Assert.Equal("1", game.Ask("recording-playing FaucetSound").Trim());
+        game.Ask("recording-stop FaucetSound");
+        game.Ask("wait 0.5", 10);
+        Assert.Equal("0", game.Ask("recording-playing FaucetSound").Trim());
+        // The pack's own sound of the same name is its own.
+        Assert.Contains("others so named 1, changed 0", soft.Said);
+
+        // Another recording: the pack's half second, at 1.2 of its own level.
+        var toned = Of("Card Play Bonus");
+        Assert.NotEqual(22050, toned.Was);
+        Assert.Equal(22050, toned.Frames);
+        Assert.InRange(toned.Peak, 0.25 * 1.44 - 0.01, 0.25 * 1.44 + 0.01);
+
+        var quiet = Of("Rip Paper 03");
+        Assert.Equal(quiet.Was, quiet.Frames);
+        Assert.True(quiet.WasPeak > 0.01);
+        Assert.Equal(0, quiet.Peak);
+
+        // However the game plays it.
+        foreach (var said in new[] { soft.Said, toned.Said, quiet.Said })
+            Assert.Contains("| source plays | resource plays | over a source plays | channel plays, playing True", said);
+
+        // Control: one no pack changes is the game's everywhere.
+        var same = Of("Drink");
+        Assert.Equal((same.Was, same.WasPeak), (same.Frames, same.Peak));
+        Assert.DoesNotContain("pack:", same.Said);
+        Assert.Contains("pack:", soft.Said);
+    }
+
+    [Fact]
+    public void E5_The_games_own_tracks_play_as_the_pack_changes_them()
+    {
+        // 2.0.0 (R4): how loud, how fast, its fades, where it loops; beside one left alone, and one another pack has its own in place of.
+        if (Off) return;
+        var game = _s.InGame();
+        const string swapped = InGameCheckPacksTests.SwappedTrack;
+        string Recording(string track) => VanillaMusic.RecordingOf(track)!;
+        game.Ask("wait 1", 10);     // the loop's part is made over a few frames
+        string said = game.Ask($"music HarborMusic,Driving,News,Badlands,Mafia,{swapped}");
+        _out.WriteLine(said);
+        string Of(string track) => said.Split("; ").Single(s => s.StartsWith(track + "=", StringComparison.Ordinal));
+        Assert.Contains($"clip {Recording("HarborMusic")} volume 0.6 speed 1.25 loop True", Of("HarborMusic"));
+        Assert.EndsWith("fades 2/1.5", Of("HarborMusic"));
+        Assert.Contains("volume 1 gain 1.5 loop True", Of("Driving"));      // 0.75 of the game's, twice
+        Assert.Contains($"clip {Recording("News")} (pack:{InGameSuitePacks.Story.Id}) volume 0.25 loop True", Of("News"));
+        Assert.Contains($"clip {Recording("Badlands")} volume 0.4 loop False", Of("Badlands"));
+        // (gain 1 is what the pack's own track leaves of the change's: nothing.)
+        Assert.Matches($@"clip Swap volume {InGameCheckPacksTests.SwapVolume.ToString("0.###", CultureInfo.InvariantCulture)} (gain 1 )?loop True", Of(swapped));
+        // Control: one no pack changes is the game's.
+        Assert.Contains($"clip {Recording("Mafia")} volume 0.4 loop True", Of("Mafia"));
+        Assert.DoesNotContain("fades", Of("Mafia"));
+
+        // Played as the game plays one, by turning its object on: it comes up over its two seconds, and gets through a quarter
+        // more of its recording than the clock does. The one left alone is at its level at once and keeps the clock's time.
+        double Number(string answer, string after) => double.Parse(System.Text.RegularExpressions.Regex.Match(answer, after + @" ([\d.]+)").Groups[1].Value, CultureInfo.InvariantCulture);
+        (double First, double Later, double Speed) Play(string track)
+        {
+            game.Ask($"set-active {MusicSwitchPath}/{track} true");
+            try
+            {
+                string first = game.Ask("music " + track);
+                game.Ask("wait 2.5", 10);
+                string from = game.Ask("music " + track);
+                var clock = System.Diagnostics.Stopwatch.StartNew();
+                game.Ask("wait 4", 10);
+                string to = game.Ask("music " + track);
+                double seconds = clock.Elapsed.TotalSeconds;
+                _out.WriteLine($"{first} | {from} | {to} | {seconds:0.00} s");
+                Assert.Contains("playing True", to);
+                return (Number(first, "volume"), Number(to, "volume"), (Number(to, " at") - Number(from, " at")) / seconds);
+            }
+            finally { game.Ask($"set-active {MusicSwitchPath}/{track} false"); }
+        }
+        var harbor = Play("HarborMusic");
+        var mafia = Play("Mafia");
+        Assert.InRange(harbor.First, 0, 0.3);
+        Assert.Equal(0.6, harbor.Later, 2);
+        Assert.InRange(harbor.Speed, 1.2, 1.3);
+        Assert.Equal(0.4, mafia.First, 2);
+        Assert.InRange(mafia.Speed, 0.96, 1.04);
+    }
+
+    [Fact]
+    public void E3_The_games_own_wallpapers_are_as_the_pack_leaves_them()
+    {
+        // 2.0.0 (R4): a picture, never offered, offered when, and the game's lock lifted; beside two left alone.
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.Story.Id, selection = "9_MainCanvas/Wallpaperselection", list = selection + "/UI_Core/List";
+        const string first = "Mainstory[M-Stage-2-nude]", second = "Mainstory[M-Stage-4-sex]";
+        string Button(int n) => $"{list}/WallpaperButton ({n})";
+        string Shown(int n) => $"9_MainCanvas/Desktop/Wallpaper/Wallpaper ({n})";
+        string Get(string variable) => game.Ask("gget " + variable).Split('=').Last().Trim();
+
+        // As built: its picture on the desktop and on its button, the one beside it the game's.
+        Assert.Equal("#2060C0FF", Field(Find(game, Shown(1)), "texel"));
+        Assert.Equal("#2060C0FF", Field(Find(game, Button(1)), "texel"));
+        Assert.NotEqual("#2060C0FF", Field(Find(game, Shown(4)), "texel"));
+
+        // The list as the game opens it: every button on, then the locked ones off by their own script.
+        Dictionary<int, bool> Offered(bool wallOk)
+        {
+            game.Ask($"pset {id} wallOk " + (wallOk ? "true" : "false"));
+            game.Ask($"set-active {selection} true");
+            try
+            {
+                game.Ask("wait 1", 10);
+                var on = new[] { 0, 1, 2, 3, 4, 5, 6 }.ToDictionary(n => n, n => Field(Find(game, Button(n)), "active").StartsWith("True", StringComparison.Ordinal));
+                _out.WriteLine($"wallOk {wallOk}: " + string.Join(", ", on.Select(p => $"{p.Key} {(p.Value ? "offered" : "-")}")));
+                return on;
+            }
+            finally { game.Ask($"set-active {selection} false"); }
+        }
+        string was5 = Get(first), was6 = Get(second), chosen = Get("Core[Wallpaper]");
+        try
+        {
+            game.Ask($"gset {first} false");
+            game.Ask($"gset {second} false");
+            var locked = Offered(wallOk: false);
+            Assert.True(locked[0] && locked[1] && locked[4], "One that was left alone, or only given a picture, is not offered.");
+            Assert.False(locked[2], "The one never offered is offered.");
+            Assert.False(locked[3], "The one whose conditions fail is offered.");
+            Assert.True(locked[5], "The one whose lock is lifted is not offered.");
+            Assert.False(locked[6], "Control: the game's own lock does nothing.");
+
+            game.Ask($"gset {second} true");
+            var open = Offered(wallOk: true);
+            Assert.True(open[3], "The one whose conditions pass is not offered.");
+            Assert.True(open[6], "Control: the game's own lock does not open.");
+            Assert.False(open[2], "The one never offered is offered.");
+
+            // Chosen as any other: the game's number for it, and its place on the desktop.
+            game.Ask($"set-active {selection} true");
+            try { game.Ask("wait 0.5", 10); game.Ask("press " + Button(1)); game.Ask("wait 0.5", 10); }
+            finally { game.Ask($"set-active {selection} false"); }
+            Assert.Equal(1, (int)double.Parse(Get("Core[Wallpaper]"), CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            game.Ask($"gset {first} {was5}");
+            game.Ask($"gset {second} {was6}");
+            game.Ask($"gset Core[Wallpaper] {chosen}");
+        }
     }
 
     // ── F: the pack's own screens ────────────────────────────────────────
@@ -1915,6 +2370,126 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         game.Ask("wait-dialogue-end 10", 20);
     }
 
+    /// <summary>What a <c>listen</c> heard with each source's volume as it was then (the .tsv's third column).</summary>
+    private static List<(double T, string Source, double Volume, double Peak, double Hz)> HeardAtVolume(GameRun game, string name)
+        => File.ReadAllLines(Path.Combine(game.BridgeFolder, "listen-" + name + ".tsv")).Skip(1)
+               .Select(row => row.Split('\t'))
+               .Select(c => (double.Parse(c[0], CultureInfo.InvariantCulture), c[1], double.Parse(c[2], CultureInfo.InvariantCulture),
+                             double.Parse(c[3], CultureInfo.InvariantCulture), double.Parse(c[5], CultureInfo.InvariantCulture)))
+               .ToList();
+
+    [Fact]
+    public void L3_A_track_loops_only_its_part_after_the_intro_fades_over_the_music_before_and_plays_in_place_of_one_of_the_games()
+    {
+        if (Off) return;
+        var game = _s.InGame();
+        const string swapped = InGameCheckPacksTests.SwappedTrack;
+        SeeConversationsThrough(game);
+        game.Ask("wait 1.5", 10);       // any conversation's closing fade
+
+        // As built: the game's tracks carry the pack tracks' sounds, at their volume; the game's Beach keeps its
+        // recording (the control); the hum carries its fades.
+        const string control = InGameCheckPacksTests.ControlTrack;
+        string built = game.Ask($"music {swapped},LoopWhole,FadeUp,{VanillaMusic.Default},{control}");
+        _out.WriteLine(built);
+        Assert.Matches($"{swapped}=off clip Swap volume 0.6 (gain 1 )?loop True", built);
+        Assert.Matches(VanillaMusic.Default + @"=\w+ clip Hold ", built);
+        Assert.Contains($"{control}=off clip {VanillaMusic.RecordingOf(control)} ", built);
+        Assert.Matches(@"FadeUp=off clip FadeUp volume [\d.]+ loop True playing False at 0 fades 2/1\.5", built);
+        double Base(string track) => double.Parse(System.Text.RegularExpressions.Regex.Match(built, track + @"=\w+ clip \S+ volume ([\d.]+)").Groups[1].Value,
+                                                  CultureInfo.InvariantCulture);
+        double wholeBase = Base("LoopWhole"), humBase = Base("FadeUp");
+
+        game.Ask("mute off");
+        try { game.Send(60, "listen 27 suiteloops", "dialogue gamecheck loops"); }
+        finally { game.Ask("mute on"); }
+        var rows = HeardAtVolume(game, "suiteloops");
+        List<(double T, string Source, double Volume, double Peak, double Hz)> Of(string track, string clip)
+            => rows.Where(r => r.Source == MusicSwitchPath + "/" + track + " " + clip).OrderBy(r => r.T).ToList();
+        var part = Of("LoopPart", "LoopPart");
+        var whole = Of("LoopWhole", "LoopWhole");
+        var hum = Of("FadeUp", "FadeUp");
+        var swap = Of(swapped, "Swap");
+        var music = rows.Where(r => r.Source.StartsWith(MusicSwitchPath + "/" + VanillaMusic.Default + " ", StringComparison.Ordinal)).OrderBy(r => r.T).ToList();
+        var beach = rows.Where(r => r.Source.StartsWith(MusicSwitchPath + "/" + control + " ", StringComparison.Ordinal)).OrderBy(r => r.T).ToList();
+        foreach (var (what, list) in new[] { ("LoopPart", part), ("LoopWhole", whole), ("FadeUp", hum), (swapped, swap), ("Music", music), (control, beach) })
+            _out.WriteLine(what + ": " + (list.Count == 0 ? "nothing" : $"{list[0].T:0.00} to {list[^1].T:0.00} s, {list.Count} rows, clips {string.Join("/", list.Select(r => r.Source).Distinct())}"));
+        Assert.NotEmpty(part);
+        Assert.NotEmpty(whole);
+        Assert.NotEmpty(hum);
+        Assert.NotEmpty(swap);
+        Assert.NotEmpty(music);
+        Assert.NotEmpty(beach);
+
+        // Which of the recording's three parts a row is: by its pitch, the nearest of the three.
+        double[] tones = { InGameCheckPacksTests.LoopIntroHz, InGameCheckPacksTests.LoopPartHz, InGameCheckPacksTests.LoopEndHz };
+        double Tone(double hz) => tones.OrderBy(f => Math.Abs(Math.Log(Math.Max(hz, 1) / f))).First();
+        double Share(IEnumerable<(double T, string Source, double Volume, double Peak, double Hz)> list, double from, double to, double hz)
+        {
+            var inside = list.Where(r => r.T > from && r.T < to).ToList();
+            Assert.True(inside.Count > 3, $"Too little heard between {from:0.00} and {to:0.00} s to tell its pitch.");
+            return inside.Count(r => Tone(r.Hz) == hz) / (double)inside.Count;
+        }
+        void Says(double share, string what) { _out.WriteLine($"{what}: {share:P0}"); Assert.True(share >= 0.8, $"{what}: only {share:P0} of the rows."); }
+
+        // The part that loops: the intro once, then the middle over and over - never the end - for the line's
+        // five seconds.
+        double p0 = part[0].T, p1 = part[^1].T;
+        Says(Share(part, p0 + 0.1, p0 + 0.85, tones[0]), "LoopPart's first second is its intro");
+        Says(Share(part, p0 + 1.2, p1 - 0.1, tones[1]), "LoopPart after its intro is its middle");
+        Assert.True(p1 - p0 > 4, $"LoopPart played {p1 - p0:0.00} s, not round its loop.");
+        Assert.DoesNotContain(part, r => Tone(r.Hz) == tones[2]);
+
+        // The control: the same recording looping whole reaches its end, and goes back to its start.
+        double w0 = whole[0].T;
+        Says(Share(whole, w0 + 2.15, w0 + 2.85, tones[2]), "LoopWhole's third second is its end");
+        Says(Share(whole, w0 + 3.15, w0 + 3.85, tones[0]), "LoopWhole after its end is its start again");
+        // ...and, switched to with no fade of its own, the music before it stops at once.
+        Assert.True(p1 < w0 + 0.15, $"LoopPart was still heard {p1 - w0:0.00} s after LoopWhole came on.");
+        Assert.All(whole.Where(r => r.T < hum[0].T - 0.1), r => Assert.Equal(wholeBase, r.Volume, 2));
+
+        // The hum comes up over its two seconds while LoopWhole goes down over the hum's one and a half, then off.
+        double f0 = hum[0].T;
+        double VolumeAt(List<(double T, string Source, double Volume, double Peak, double Hz)> list, double t)
+            => list.OrderBy(r => Math.Abs(r.T - t)).First().Volume;
+        double humHalf = VolumeAt(hum, f0 + 1.0) / humBase, wholeHalf = VolumeAt(whole, f0 + 0.75) / wholeBase;
+        double full = hum.First(r => r.Volume >= 0.97 * humBase).T - f0, gone = whole[^1].T - f0;
+        _out.WriteLine($"hum at 1 s {humHalf:0.00} of its volume, full after {full:0.00} s; LoopWhole at 0.75 s {wholeHalf:0.00}, last heard {gone:0.00} s");
+        Assert.InRange(humHalf, 0.3, 0.7);
+        Assert.InRange(full, 1.6, 2.4);
+        Assert.InRange(wholeHalf, 0.3, 0.7);
+        Assert.InRange(gone, 1.1, 1.7);
+        Assert.Equal(humBase, hum.Where(r => r.T > f0 + 2.2).Average(r => r.Volume), 2);
+
+        // The game's track plays the pack track's sound at its volume, looping only its middle too.
+        double k0 = swap[0].T, k1 = swap[^1].T;
+        Assert.All(swap, r => Assert.Equal(InGameCheckPacksTests.SwapVolume, r.Volume, 2));
+        Says(Share(swap, k0 + 0.1, k0 + 0.85, tones[0]), $"{swapped}'s first second is the intro");
+        Says(Share(swap, k0 + 1.2, k1 - 0.1, tones[1]), $"{swapped} after the intro is the middle");
+        Assert.DoesNotContain(swap, r => Tone(r.Hz) == tones[2]);
+        Assert.True(hum[^1].T < k0 + 0.15, $"The hum was still heard {hum[^1].T - k0:0.00} s after {swapped} came on.");
+        // The game's Music sets one of its own songs each time it comes on: switched to, it still plays the pack's
+        // tone, at its pitch, and never a moment of the game's song.
+        Assert.All(music, r => Assert.EndsWith(" Hold", r.Source));
+        var held = music.Where(r => r.T > k1 + 0.1 && r.Peak > 0.5 * music.Max(m => m.Peak)).ToList();
+        Assert.True(held.Count > 3, $"The game's Music was hardly heard after {swapped}: {held.Count} rows.");
+        Ratio(InGameCheckPacksTests.HoldHz, held.Average(r => r.Hz), "the game's Music's pitch");
+        Assert.True(swap[^1].T < held[0].T + 0.15, $"{swapped} was still heard {swap[^1].T - held[0].T:0.00} s after the game's Music came on.");
+        // The control: the game's Beach, which nothing replaces, switched to last, plays its own song.
+        Assert.All(beach, r => Assert.EndsWith(" " + VanillaMusic.RecordingOf(control), r.Source));
+        Assert.Contains(beach, r => r.T > held[^1].T - 0.15);
+
+        // A track faded down and off is put back to its volume for the next time.
+        game.Ask("wait-dialogue-end 10", 20);
+        string after = game.Ask("music LoopWhole,FadeUp");
+        _out.WriteLine(after);
+        Assert.Contains("LoopWhole=off clip LoopWhole volume " + wholeBase.ToString("0.###", CultureInfo.InvariantCulture) + " ", after);
+        Assert.Contains("FadeUp=off clip FadeUp volume " + humBase.ToString("0.###", CultureInfo.InvariantCulture) + " ", after);
+    }
+
+    /// <summary>The game's music player, the parent every track's listen label starts with.</summary>
+    private const string MusicSwitchPath = "12_AudioPlayer";
+
     // ── M: transitions and Wait ──────────────────────────────────────────
 
     [Fact]
@@ -1954,15 +2529,24 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
 
     // ── N: actions on a place's objects ──────────────────────────────────
 
-    [Fact]
-    public void N1_A_line_moves_fades_repaints_shows_and_spins_a_places_objects_and_puts_them_back()
+    private const string StageLevel = "5_Levels/*_" + InGameSuitePacks.Steps.StageObject;
+
+    private void TravelToStage(GameRun game)
+        => Travel(game, "pack:" + InGameSuitePacks.Steps.Id + "." + InGameSuitePacks.Steps.Stage, "_" + InGameSuitePacks.Steps.StageObject);
+
+    /// <summary>The first as a pack exported before 2.0.0 does it, with the four actions there were; the second with what they
+    /// become when the editor opens such a pack. Both are held to the same.</summary>
+    [Theory]
+    [InlineData(InGameSuitePacks.World.Id)]
+    [InlineData(InGameSuitePacks.Steps.Id)]
+    public void N1_A_line_moves_fades_repaints_shows_and_spins_a_places_objects_and_puts_them_back(string id)
     {
         if (Off) return;
         var game = _s.InGame();
-        const string id = InGameSuitePacks.World.Id;
+        string RoomLevel = id == InGameSuitePacks.Steps.Id ? StageLevel : InGameSuiteTests.RoomLevel;
         // In the room: a move or a spin happens while its level is up (they
         // run on the objects' own frames, which an unseen room does not have).
-        TravelToRoom(game);
+        if (id == InGameSuitePacks.Steps.Id) TravelToStage(game); else TravelToRoom(game);
         // Control: as built, before any action.
         Assert.Equal("#FFCC00FF", Field(Find(game, RoomLevel + "/Hidden"), "texel"));
         Assert.StartsWith("False/", Field(Find(game, RoomLevel + "/Hidden"), "active"));
@@ -1994,13 +2578,15 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         Near(still1, float.Parse(Field(Find(game, RoomLevel + "/Holder"), "rotz"), CultureInfo.InvariantCulture), "the stopped spin", 0.5f);
     }
 
-    [Fact]
-    public void N2_A_line_sets_an_objects_own_position_and_size_eased_and_lets_go_of_a_held_one()
+    [Theory]
+    [InlineData(InGameSuitePacks.World.Id)]
+    [InlineData(InGameSuitePacks.Steps.Id)]
+    public void N2_A_line_sets_an_objects_own_position_and_size_eased_and_lets_go_of_a_held_one(string id)
     {
         if (Off) return;
         var game = _s.InGame();
-        const string id = InGameSuitePacks.World.Id;
-        TravelToRoom(game);
+        string RoomLevel = id == InGameSuitePacks.Steps.Id ? StageLevel : InGameSuiteTests.RoomLevel;
+        if (id == InGameSuitePacks.Steps.Id) TravelToStage(game); else TravelToRoom(game);
         string inner = RoomLevel + "/Holder/Inner";
         // Control: as built - its own size, and somewhere other than where
         // the line puts it (a place converts its objects' positions as it is
@@ -2035,6 +2621,58 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
 
     // ── W: what a save keeps (last: it loads the save again) ─────────────
 
+    /// <summary>The test copy's saves (it saves as "Starmaker Tests": see Tools/Game).</summary>
+    private static string Saves => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "Low",
+                                                "Arvus Games", "Starmaker Tests", "Saves");
+
+    private static string SlotFolder(int slot) => Path.Combine(Saves, "NANOSAVE_" + slot.ToString("D4", CultureInfo.InvariantCulture));
+
+    private static string PackFile(int slot, string id) => Path.Combine(SlotFolder(slot), "SMSModForge_" + id + ".json");
+
+    /// <summary>Until the game has written the slot's save since <paramref name="since"/>.</summary>
+    private static void UntilSaved(GameRun game, int slot, DateTime since, double seconds = 15)
+    {
+        string save = Path.Combine(SlotFolder(slot), "SAVE.GZ");
+        var deadline = DateTime.Now.AddSeconds(seconds);
+        while (!(File.Exists(save) && File.GetLastWriteTime(save) > since))
+        {
+            if (DateTime.Now > deadline) throw new XunitException($"The game did not save slot {slot}.");
+            game.Ask("wait 0.5", 10);
+        }
+    }
+
+    /// <summary>The save menu, opened as a player opens it: the top bar's buttons show as the mouse nears the top
+    /// of the screen (set on here), then its save button - once the game's conversations are through and its
+    /// bar is back (a place's own talk can start a few seconds after another ends: the kitchen's does). A menu
+    /// still open from the save before is used as it is: the game leaves it open after a save, with the top bar
+    /// hidden under it (measured, 2026-12-10).</summary>
+    private void OpenSaveMenu(GameRun game)
+    {
+        if (SaveMenuOpen(game)) return;
+        var deadline = DateTime.Now.AddSeconds(30);
+        while (true)
+        {
+            SeeConversationsThrough(game);
+            try
+            {
+                game.Ask("set-active 9_MainCanvas/OtherHud/TopUIBar/List true");
+                game.Ask("press 9_MainCanvas/OtherHud/TopUIBar/List/saveandload/Image (2)");
+                break;
+            }
+            catch (BridgeError) when (DateTime.Now < deadline) { game.Ask("wait 1", 10); }
+        }
+        var open = DateTime.Now.AddSeconds(8);
+        while (!SaveMenuOpen(game) && DateTime.Now < open) game.Ask("wait 0.5", 10);
+        Assert.True(SaveMenuOpen(game), "The save menu did not open.");
+    }
+
+    /// <summary>The save menu is up: its new-save row's button is on (find-all sees objects that are off too).</summary>
+    private static bool SaveMenuOpen(GameRun game)
+    {
+        try { return game.Ask("find NanoSave/Content/Content/List/Viewport/Content/EmptySaveSlot(Clone)/Button").Contains("active True/True", StringComparison.Ordinal); }
+        catch (BridgeError) { return false; }
+    }
+
     [Fact]
     public void W1_A_night_keeps_the_packs_saved_variables_and_a_load_brings_back_exactly_what_the_night_kept()
     {
@@ -2053,11 +2691,29 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         game.Ask($"pset {id} dayTurned false");
         game.Ask("wait 1", 10);
         Assert.Equal("false", game.PackVar(id, "dayTurned"));
+        // A Friday, as a week of play leaves it (the game's week has five days:
+        // its Day 6 is put back to 1). The night goes to Monday, when the game
+        // saves twice: the morning's slot 1, and the week's slot 2 two seconds on
+        // (SAVE_SYSTEM.md).
+        _out.WriteLine("the test save's weekday: " + game.Ask("get Day"));
+        game.Ask("set Day 5");
+        // And the pack's record of its weekday says Monday, as a pack whose day
+        // last turned on a Monday keeps it. Until 2.0.0 that was the record: the
+        // night to Monday read as a day already turned, and the pack kept the
+        // whole of Friday's values (measured: dailyCount stayed 5). Now the
+        // game's own count of days decides, which a night moves on by one.
+        game.Ask($"pset {id} __lastRefreshDay 1");
+        int daysBefore = DaysPassed(game);
+        // Control: no slot 2 yet. Slot 1 may already hold the pack's file: since 2.0.0 every save keeps the
+        // packs, and an earlier check saves there from the menu (Q7, the PC's wallpaper through a save). So the
+        // file read after the night must be one the night wrote - and it is held to its time below.
+        Assert.False(Directory.Exists(SlotFolder(2)), "The test save already has a slot 2.");
+        var night = DateTime.Now;
 
-        // The night, as a player has it: to bed, the payout confirmed, the
-        // morning chosen - and the game saves, which is when a pack's
-        // variables are committed (the only time they are).
+        // The night, as a player has it: to bed, Friday's weekend spent at home,
+        // the payout confirmed, the morning chosen - and the game saves.
         game.Ask("press 5_Levels/5_MyRoom/PlayerRoom_ButtonCanvas/Player_Room_Buttons/SleepButton");
+        PressWhenShown(game, "Stay");
         PressWhenShown(game, "Confirm");
         // The morning's question arrives with a fade, and a click during it goes
         // nowhere: once it has settled, Relax - again if the night does not go
@@ -2079,21 +2735,45 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
 
         // A new day: what refreshes daily is back to its default, a rule for
         // the day's turn has run, and what does not refresh is as it was.
+        Assert.Equal("Day = 1", game.Ask("get Day"));
+        int daysAfter = DaysPassed(game);
+        Assert.Equal(daysBefore + 1, daysAfter);
         Assert.Equal("0", game.PackVar(id, "dailyCount"));
         Assert.Equal("true", VarSoon(game, id, "dayTurned", "true"));
         Assert.Equal("7", game.PackVar(id, "keptNumber"));
 
-        // On disk, in the test save: what is kept, and only that.
-        string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData) + "Low",
-                                   "Arvus Games", "Starmaker Tests", "Saves", "NANOSAVE_0001", "SMSModForge_" + id + ".json");
-        Assert.True(File.Exists(file), "No pack file in the test save's slot 1: " + file);
-        string written = File.ReadAllText(file);
+        // On disk, in the test save: what is kept, and only that - and the
+        // pack's new day, as the game's save has the game's (2.0.0: the morning's
+        // save is written once the pack's day has turned and its rule has run).
+        Assert.True(File.Exists(PackFile(1, id)), "No pack file in the test save's slot 1: " + PackFile(1, id));
+        Assert.True(File.GetLastWriteTime(PackFile(1, id)) > night, "The night did not write the pack's file in slot 1: it is from "
+                    + File.GetLastWriteTime(PackFile(1, id)).ToString("HH:mm:ss", CultureInfo.InvariantCulture));
+        string written = File.ReadAllText(PackFile(1, id));
         _out.WriteLine(written);
         Assert.Contains("\"keptNumber\": \"7\"", written);
-        Assert.DoesNotContain("lostNumber", written);
+        Assert.DoesNotContain("\"lostNumber\": ", written);   // its value; the day it changed is kept all the same
+        Assert.Contains("\"__lastRefreshDaysPassed\": \"" + daysAfter + "\"", written);
+        Assert.Contains("\"__lastRefreshDay\": \"1\"", written);           // still written, for an older ModForge
+        Assert.Contains("\"dailyCount\": \"0\"", written);
+        Assert.Contains("\"dayTurned\": \"true\"", written);
+        // The day each variable last changed (2.0.0): yesterday, also for the one the morning put back to its
+        // default - the daily refresh is no change of the pack's.
+        Assert.Matches(@"\\""keptNumber\\"":\[\d+," + daysBefore + @"\]", written);
+        Assert.Matches(@"\\""dailyCount\\"":\[\d+," + daysBefore + @"\]", written);
+        // Monday's own save, in the slot the game made for it.
+        UntilSaved(game, 2, night);
+        game.Ask("wait 1", 10);
+        string week = File.ReadAllText(PackFile(2, id));
+        Assert.Contains("\"keptNumber\": \"7\"", week);
+        Assert.Contains("\"__lastRefreshDaysPassed\": \"" + daysAfter + "\"", week);
+        Assert.Contains("\"__lastRefreshDay\": \"1\"", week);
 
-        // A change after the night is not kept: nothing commits it.
+        // A change after the night is not kept: no save was made since.
+        Assert.Equal("true", VarSoon(game, id, "aDayLater", "true"));
         game.Ask($"pset {id} keptNumber 9");
+        game.Ask($"pset {id} aDayLater false");
+        game.Ask("wait 1", 10);
+        Assert.Equal("false", game.PackVar(id, "aDayLater"));   // changed today: a day later no more
 
         game.Ask("load");
         game.Ask("wait-ingame 150", 180);
@@ -2105,6 +2785,8 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         Assert.Contains("a", game.PackVar(id, "keptList"));
         Assert.Contains("b", game.PackVar(id, "keptList"));
         Assert.Equal("0", game.PackVar(id, "lostNumber"));        // control: not one a save keeps
+        // The save loaded remembers the day it changed, not the change made since.
+        Assert.Equal("true", VarSoon(game, id, "aDayLater", "true"));
     }
 
     [Fact]
@@ -2131,6 +2813,348 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
             game.Ask("warning go-on");
         game.Ask("wait 2", 10);
         Assert.Equal("yes", game.PackVar(id, "exportedAgain"));
+    }
+
+    [Fact]
+    public void W3_A_save_from_the_menu_away_from_the_bedroom_keeps_the_packs_as_they_are_at_that_moment()
+    {
+        // 2.0.0 (SAVE_SYSTEM.md): every save the game makes writes its live state, and an overwrite from the save
+        // menu works from any place. Until then ModForge refused one away from the bedroom - the slot kept the
+        // game's new save beside the pack's old file - and in the bedroom copied the last autosave's file, so
+        // everything the packs did since the morning was lost while the game kept its own.
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.Saving.Id;
+        Assert.Contains("\"keptNumber\": \"7\"", File.ReadAllText(PackFile(1, id)));     // the night's (W1)
+        Travel(game, "vanilla:2_Kitchen", "2_Kitchen");
+        SeeConversationsThrough(game);
+        game.Ask($"pset {id} keptNumber 11");
+        var before = DateTime.Now;
+        OpenSaveMenu(game);
+        game.Ask("save-row 1 Button (1)");                                                // Overwrite
+        UntilSaved(game, 1, before);
+        game.Ask("wait 1", 10);
+        Assert.True(OnlyMapUp(game.Ask("level"), "2_Kitchen"), "The save was not made in the kitchen.");
+
+        Assert.Contains("\"keptNumber\": \"11\"", File.ReadAllText(PackFile(1, id)));
+        // The file it replaced is kept beside it, whole: what a damaged file is read from.
+        Assert.Contains("\"keptNumber\": \"7\"", File.ReadAllText(PackFile(1, id) + SMSModForge.Shared.SaveSlotFile.BackupSuffix));
+
+        // Control: a change after the save is not in it, and a load brings back what the save kept.
+        game.Ask($"pset {id} keptNumber 12");
+        game.Ask("load");
+        game.Ask("wait-ingame 150", 180);
+        game.Ask("wait 3", 10);
+        Assert.Equal("11", game.PackVar(id, "keptNumber"));
+    }
+
+    [Fact]
+    public void W4_A_new_save_goes_into_the_slot_the_game_made_with_every_packs_data_as_it_is()
+    {
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.Saving.Id;
+        Travel(game, "vanilla:5_MyRoom", "5_MyRoom");
+        game.Ask($"pset {id} keptNumber 13");
+        // The game numbers a new save after the highest slot folder there is.
+        int next = Directory.GetDirectories(Saves, "NANOSAVE_*")
+                            .Select(d => int.Parse(Path.GetFileName(d).Substring("NANOSAVE_".Length), CultureInfo.InvariantCulture))
+                            .Max() + 1;
+        Assert.False(Directory.Exists(SlotFolder(next)));                                 // control
+        var before = DateTime.Now;
+        OpenSaveMenu(game);
+        game.Ask("press NanoSave/Content/Content/List/Viewport/Content/EmptySaveSlot(Clone)/Button");
+        UntilSaved(game, next, before);
+        game.Ask("wait 1", 10);
+
+        Assert.Contains("\"keptNumber\": \"13\"", File.ReadAllText(PackFile(next, id)));
+        // Every running pack's data, and the save's record naming them.
+        foreach (var pack in InGameSuitePacks.Ids)
+            Assert.True(File.Exists(PackFile(next, pack)), $"No {pack} in the new save.");
+        string record = File.ReadAllText(Path.Combine(SlotFolder(next), SMSModForge.Shared.SaveRecord.FileName));
+        Assert.Contains("\"" + id + "\"", record);
+        // And the data of packs the loaded save had that are not running now: kept in every save made from it.
+        var notRunning = Directory.GetFiles(SlotFolder(1), "SMSModForge_*.json").Select(Path.GetFileName)
+                                  .Where(n => !InGameSuitePacks.Ids.Any(p => n == "SMSModForge_" + p + ".json")).ToList();
+        Assert.NotEmpty(notRunning);                                                      // control: there are some
+        foreach (var name in notRunning)
+            Assert.True(File.Exists(Path.Combine(SlotFolder(next), name)), name + " was not carried into the new save.");
+        // No folder of ModForge's own: the game's next new save still finds its slot free.
+        Assert.False(Directory.Exists(SlotFolder(next + 1)));
+    }
+
+    [Fact]
+    public void W5_A_pack_file_another_program_holds_at_the_save_is_left_whole_and_written_once_it_is_let_go()
+    {
+        // An antivirus, a backup tool or a cloud folder can hold a file for a moment just as the game saves. Until
+        // 2.0.0 a pack's file was written in place: held, the write failed and the save had the game's new state
+        // beside the pack's old; cut off half way, it held half a file. Now it is written whole or not at all, and
+        // tried again every few seconds until it can be.
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.Saving.Id;
+        string path = PackFile(1, id);
+        string old = File.ReadAllText(path);                                             // the night's (W1) or a later save's
+        Assert.DoesNotContain("\"keptNumber\": \"14\"", old);                            // control: the save changes it
+        Travel(game, "vanilla:5_MyRoom", "5_MyRoom");
+        game.Ask($"pset {id} keptNumber 14");
+        string whileHeld;
+        using (var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            var before = DateTime.Now;
+            OpenSaveMenu(game);
+            game.Ask("save-row 1 Button (1)");                                            // Overwrite
+            UntilSaved(game, 1, before);
+            game.Ask("wait 2", 10);
+            using (var reader = new StreamReader(held, System.Text.Encoding.UTF8, true, 4096, leaveOpen: true))
+                whileHeld = reader.ReadToEnd();
+            // Nothing half-done beside it.
+            Assert.False(File.Exists(path + SMSModForge.Shared.SaveSlotFile.TempSuffix), "A temporary file was left beside the held one.");
+        }
+        // While it was held the game's save went ahead and the pack's file stayed whole, as it was.
+        Assert.Equal(old, whileHeld);
+
+        // Let go, it is written within a few seconds with what the save had.
+        string after = "";
+        var deadline = DateTime.Now.AddSeconds(15);
+        while (DateTime.Now < deadline)
+        {
+            game.Ask("wait 1", 10);
+            try
+            {
+                using var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var r = new StreamReader(s);
+                after = r.ReadToEnd();
+            }
+            catch (IOException) { continue; }
+            if (after.Contains("\"keptNumber\": \"14\"", StringComparison.Ordinal)) break;
+        }
+        Assert.Contains("\"keptNumber\": \"14\"", after);
+        Assert.Equal(old, File.ReadAllText(path + SMSModForge.Shared.SaveSlotFile.BackupSuffix));
+    }
+
+    [Fact]
+    public void W6_A_save_from_before_2_0_0_turns_the_pack_s_day_on_loading_only_if_it_had_not_turned()
+    {
+        // 2.0.0 keeps the day a pack's day last turned on as the game's count of days. A save made before kept
+        // only the weekday, and is read by it until the pack's day next turns: every save a player has when they
+        // update goes this way once.
+        if (Off) return;
+        var game = _s.InGame();
+        const string id = InGameSuitePacks.Saving.Id;
+        string path = PackFile(1, id);
+        LoadTheTestSave(game);
+        string weekdayAnswer = game.Ask("get Day");
+        int weekday = int.Parse(weekdayAnswer.Substring("Day = ".Length), CultureInfo.InvariantCulture);
+        Assert.InRange(weekday, 1, 5);
+        string current = File.ReadAllText(path);
+        Assert.Contains("\"__lastRefreshDaysPassed\"", current);                       // this build's
+        string MadeBefore(int lastWeekday)
+        {
+            var obj = Newtonsoft.Json.Linq.JObject.Parse(current);
+            obj.Remove("__lastRefreshDaysPassed");
+            obj["__lastRefreshDay"] = lastWeekday.ToString(CultureInfo.InvariantCulture);
+            obj["dailyCount"] = "3";
+            return obj.ToString(Newtonsoft.Json.Formatting.Indented);
+        }
+
+        // Its day turned on the save's own weekday: it stays as the save has it.
+        File.WriteAllText(path, MadeBefore(weekday));
+        LoadTheTestSave(game);
+        game.Ask("wait 3", 10);
+        Assert.Equal("3", game.PackVar(id, "dailyCount"));
+        // No count of the game's recorded yet: its next turn records one.
+        Assert.Equal("-1", game.PackVar(id, "__lastRefreshDaysPassed"));
+
+        // Control: its day last turned the weekday before - owed, and it turns as the save loads.
+        File.WriteAllText(path, MadeBefore(weekday == 1 ? 5 : weekday - 1));
+        LoadTheTestSave(game);
+        Assert.Equal("0", VarSoon(game, id, "dailyCount", "0", 10));
+        Assert.Equal(DaysPassed(game).ToString(CultureInfo.InvariantCulture), game.PackVar(id, "__lastRefreshDaysPassed"));
+
+        // The file as the suite found it (the test save itself is put back clean at the next start).
+        File.WriteAllText(path, current);
+    }
+
+    [Fact]
+    public void W7_The_chosen_wallpaper_stays_up_whatever_wallpaper_mods_come_and_go()
+    {
+        // 2.0.0: the game keeps the wallpaper's place in the list, and a mod's place depends on the mods before it.
+        // The author (2026-12-11): "It should still keep the one selected when installing a new mod to an ongoing save."
+        if (Off) return;
+        var game = _s.InGame();
+        string mods = Path.Combine(GameRun.TestCopy!, "Mods");
+        string scratch = Path.Combine(Path.GetDirectoryName(_s.Report)!, "packs");
+        string record = Path.Combine(SlotFolder(1), SMSModForge.Shared.SaveRecord.FileName);
+        const string first = "Wallpaper (0)", city = "pack:wallc.city";
+
+        // Their names put them after the suite's own packs but B before C, and A before both.
+        void Put(string id, params (string, System.Windows.Media.Color)[] walls) =>
+            InGameSuitePacks.WallpaperPack(id, Path.Combine(scratch, id), mods, walls);
+        void PutA() => Put("walla", ("one", System.Windows.Media.Colors.Red), ("two", System.Windows.Media.Colors.Lime));
+        void PutB() => Put("wallb", ("beach", System.Windows.Media.Colors.Blue));
+        void PutC() => Put("wallc", ("city", System.Windows.Media.Color.FromRgb(0x30, 0xA0, 0xC0)));
+        void Take(string id) => File.Delete(Path.Combine(mods, id + PackExporter.FileExtension));
+
+        // The wallpapers showing when the PC is opened, as the game's own desktop script shows them.
+        string OnThePc()
+        {
+            SeeConversationsThrough(game);
+            game.Ask("set-active 9_MainCanvas/Desktop true");
+            try
+            {
+                game.Ask("wait 1", 10);
+                string on = game.Ask("children 9_MainCanvas/Desktop/Wallpaper");
+                _out.WriteLine(on);
+                return string.Join(" + ", on.Substring(on.IndexOf(": ", StringComparison.Ordinal) + 2).Split(" | ")
+                                            .Select(p => p.Substring(p.LastIndexOf('/') + 1)));
+            }
+            finally { game.Ask("set-active 9_MainCanvas/Desktop false"); }
+        }
+        int Number() => (int)double.Parse(game.Ask("gget Core[Wallpaper]").Split(" = ")[1], CultureInfo.InvariantCulture);
+        void Choose(string button)
+        {
+            game.Ask("set-active 9_MainCanvas/Wallpaperselection true");
+            try { game.Ask("wait 0.5", 10); game.Ask("press 9_MainCanvas/Wallpaperselection/UI_Core/List/" + button); game.Ask("wait 0.5", 10); }
+            finally { game.Ask("set-active 9_MainCanvas/Wallpaperselection false"); }
+        }
+        void SaveIt()
+        {
+            var before = DateTime.Now;
+            OpenSaveMenu(game);
+            game.Ask("save-row 1 Button (1)");
+            UntilSaved(game, 1, before);
+            game.Ask("wait 1", 10);
+        }
+
+        try
+        {
+            PutB(); PutC();
+            LoadTheTestSave(game);
+            Choose("WallpaperButton (pack:wallc.city)");
+            Assert.Equal(city, OnThePc());
+            int chosenAt = Number();
+            SaveIt();
+            Assert.Contains(city, File.ReadAllText(record));
+
+            // A new wallpaper mod joins the save, and its two come first: the same one is up, further down the list.
+            PutA();
+            LoadTheTestSave(game);
+            Assert.Equal(city, OnThePc());
+            Assert.Equal(chosenAt + 2, Number());
+            // Control: at the number the save was made with there is another mod's wallpaper now.
+            game.Ask("gset Core[Wallpaper] " + chosenAt.ToString(CultureInfo.InvariantCulture));
+            Assert.Equal("pack:walla.two", OnThePc());
+
+            // The same for a save from before 2.0.0, which names no wallpaper: read by the packs it was played with.
+            var old = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(record));
+            Assert.True(old.Remove(SMSModForge.Shared.SaveRecord.WallpaperField));
+            string kept = File.ReadAllText(record);
+            File.WriteAllText(record, old.ToString());
+            LoadTheTestSave(game);
+            Assert.Equal(city, OnThePc());
+            File.WriteAllText(record, kept);
+
+            // Its mod taken out: the game's first, not another mod's, and the evening is saved like that.
+            Take("wallc");
+            LoadTheTestSave(game);
+            Assert.Equal(first, OnThePc());
+            SaveIt();
+            // Put back, with another gone from before it: up again.
+            PutC(); Take("wallb");
+            LoadTheTestSave(game);
+            Assert.Equal(city, OnThePc());
+
+            // Taken out again, and this time the player picks the very one standing in for it: that is their choice.
+            Take("wallc");
+            LoadTheTestSave(game);
+            Choose("WallpaperButton (0)");
+            SaveIt();
+            Assert.DoesNotContain(city, File.ReadAllText(record));
+            PutC();
+            LoadTheTestSave(game);
+            Assert.Equal(first, OnThePc());
+        }
+        finally { foreach (string id in new[] { "walla", "wallb", "wallc" }) Take(id); }
+        LoadTheTestSave(game);
+    }
+
+    /// <summary>Loads the test save and waits until it is played, past any warning about it.</summary>
+    private static void LoadTheTestSave(GameRun game)
+    {
+        game.Ask("load");
+        game.Ask("wait-ingame 150", 180);
+        if (game.AskUntil("warning", w => w.StartsWith("open", StringComparison.Ordinal), 4).StartsWith("open", StringComparison.Ordinal))
+            game.Ask("warning go-on");
+        game.Ask("wait 2", 10);
+    }
+
+    /// <summary>The game's count of days, <c>Core[DaysPassed]</c> (0 on a new game's first day).</summary>
+    private static int DaysPassed(GameRun game)
+    {
+        string answer = game.Ask("get DaysPassed");
+        Assert.StartsWith("DaysPassed = ", answer);
+        return int.Parse(answer.Substring("DaysPassed = ".Length), CultureInfo.InvariantCulture);
+    }
+
+    // ── Y: a new game ────────────────────────────────────────────────────
+
+    [Fact]
+    public void Y1_A_new_game_starts_the_packs_afresh_in_its_first_save_and_runs_their_first_day()
+    {
+        // Measured 2026-12-10 (1.10.x): a new game's first save - the intro's START saves slot 1 on the title
+        // scene, then opens the game with no save loaded - kept the slot's pack files from the playthrough
+        // before, so loading the new game later brought their data back; no daily-chance seed was made until a
+        // load; and every pack's rules and quests waited for the first night ("holding integration rules").
+        if (Off) return;
+        var game = _s.Restart();
+        const string id = InGameSuitePacks.Saving.Id;
+        // Control: the test save's slot 1 holds pack data of its own playthrough.
+        var earlier = Directory.GetFiles(SlotFolder(1), "SMSModForge_*.json").Select(Path.GetFileName).ToList();
+        Assert.NotEmpty(earlier);
+        Assert.DoesNotContain("SMSModForge_" + id + ".json", earlier);
+
+        // The notice of a first start (closed by A2 in a whole run), then the menu's own button once it is there.
+        if (game.AskUntil("notice", n => n.StartsWith("open", StringComparison.Ordinal), 6).StartsWith("open", StringComparison.Ordinal))
+            game.Ask("click Got it");
+        var started = DateTime.Now;
+        var menuUp = DateTime.Now.AddSeconds(20);
+        while (true)
+        {
+            try { game.Ask("click NEW GAME"); break; }
+            catch (BridgeError) when (DateTime.Now < menuUp) { game.Ask("wait 1", 10); }
+        }
+        // The intro's last step, its START button, as the player reaches it.
+        string step = game.AskUntil("find-all N_Step_B_Final", a => !a.Contains("(none)", StringComparison.Ordinal), 20);
+        Assert.DoesNotContain("(none)", step);
+        game.Ask("set-active NewIntro/Canvas/N_Step_B_Final true");
+        game.Ask("set-active NewIntro/Canvas/N_Step_B_Final/Button true");
+        game.Ask("press NewIntro/Canvas/N_Step_B_Final/Button");
+        game.Ask("wait-ingame 150", 180);
+        UntilSaved(game, 1, started);
+        game.Ask("wait 3", 10);
+
+        // Slot 1 holds the new game's packs, as they start, and nothing of the playthrough before.
+        var now = Directory.GetFiles(SlotFolder(1), "SMSModForge_*.json").Select(Path.GetFileName).ToList();
+        foreach (var name in earlier)
+            Assert.DoesNotContain(name, now);
+        foreach (var pack in InGameSuitePacks.Ids)
+            Assert.Contains("SMSModForge_" + pack + ".json", now);
+        string written = File.ReadAllText(PackFile(1, id));
+        _out.WriteLine(written);
+        Assert.Contains("\"keptNumber\": \"0\"", written);
+        // Its daily-chance seed, made as the game began - the one the save keeps.
+        string seed = game.PackVar(id, "__rollSeed");
+        Assert.NotEqual("0", seed);
+        Assert.Contains("\"__rollSeed\": \"" + seed + "\"", written);
+        // The packs as they start, before their first day has turned: loading it turns that day again.
+        Assert.Contains("\"__lastRefreshDaysPassed\": \"-1\"", written);
+        // The first day's rule runs on the first day, with no night slept.
+        Assert.Equal("true", VarSoon(game, id, "dayTurned", "true", 20));
+        // The game counts its first day as day 0 (2.0.0 keys a pack's day on that count), and it is one like any
+        // other: the pack's day turned for it.
+        Assert.Equal(0, DaysPassed(game));
+        Assert.Equal("0", game.PackVar(id, "__lastRefreshDaysPassed"));
     }
 
     // ── Z: a restart - the main menu's settings carried into the next game ─
@@ -2357,6 +3381,50 @@ public sealed partial class InGameSuiteTests : IClassFixture<InGameSuiteTests.Se
         Assert.DoesNotContain("Joseph'", after);
         string line = Line();
         Assert.True(Says(line, "Josef") && !Says(line, "Joseph"), line);
+    }
+
+    [Fact]
+    public void Z7_An_old_ModPacks_folder_is_emptied_into_Mods_before_the_packs_load()
+    {
+        // After 1.10.1 (Arco: "be a bit more aggressive about the move to the Mods folder"): at the game's start,
+        // before anything else, the plugin moves what the packs' old folder holds into Mods - of a pack in both, the
+        // copy written last - and deletes the old folder. Here one pack is taken out of Mods into the old folder, and
+        // an older copy of another is put there beside the one in Mods, with a note that is no pack.
+        if (Off) return;
+        string mods = Path.Combine(_s.Game!.Test, "Mods");
+        string old = Path.Combine(_s.Game!.Test, "BepInEx", "plugins", "SMSModForge", "ModPacks");
+        string moved = InGameSuitePacks.Looks.Id + PackExporter.FileExtension;
+        string both = InGameSuitePacks.Saving.Id + PackExporter.FileExtension;
+        DateTime bothWritten = default;
+        var game = _s.Restart(() =>
+        {
+            Directory.CreateDirectory(old);
+            File.Move(Path.Combine(mods, moved), Path.Combine(old, moved));
+            File.Copy(Path.Combine(mods, both), Path.Combine(old, both), true);
+            File.SetLastWriteTimeUtc(Path.Combine(old, both), DateTime.UtcNow.AddDays(-3));
+            bothWritten = File.GetLastWriteTimeUtc(Path.Combine(mods, both));
+            File.WriteAllText(Path.Combine(old, "notes.txt"), "a player's own notes");
+            // The control: before the start the pack is not in Mods at all.
+            Assert.False(File.Exists(Path.Combine(mods, moved)), "the pack to move is still in Mods");
+        });
+        try
+        {
+            string menu = game.AskUntil("menu", m => m.Contains(InGameSuitePacks.Looks.Id, StringComparison.OrdinalIgnoreCase), 30);
+            _out.WriteLine(menu);
+            Assert.False(Directory.Exists(old), "the old packs folder is still there");
+            Assert.True(File.Exists(Path.Combine(mods, moved)), "the pack in the old folder was not moved into Mods");
+            Assert.Contains(InGameSuitePacks.Looks.Id, menu, StringComparison.OrdinalIgnoreCase);
+            // The pack in both: the copy in Mods, written last, is the one left - the older one moved over it would
+            // have brought its own time.
+            Assert.Equal(bothWritten, File.GetLastWriteTimeUtc(Path.Combine(mods, both)));
+            Assert.Contains(InGameSuitePacks.Saving.Id, menu, StringComparison.OrdinalIgnoreCase);
+            // What was not a pack moved too, so nothing of the player's is lost.
+            Assert.Equal("a player's own notes", File.ReadAllText(Path.Combine(mods, "notes.txt")));
+        }
+        finally
+        {
+            try { File.Delete(Path.Combine(mods, "notes.txt")); } catch (IOException) { }
+        }
     }
 
     /// <summary>

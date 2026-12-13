@@ -427,6 +427,9 @@ public sealed partial class InGameSuiteTests
     {
         if (Off) return;
         var game = _s.InGame();
+        // In the room, wherever the check before left the player: S39 (by name, ordinal, the one before) ends in a place of
+        // the ambience pack's, and the busts were drawn over it (2.0.0's first run).
+        Travel(game, "vanilla:5_MyRoom", "5_MyRoom");
         const string Buttons = "5_Levels/5_MyRoom/PlayerRoom_ButtonCanvas";
         var backdrop = PreviewBackdrop.Load(Path.Combine(GameRun.RepoRoot(), "SMSModForge", "Resources", "Backdrops", "MyRoom"));
         var scene = new BackdropScene(backdrop);
@@ -605,6 +608,7 @@ public sealed partial class InGameSuiteTests
     {
         if (Off) return;
         var game = _s.InGame();
+        Travel(game, "vanilla:5_MyRoom", "5_MyRoom");   // as S3: whatever place the check before ended in
         game.Ask("wait 8", 20);                  // past a fresh load's fade in from black
         const string Buttons = "5_Levels/5_MyRoom/PlayerRoom_ButtonCanvas";
         string room, later, dark = "", light = "", unlit;
@@ -824,10 +828,10 @@ public sealed partial class InGameSuiteTests
 
     /// <summary>A preview frame (BGRA, rows top-down) as a PNG, beside the
     /// game's capture, for a person or a script to compare.</summary>
-    private static void SaveFrame(byte[] bgra, string path)
+    private static void SaveFrame(byte[] bgra, string path, int width = BackdropRender.FrameSize)
     {
         int n = BackdropRender.FrameSize;
-        var bmp = BitmapSource.Create(n, n, 96, 96, PixelFormats.Bgra32, null, bgra, n * 4);
+        var bmp = BitmapSource.Create(width, n, 96, 96, PixelFormats.Bgra32, null, bgra, width * 4);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bmp));
         using var stream = File.Create(path);

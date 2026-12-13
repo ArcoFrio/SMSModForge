@@ -26,7 +26,7 @@ namespace SMSModForge.PackPlugin
     ///   game's story can be left unable to go on. Only on loading a
     ///   save: a new game never reports a save slot (the game's Restart sets
     ///   it to none, and only loading one sets it), which is also what the
-    ///   manual-save copy treats as "new game", so a new game is never warned
+    ///   plugin treats as a new game (Plugin.StartNewGame), so a new game is never warned
     ///   - it starts with the changes in place.</item>
     ///   <item>The save's folder holds data for a pack that is not running.
     ///   Said once for each save and each pack, not on every load
@@ -126,7 +126,7 @@ namespace SMSModForge.PackPlugin
 
             // Told once for each save, each pack on its own - not on every
             // load. A pack running with the save again comes off the list, and
-            // once the autosave commits that, taking it away tells them again.
+            // once a save keeps that, taking it away tells them again.
             var allAbsent = absent.Select(a => a.Id).ToList();
             var toldBefore = SaveCarry.LiveTold;
             SaveCarry.NoteTold(SaveLoadChecks.Told(toldBefore, allAbsent, null));
@@ -256,8 +256,8 @@ namespace SMSModForge.PackPlugin
             if (_window != null && _linePacks.Count > 0) PluginLanguage.NoteGameLinesNoticeShown(log);
 
             // On screen: the packs it names have been told about. Noted for the
-            // autosave to commit, like any other change - quit before it and
-            // the save still has not told them, so it says it again. Not
+            // game's next save to keep, like any other change - quit before it
+            // and the save still has not told them, so it says it again. Not
             // before the notice appeared, which told nobody.
             if (_window != null && pending.Absent.Count > 0)
                 SaveCarry.NoteTold(SaveLoadChecks.Told(SaveCarry.LiveTold, pending.AllAbsent,

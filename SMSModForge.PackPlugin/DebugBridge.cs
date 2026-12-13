@@ -99,6 +99,7 @@ namespace SMSModForge.PackPlugin
             ApplyVarsOnce();
             ListenTick();
             WatchTick();
+            ShowTick();
             TimelineTick();
             ParallaxTick();
             if (_waitingFor != null && !Waiting()) _waitingFor = null;

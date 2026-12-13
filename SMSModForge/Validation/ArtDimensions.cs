@@ -80,6 +80,30 @@ internal static class ArtDimensions
     }
 
     /// <summary>
+    /// <see cref="TryReadPngSize"/>, remembered for the file as it is - its path, length and last write - so a check
+    /// run on every save opens only the pictures that changed (2.0.0: opening all of a large pack's pictures again
+    /// was a sixth of each save's check). A picture replaced is a different length or a later write, and read again.
+    /// </summary>
+    private static bool TryReadPngSizeKnown(FileInfo file, out int width, out int height)
+    {
+        var stamp = (file.Length, file.LastWriteTimeUtc.Ticks);
+        if (SizesKnown.TryGetValue(file.FullName, out var known) && known.Stamp == stamp)
+        {
+            (width, height) = (known.Width, known.Height);
+            return true;
+        }
+        // Only a size that was read is kept: one that could not be (a file held open by another program) is tried
+        // again next time, as before.
+        if (!TryReadPngSize(file.FullName, out width, out height)) return false;
+        if (SizesKnown.Count > 50_000) SizesKnown.Clear();
+        SizesKnown[file.FullName] = (stamp, width, height);
+        return true;
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ((long, long) Stamp, int Width, int Height)> SizesKnown
+        = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Compare one file against the frame it is drawn in, adding at most one
     /// issue. A missing file is not our business — the existing checks already
     /// report those, and reporting it twice helps nobody.
@@ -91,9 +115,10 @@ internal static class ArtDimensions
         if (string.IsNullOrWhiteSpace(packRoot) || string.IsNullOrWhiteSpace(rel)) return;
 
         string abs = Path.Combine(packRoot, rel.Replace('/', Path.DirectorySeparatorChar));
-        if (!File.Exists(abs)) return;
+        var info = new FileInfo(abs);
+        if (!info.Exists) return;
 
-        if (!TryReadPngSize(abs, out int w, out int h))
+        if (!TryReadPngSizeKnown(info, out int w, out int h))
         {
             issues.Add(new(Severity.Warning, where,
                 Loc.F("validation.art.unreadable", "what", what), CodeUnreadable));

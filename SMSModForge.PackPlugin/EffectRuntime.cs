@@ -33,6 +33,11 @@ namespace SMSModForge.PackPlugin
             public string PlayWhen = FX.OnAction;
             public JArray Conditions;
             public string UnderPath;
+            /// <summary>The word it shares with the effects it plays together with (Effects.TogetherField); null alone.</summary>
+            public string Together;
+            /// <summary>When and where its group last played (<see cref="EffectRuntime.PlayGroup"/>).</summary>
+            public int PlayedFrame = -1;
+            public float? PlayedX, PlayedY;
             public bool WasTrue;
             public bool Primed;
             public GameObject UnderRoot;
@@ -41,6 +46,10 @@ namespace SMSModForge.PackPlugin
         }
 
         internal readonly Dictionary<string, Entry> ByKey = new Dictionary<string, Entry>(StringComparer.Ordinal);
+
+        /// <summary>Templates played as they are, with nothing of the pack's set on them (a scene's effect,
+        /// 2026-12-08), by template id: kept so what they made is swept when done.</summary>
+        internal readonly Dictionary<string, Entry> Templates = new Dictionary<string, Entry>(StringComparer.Ordinal);
     }
 
     /// <summary>One effect on screen: what it is made of and when it ends.</summary>
@@ -52,6 +61,8 @@ namespace SMSModForge.PackPlugin
         /// <summary>Particles: done when nothing is left alive. Others end themselves.</summary>
         public ParticleSystem[] Systems;
         public float MadeAt;
+        /// <summary>The effect that was played: this one, or the one it plays together with.</summary>
+        public EffectsRegistry.Entry PlayedBy;
     }
 
     internal static class EffectRuntime
@@ -86,7 +97,9 @@ namespace SMSModForge.PackPlugin
                     PlayWhen = (string)def[FX.PlayWhenField] ?? FX.OnAction,
                     Conditions = def[FX.ConditionsField] as JArray ?? new JArray(),
                     UnderPath = (string)def[FX.UnderField],
+                    Together = (string)def[FX.TogetherField],
                 };
+                if (string.IsNullOrEmpty(entry.Together) || IsChangeOfGames(entry)) entry.Together = null;
                 ctx.Effects.ByKey[key] = entry;
                 made++;
 
@@ -112,9 +125,109 @@ namespace SMSModForge.PackPlugin
                 ctx.Log?.LogInfo(Tag + "Effect '" + key + "' changes the game's own: the game plays it.");
                 return false;
             }
+            return entry.Together == null ? PlayOne(entry, entry, ctx, x, y) : PlayGroup(entry, ctx, x, y);
+        }
+
+        private static bool PlayOne(EffectsRegistry.Entry entry, EffectsRegistry.Entry playedBy, PackContext ctx, float? x, float? y)
+        {
             Playing p = null;
             try { p = Make(entry, ctx, x, y); }
-            catch (Exception ex) { ctx.Log?.LogWarning(Tag + "Effect '" + key + "' could not play: " + ex); }
+            catch (Exception ex) { ctx.Log?.LogWarning(Tag + "Effect '" + entry.Key + "' could not play: " + ex); }
+            if (p == null) return false;
+            p.PlayedBy = playedBy;
+            entry.Live.Add(p);
+            return true;
+        }
+
+        // ── Effects that play together (2.0.0) ─────────────────────────────────────────────────────
+
+        /// <summary>The effects that play together with <paramref name="entry"/>, itself among them.</summary>
+        private static IEnumerable<EffectsRegistry.Entry> GroupOf(EffectsRegistry.Entry entry, PackContext ctx)
+            => entry.Together == null ? new[] { entry }
+             : ctx.Effects.ByKey.Values.Where(e => e.Together == entry.Together);
+
+        /// <summary>
+        /// Play <paramref name="entry"/> and the effects it plays together with. Given a place by an action, the others are moved as
+        /// far as it is, so they stay as they were set beside each other. What names several of them at once - two rules that come
+        /// true together, two actions of one list - plays them once: a frame plays a group once at one place.
+        /// </summary>
+        private static bool PlayGroup(EffectsRegistry.Entry entry, PackContext ctx, float? x, float? y)
+        {
+            if (entry.PlayedFrame == Time.frameCount && entry.PlayedX == x && entry.PlayedY == y) return true;
+            float? dx = null, dy = null;
+            if (x.HasValue || y.HasValue)
+            {
+                var own = OwnPlace(entry);
+                if (x.HasValue) dx = x.Value - own.x;
+                if (y.HasValue) dy = y.Value - own.y;
+            }
+            bool played = false;
+            foreach (var e in GroupOf(entry, ctx).ToList())
+            {
+                e.PlayedFrame = Time.frameCount;
+                e.PlayedX = x;
+                e.PlayedY = y;
+                // One that keeps going is there already when its fellow plays again (a burst over a fog): no second fog on the first.
+                if (e != entry && e.Template.Loops && !x.HasValue && !y.HasValue && e.Live.Any(p => !p.Stopping && p.PlayedBy == entry)) continue;
+                float? ex = x, ey = y;
+                if (e != entry && (dx.HasValue || dy.HasValue))
+                {
+                    var own = OwnPlace(e);
+                    ex = dx.HasValue ? own.x + dx.Value : (float?)null;
+                    ey = dy.HasValue ? own.y + dy.Value : (float?)null;
+                }
+                played |= PlayOne(e, entry, ctx, ex, ey);
+            }
+            return played;
+        }
+
+        /// <summary>Where an effect plays when nothing says where, as fractions of the screen from the bottom left.</summary>
+        private static Vector2 OwnPlace(EffectsRegistry.Entry e)
+        {
+            Vector2 home;
+            switch (e.Template.Kind)
+            {
+                case FX.Kind.Points: home = new Vector2(FX.PointsStartX, FX.PointsStartY); break;
+                case FX.Kind.Popup: home = new Vector2(PopupX, PopupY); break;
+                case FX.Kind.Flash: home = new Vector2(0.5f, 0.5f); break;
+                default:
+                    if (e.Template.IsVanilla)
+                    {
+                        var source = TransformExtensions.ResolveGameObject(e.Template.GamePath);
+                        var cam = Camera.main;
+                        home = source != null && cam != null ? (Vector2)cam.WorldToViewportPoint(source.transform.position) : new Vector2(0.5f, 0.5f);
+                    }
+                    else home = ForgeShapes.Home(e.Template.Name);
+                    break;
+            }
+            return new Vector2(F(e.Def, FX.XField, home.x), F(e.Def, FX.YField, home.y));
+        }
+
+        /// <summary>
+        /// Play a template as it is, with nothing set on it (a scene's effect: the game's pink flash, its heart
+        /// shower...). One of the pack's effects by key plays as <see cref="Play"/> plays it.
+        /// </summary>
+        public static bool PlayTemplateOrKey(PackContext ctx, string idOrKey)
+        {
+            if (string.IsNullOrEmpty(idOrKey) || ctx == null) return false;
+            var template = FX.Find(idOrKey);
+            if (template == null) return Play(ctx, idOrKey);
+            if (ctx.Effects == null) ctx.Effects = new EffectsRegistry();
+            EffectsRegistry.Entry entry;
+            if (!ctx.Effects.Templates.TryGetValue(template.Id, out entry))
+            {
+                entry = new EffectsRegistry.Entry
+                {
+                    Key = template.Name,
+                    Def = new JObject { [FX.TemplateField] = template.Id },
+                    Template = template,
+                    Conditions = new JArray(),
+                };
+                ctx.Effects.Templates[template.Id] = entry;
+            }
+            Playing p = null;
+            try { p = Make(entry, ctx, null, null); }
+            catch (Exception ex) { ctx.Log?.LogWarning(Tag + "Effect '" + template.Id + "' could not play: " + ex); }
             if (p == null) return false;
             entry.Live.Add(p);
             return true;
@@ -125,7 +238,8 @@ namespace SMSModForge.PackPlugin
         {
             var entry = Find(ctx, key);
             if (entry == null) return;
-            foreach (var p in entry.Live) StopOne(p);
+            foreach (var e in GroupOf(entry, ctx))
+                foreach (var p in e.Live) StopOne(p);
         }
 
         private static void StopOne(Playing p)
@@ -156,7 +270,9 @@ namespace SMSModForge.PackPlugin
 
         public static void Tick(PackContext ctx)
         {
-            if (ctx?.Effects == null || ctx.Effects.ByKey.Count == 0) return;
+            if (ctx?.Effects == null) return;
+            foreach (var played in ctx.Effects.Templates.Values) Sweep(played);
+            if (ctx.Effects.ByKey.Count == 0) return;
             foreach (var entry in ctx.Effects.ByKey.Values)
             {
                 Sweep(entry);
@@ -175,7 +291,11 @@ namespace SMSModForge.PackPlugin
                         {
                             bool playing = entry.Live.Any(p => !p.Stopping);
                             if (now && !playing) Play(ctx, entry.Key);
-                            else if (!now && playing) foreach (var p in entry.Live) StopOne(p);
+                            else if (!now && entry.Together == null && playing) foreach (var p in entry.Live) StopOne(p);
+                            // One of several that play together stops what it started, theirs too, and leaves what another started.
+                            else if (!now && entry.Together != null)
+                                foreach (var e in GroupOf(entry, ctx))
+                                    foreach (var p in e.Live) if (p.PlayedBy == entry) StopOne(p);
                         }
                         entry.WasTrue = now;
                         break;
@@ -334,6 +454,11 @@ namespace SMSModForge.PackPlugin
 
             float scale = F(e.Def, FX.ScaleField, 1f);
             var systems = copy.GetComponentsInChildren<ParticleSystem>(true);
+            // A system on the copy itself that scales by its own scale alone (Local: the seagulls) ignores every parent's: the
+            // copy's own scale is all of its size, so Scale goes there and only there - never on its start size as well, which
+            // drew the seagulls four times as big at Scale 2 (measured in the game, S30, after 1.10.1).
+            var own = copy.GetComponent<ParticleSystem>();
+            var ownScaleOnly = own != null && own.main.scalingMode == ParticleSystemScalingMode.Local ? own : null;
             if (under != null)
             {
                 // An object's effect: at the object, as big as the game has it, starting with the object.
@@ -341,11 +466,20 @@ namespace SMSModForge.PackPlugin
                 UnityEngine.Object.Destroy(hold);
                 copy.transform.localPosition = Offset(e.Def);
                 copy.transform.rotation = source.transform.rotation;
-                var parent = under.lossyScale;
-                var want = source.transform.lossyScale * scale;
-                copy.transform.localScale = new Vector3(Div(want.x, parent.x), Div(want.y, parent.y), Div(want.z, parent.z));
+                if (ownScaleOnly != null)
+                {
+                    // Its own scale as the game's, times Scale - not divided by the object's, which it ignores: an object
+                    // twice the size drew its seagulls half as big (S30).
+                    copy.transform.localScale = source.transform.localScale * scale;
+                }
+                else
+                {
+                    var parent = under.lossyScale;
+                    var want = source.transform.lossyScale * scale;
+                    copy.transform.localScale = new Vector3(Div(want.x, parent.x), Div(want.y, parent.y), Div(want.z, parent.z));
+                }
                 foreach (var ps in systems) ps.gameObject.SetActive(true);
-                Adjust(e, ctx, systems, scale, forge: false);
+                Adjust(e, ctx, systems, scale, forge: false, scaledByItsOwn: ownScaleOnly);
                 copy.SetActive(true);
                 return new Playing { Root = copy, Systems = systems };
             }
@@ -353,11 +487,13 @@ namespace SMSModForge.PackPlugin
             copy.transform.SetParent(Root, false);
             UnityEngine.Object.Destroy(hold);
             copy.transform.rotation = source.transform.rotation;
-            copy.transform.localScale = source.transform.lossyScale * scale;
+            // On the screen too, as big as the game has it: a Local system's own scale is all its size (the source's lossy scale
+            // drew the seagulls at 0.79 of the game's: S34, after 1.10.1); any other's is its lossy scale under the root.
+            copy.transform.localScale = (ownScaleOnly != null ? source.transform.localScale : source.transform.lossyScale) * scale;
             copy.transform.position = Where(e, x, y, source.transform.position);
             copy.SetActive(true);
 
-            Adjust(e, ctx, systems, scale, forge: false);
+            Adjust(e, ctx, systems, scale, forge: false, scaledByItsOwn: ownScaleOnly);
             foreach (var ps in systems)
             {
                 ps.gameObject.SetActive(true);
@@ -383,8 +519,24 @@ namespace SMSModForge.PackPlugin
                 GamePoints.Change(target, e.Def, ctx, log);
                 return;
             }
+            if (e.Template.Kind == FX.Kind.Flash)
+            {
+                // The flash is this picture faded in and out by its canvas group (the game's scenes and a pack's alike): its colour
+                // is all there is to it, the alpha how strong at its height.
+                var image = target.GetComponent<Image>();
+                var colour = Colour((string)e.Def[FX.ColorField]);
+                if (image != null && colour.HasValue) image.color = colour.Value;
+                log?.LogInfo(Tag + "Effect '" + e.Key + "' changed the game's " + e.Template.GamePath + ".");
+                return;
+            }
             var systems = target.GetComponentsInChildren<ParticleSystem>(true);
-            Adjust(e, ctx, systems, F(e.Def, FX.ScaleField, 1f), forge: false, keepLayers: true);
+            float scale = F(e.Def, FX.ScaleField, 1f);
+            // Scale sizes the object itself, as it does a copy's (2.0.0): only its systems' start sizes took it before, so on the
+            // effects that go by their object's size - most of them - it did nothing where the effect is the game's.
+            var own = target.GetComponent<ParticleSystem>();
+            var ownScaleOnly = own != null && own.main.scalingMode == ParticleSystemScalingMode.Local ? own : null;
+            if (!Mathf.Approximately(scale, 1f)) target.transform.localScale *= scale;
+            Adjust(e, ctx, systems, scale, forge: false, keepLayers: true, scaledByItsOwn: ownScaleOnly);
             log?.LogInfo(Tag + "Effect '" + e.Key + "' changed the game's " + e.Template.GamePath + ".");
         }
 
@@ -424,13 +576,16 @@ namespace SMSModForge.PackPlugin
 
         // ── What an author changes on particles ────────────────────────────────────────────────────
 
+        /// <param name="scaledByItsOwn">A system whose own transform already carries <paramref name="scale"/> and which scales by it
+        /// (Local, on the copy itself): it takes no scale on its start size as well.</param>
         private static void Adjust(EffectsRegistry.Entry e, PackContext ctx, ParticleSystem[] systems, float scale, bool forge,
-                                   bool keepLayers = false)
+                                   bool keepLayers = false, ParticleSystem scaledByItsOwn = null)
         {
             var def = e.Def;
             float amount = F(def, FX.AmountField, 1f), size = F(def, FX.SizeField, 1f), speed = F(def, FX.SpeedField, 1f),
                   lifetime = F(def, FX.LifetimeField, 1f);
             float? gravity = def[FX.GravityField] != null ? F(def, FX.GravityField, 0f) : (float?)null;
+            float areaW = F(def, FX.AreaWidthField, 1f), areaH = F(def, FX.AreaHeightField, 1f);
             Color? tint = Colour((string)def[FX.ColorField]);
             Texture texture = Picture(def, ctx);
             bool glow = (bool?)def[FX.GlowField] ?? false;
@@ -450,8 +605,12 @@ namespace SMSModForge.PackPlugin
                 if (!Mathf.Approximately(amount, 1f))
                 {
                     var em = ps.emission;
-                    em.rateOverTimeMultiplier *= amount;
-                    em.rateOverDistanceMultiplier *= amount;
+                    // Times as many, whatever the rate's form: both constants of a rate random between two, a curve's
+                    // multiplier, a constant. Not through rateOverTimeMultiplier, which of two constants is the upper one
+                    // alone: Amount 2 on the seagulls (2..1 a second) made a third more and Amount 0 left a bird (S30-S32,
+                    // after 1.10.1).
+                    em.rateOverTime = Times(em.rateOverTime, amount);
+                    em.rateOverDistance = Times(em.rateOverDistance, amount);
                     for (int i = 0; i < em.burstCount; i++)
                     {
                         var b = em.GetBurst(i);
@@ -460,18 +619,25 @@ namespace SMSModForge.PackPlugin
                     }
                     main.maxParticles = Mathf.Max(1, Mathf.CeilToInt(main.maxParticles * amount));
                 }
-                if (!Mathf.Approximately(size, 1f)) main.startSizeMultiplier *= size;
-                // Systems that ignore the scale of what they are under take it here.
-                if (!forge && !Mathf.Approximately(scale, 1f) && main.scalingMode != ParticleSystemScalingMode.Hierarchy)
-                    main.startSizeMultiplier *= scale;
+                // Size, Speed and Lifetime: times as big, as fast, as long, for every particle - whatever the curve's form (Scaled).
+                // Not through Unity's *Multiplier, which of a curve random between two constants is the upper one alone: Size 2 on
+                // the fight cloud's 2..3 made 2..6, Lifetime 2 on the sparks' 2..1.5 made 2..3 (S33, after 1.10.1).
+                if (!Mathf.Approximately(size, 1f)) ScaleStartSize(ref main, size);
+                // Systems that ignore the scale of what they are under take it here - not one whose own scale has it already.
+                if (!forge && !Mathf.Approximately(scale, 1f) && main.scalingMode != ParticleSystemScalingMode.Hierarchy && ps != scaledByItsOwn)
+                    ScaleStartSize(ref main, scale);
+                // Where they start: the emitter's shape stretched across the screen's width and height (Area), the particles as they were.
+                if (!Mathf.Approximately(areaW, 1f) || !Mathf.Approximately(areaH, 1f)) StretchArea(ps, areaW, areaH);
                 if (!Mathf.Approximately(speed, 1f))
                 {
-                    main.startSpeedMultiplier *= speed;
+                    main.startSpeed = Scaled(main.startSpeed, speed);
                     var vel = ps.velocityOverLifetime;
-                    if (vel.enabled) { vel.xMultiplier *= speed; vel.yMultiplier *= speed; vel.zMultiplier *= speed; }
+                    if (vel.enabled) { vel.x = Scaled(vel.x, speed); vel.y = Scaled(vel.y, speed); vel.z = Scaled(vel.z, speed); }
                 }
-                if (!Mathf.Approximately(lifetime, 1f)) main.startLifetimeMultiplier *= lifetime;
-                if (gravity.HasValue) main.gravityModifierMultiplier = gravity.Value;
+                if (!Mathf.Approximately(lifetime, 1f)) main.startLifetime = Scaled(main.startLifetime, lifetime);
+                // Gravity sets the modifier of every particle: not gravityModifierMultiplier, which of a modifier random between
+                // two constants is the upper one alone (the rain's drops, 0.2..2, at Gravity 0.7 were 0.2..0.7: S33, after 1.10.1).
+                if (gravity.HasValue) main.gravityModifier = SetTo(main.gravityModifier, gravity.Value);
                 if (tint.HasValue) main.startColor = Tinted(main.startColor, tint.Value);
 
                 var r = ps.GetComponent<ParticleSystemRenderer>();
@@ -507,6 +673,73 @@ namespace SMSModForge.PackPlugin
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Where a system's particles start, times <paramref name="areaW"/> across the screen and <paramref name="areaH"/> up it
+        /// (an effect's Area, after 1.10.1): of its shape's own axes, the one that lies most along the screen's width once turned - by
+        /// the system's rotation in the world, then the shape's own, as Unity turns the shape - and the one most along its height,
+        /// each stretched on the shape's scale. The game's rain is a rectangle laid flat (90 degrees about x): its height goes into
+        /// the screen, and only its width is the screen's. The particles keep their size: only the shape is scaled.
+        /// </summary>
+        private static void StretchArea(ParticleSystem ps, float areaW, float areaH)
+        {
+            var shape = ps.shape;
+            if (!shape.enabled) return;
+            var turn = ps.transform.rotation * Quaternion.Euler(shape.rotation);
+            var axes = new[] { Vector3.right, Vector3.up, Vector3.forward };
+            var alongX = new double[3];
+            var alongY = new double[3];
+            for (int i = 0; i < 3; i++)
+            {
+                var a = turn * axes[i];
+                alongX[i] = a.x;
+                alongY[i] = a.y;
+            }
+            FX.AreaAxes(alongX, alongY, out int wide, out int tall);
+            var sc = shape.scale;
+            sc[wide] *= areaW;
+            sc[tall] *= areaH;
+            shape.scale = sc;
+        }
+
+        /// <summary>A curve times <paramref name="by"/>, every value of it: a constant, both constants of a pair, a curve's
+        /// multiplier (which scales the whole curve). As Times, but never held at 0 - a speed or a velocity can be below it.</summary>
+        private static ParticleSystem.MinMaxCurve Scaled(ParticleSystem.MinMaxCurve c, float by)
+        {
+            switch (c.mode)
+            {
+                case ParticleSystemCurveMode.Constant: c.constant *= by; break;
+                case ParticleSystemCurveMode.TwoConstants: c.constantMin *= by; c.constantMax *= by; break;
+                default: c.curveMultiplier *= by; break;
+            }
+            return c;
+        }
+
+        /// <summary>A curve set to <paramref name="value"/> for every particle: a constant, both constants of a pair, a curve's
+        /// multiplier (its shape kept, scaled to the value - as gravityModifierMultiplier did for one).</summary>
+        private static ParticleSystem.MinMaxCurve SetTo(ParticleSystem.MinMaxCurve c, float value)
+        {
+            switch (c.mode)
+            {
+                case ParticleSystemCurveMode.Constant: c.constant = value; break;
+                case ParticleSystemCurveMode.TwoConstants: c.constantMin = value; c.constantMax = value; break;
+                default: c.curveMultiplier = value; break;
+            }
+            return c;
+        }
+
+        /// <summary>The start size times <paramref name="by"/>: each axis's when it is given per axis (startSizeMultiplier is X's
+        /// alone then).</summary>
+        private static void ScaleStartSize(ref ParticleSystem.MainModule main, float by)
+        {
+            if (main.startSize3D)
+            {
+                main.startSizeX = Scaled(main.startSizeX, by);
+                main.startSizeY = Scaled(main.startSizeY, by);
+                main.startSizeZ = Scaled(main.startSizeZ, by);
+            }
+            else main.startSize = Scaled(main.startSize, by);
         }
 
         private static ParticleSystem.MinMaxCurve Times(ParticleSystem.MinMaxCurve c, float by)
@@ -582,6 +815,7 @@ namespace SMSModForge.PackPlugin
 
         private static Playing MakeFlash(EffectsRegistry.Entry e)
         {
+            if (FX.GameFlashes.Is(e.Template.Id)) return MakeGameFlash(e);
             var canvas = ScreenCanvas("Effect flash " + e.Key);
             var flash = canvas.gameObject.AddComponent<ScreenFlash>();
             flash.Colour = Colour((string)e.Def[FX.ColorField]) ?? Color.white;
@@ -590,7 +824,36 @@ namespace SMSModForge.PackPlugin
             return new Playing { Root = canvas.gameObject };
         }
 
+        /// <summary>
+        /// The game's pink or camera flash, on the game's own piece of its effects canvas (under the dialogue box, as
+        /// the game draws it). A scene without the piece gets the same flash on a canvas of ours.
+        /// </summary>
+        internal static Playing MakeGameFlash(EffectsRegistry.Entry e) => GameFlash(e.Template.Id, "Effect flash " + e.Key);
+
+        /// <summary>The game's flash by its template id, for anything that wants one (a scene showing, an effect).</summary>
+        internal static Playing GameFlash(string templateId, string name)
+        {
+            var piece = TransformExtensions.ResolveGameObject(FX.GameFlashes.PathOf(templateId));
+            var group = piece != null ? piece.GetComponent<CanvasGroup>() : null;
+            GameObject root;
+            if (group != null)
+            {
+                root = new GameObject(name);
+                root.transform.SetParent(Root, false);
+            }
+            else root = ScreenCanvas(name).gameObject;
+            var flash = root.AddComponent<GameScreenFlash>();
+            flash.Group = group;
+            var c = FX.GameFlashes.ColourOf(templateId);
+            flash.Colour = new Color(c[0], c[1], c[2], 1f);
+            flash.Peak = FX.GameFlashes.PeakOf(templateId);
+            flash.Go();
+            return new Playing { Root = root };
+        }
+
         // ── Words that float up ────────────────────────────────────────────────────────────────────
+
+        private const float PopupX = 0.5f, PopupY = 0.55f;
 
         private static Playing MakePopup(EffectsRegistry.Entry e, PackContext ctx, float? x, float? y)
         {
@@ -602,7 +865,7 @@ namespace SMSModForge.PackPlugin
             popup.Text = text;
             popup.Colour = Colour((string)e.Def[FX.ColorField]) ?? Color.white;
             popup.Size = 54f * F(e.Def, FX.SizeField, 1f);
-            popup.At = new Vector2(x ?? F(e.Def, FX.XField, 0.5f), y ?? F(e.Def, FX.YField, 0.55f));
+            popup.At = new Vector2(x ?? F(e.Def, FX.XField, PopupX), y ?? F(e.Def, FX.YField, PopupY));
             popup.Seconds = Mathf.Max(0.2f, F(e.Def, FX.SecondsField, FX.DefaultPopupSeconds));
             popup.Font = GameFont();
             popup.Go();

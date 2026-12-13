@@ -61,6 +61,31 @@ public static class VanillaLevelCatalog
         /// 2.387) drew a long way from where the game draws it when centred on its own rect. Absent: the centre.</summary>
         [JsonProperty("pivot")] public float[]? Pivot { get; set; }
 
+        /// <summary>The size of the art: the sprite's rect, in pixels.</summary>
+        [JsonProperty("pixelSize")] public int[]? PixelSize { get; set; }
+
+        /// <summary>The picture file the sprite is cut from and where in it: width, height, and the rect's bottom-left
+        /// corner, when the rect is not the whole of it (2.0.0; Tools/Scenes/level-sprite-files.py).</summary>
+        [JsonProperty("file")] public int[]? File { get; set; }
+
+        /// <summary>How it was cut out of its file.</summary>
+        [JsonIgnore]
+        public Shared.PictureCut Cut
+        {
+            get
+            {
+                float w = PixelSize is { Length: >= 2 } ? PixelSize[0] : 0, h = PixelSize is { Length: >= 2 } ? PixelSize[1] : 0;
+                bool cut = File is { Length: >= 4 };
+                float x = cut ? File![2] : 0, y = cut ? File![3] : 0;
+                return new Shared.PictureCut { FileW = cut ? File![0] : w, FileH = cut ? File![1] : h, X = x, Y = y, W = w, H = h,
+                                               PivotX = x + PivotX * w, PivotY = y + PivotY * h, Ppu = PixelsPerUnit };
+            }
+        }
+
+        /// <summary>Where a picture of the pack's goes in place of this one, in the game as in the preview
+        /// (<see cref="Shared.PictureFit"/>).</summary>
+        public Shared.PictureFit Fit(int newW, int newH) => Shared.PictureFit.Of(Cut, newW, newH);
+
         public float PivotX => Pivot is { Length: >= 2 } ? Pivot[0] : 0.5f;
         public float PivotY => Pivot is { Length: >= 2 } ? Pivot[1] : 0.5f;
 

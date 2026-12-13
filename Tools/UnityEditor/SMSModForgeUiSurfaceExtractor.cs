@@ -708,34 +708,34 @@ namespace SMSModForge.EditorTools
 
         // ── Effects, masks, layout ───────────────────────────────────────
 
+        private static void WriteEffect(Json json, string key, Shadow effect)
+        {
+            json.Key(key).Object();
+            json.Key("color").Value(Hex(effect.effectColor));
+            json.Key("distance").Vector2(effect.effectDistance);
+            json.Key("useGraphicAlpha").Value(effect.useGraphicAlpha);
+            json.EndObject();
+        }
+
         /// <summary>Shadow and Outline duplicate the graphic's mesh at an offset.
         /// There are roughly a thousand of them in the vanilla UI, so a preview
         /// that skipped them would be wrong on most of what it draws.</summary>
         private static void WriteEffects(Json json, Transform t, bool isSurfaceRoot)
         {
-            // Outline derives from Shadow, so it has to be tested first or every
-            // outline is recorded as a plain shadow.
-            var outline = t.GetComponent<Outline>();
-            if (outline != null)
+            // Outline derives from Shadow, so a component is one or the other by
+            // its exact type. Both, when the object has both - 263 do, and until
+            // 2.0.0 only the outline was written - and neither when the game has
+            // it switched off (14). Tools/Ui/effects-from-scene.py put the files
+            // extracted before that right.
+            Shadow shadow = null, outline = null;
+            foreach (var effect in t.GetComponents<Shadow>())
             {
-                json.Key("outline").Object();
-                json.Key("color").Value(Hex(outline.effectColor));
-                json.Key("distance").Vector2(outline.effectDistance);
-                json.Key("useGraphicAlpha").Value(outline.useGraphicAlpha);
-                json.EndObject();
+                if (!effect.enabled) continue;
+                if (effect is Outline) outline = outline ?? effect;
+                else shadow = shadow ?? effect;
             }
-            else
-            {
-                var shadow = t.GetComponent<Shadow>();
-                if (shadow != null)
-                {
-                    json.Key("shadow").Object();
-                    json.Key("color").Value(Hex(shadow.effectColor));
-                    json.Key("distance").Vector2(shadow.effectDistance);
-                    json.Key("useGraphicAlpha").Value(shadow.useGraphicAlpha);
-                    json.EndObject();
-                }
-            }
+            if (outline != null) WriteEffect(json, "outline", outline);
+            if (shadow != null) WriteEffect(json, "shadow", shadow);
 
             var group = t.GetComponent<CanvasGroup>();
             if (group != null)
@@ -1107,9 +1107,13 @@ namespace SMSModForge.EditorTools
                 int w = Mathf.RoundToInt(rect.width), h = Mathf.RoundToInt(rect.height);
                 if (w <= 0 || h <= 0) return false;
 
+                // sRGB: what the game shows. Read through a linear target, as this
+                // did until 2.0.0, a picture's linear values were kept as its
+                // colours and every coloured one came out dark (461 shipped so;
+                // Tools/Ui/sprites-from-textures.py made them again).
                 var rt = RenderTexture.GetTemporary(source.width, source.height, 0,
                                                     RenderTextureFormat.ARGB32,
-                                                    RenderTextureReadWrite.Linear);
+                                                    RenderTextureReadWrite.sRGB);
                 var previous = RenderTexture.active;
                 Texture2D readable = null;
                 try

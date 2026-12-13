@@ -280,6 +280,7 @@ public static class TranslationValidation
             }
             case PackTexts.Kind.MapLabel:
             {
+                if (pack.GameMapButtons.Any(b => b.Source == site.Owner)) return $"gameMapButtons[{site.Owner}].label";
                 int i = pack.MapButtons.FindIndex(b => (b.District ?? "") == site.Owner && (b.Target ?? "") == site.Detail);
                 return $"mapButtons[{i}:{site.Owner}→{site.Detail}].label";
             }

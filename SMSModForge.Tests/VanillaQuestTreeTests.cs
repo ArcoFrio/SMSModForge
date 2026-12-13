@@ -765,7 +765,7 @@ public sealed class VanillaQuestTreeTests
             var gamePanel = (GroupBox)window.FindName("VanillaTaskPanel");
             var taskName = (TextBox)window.FindName("QuestTaskNameBox");
             var list = (ListBox)window.FindName("VanillaTaskList");
-            var addTask = ((SMSModForge.View.Controls.NavigatorBar)window.FindName("ExtensionTaskNavigator")).Role("add")!;
+            var addTask = ((SMSModForge.View.Controls.NavigatorBar)window.FindName("ExtensionTaskNavigator")).Foot!.Buttons.First();
 
             Assert.False(warning.IsVisible, "the orange warning shows on an entry that changes no task");
             Assert.True(gamePanel.IsVisible, "the first of the game's tasks is not open");

@@ -626,8 +626,13 @@ namespace SMSModForge.PackPlugin
         /// </summary>
         internal static bool IsPackDialogueOnScreen()
         {
-            var cur = Dialogue.Current;
-            var parent = cur != null ? cur.transform.parent : null;
+            return IsAPacks(Dialogue.Current);
+        }
+
+        /// <summary>Whether a dialogue is one a pack built, rather than the game's.</summary>
+        internal static bool IsAPacks(Dialogue dialogue)
+        {
+            var parent = dialogue != null ? dialogue.transform.parent : null;
             return parent != null &&
                    parent.name.StartsWith("SMSModForge_", System.StringComparison.Ordinal);
         }
@@ -994,12 +999,9 @@ namespace SMSModForge.PackPlugin
             }
 
             // Pack-authored OnStart actions. Variable writes stay in memory
-            // only — they are NOT flushed to disk here. The vanilla game
-            // commits progress to the save file solely on the daily autosave
-            // (when the player sleeps); a manual save at any other point just
-            // copies the last committed file. We mirror that: the in-memory
-            // store is the live state and only the daily autosave
-            // (Plugin.TickDailyRefresh) writes it out.
+            // only — they are NOT flushed to disk here. The in-memory store is
+            // the live state, and the game's next save writes it out, as it
+            // writes the game's own (GameSaves).
             ActionRuntime.ExecuteList(nj["actionsOnStart"] as JArray, _ctx);
 
             // Auto text-pattern SFX detection — the port of the host mod's
@@ -1020,13 +1022,16 @@ namespace SMSModForge.PackPlugin
         private void OnFinishNext(DialogueBuilder.BuiltDialogue built, int nodeId)
         {
             if (!built.NodeByGc2Id.TryGetValue(nodeId, out var nj)) return;
-            // OnFinish actions — in-memory only, same as OnStart. Disk commit
-            // happens exclusively at the daily autosave.
+            // OnFinish actions — in-memory only, same as OnStart. The game's
+            // next save writes them out.
             ActionRuntime.ExecuteList(nj["actionsOnFinish"] as JArray, _ctx);
         }
 
         private void OnDialogueFinished(DialogueBuilder.BuiltDialogue built)
         {
+            // Before anything asks again whether it may start: "not played today" is so from here on.
+            GameCalendar.Ended(_ctx, built.Key);
+
             // FadeUI toggles back — the gameplay UI fades in as the
             // dialogue closes. One emit at start, one at end, mirroring
             // the host mod's EndDialogueSequence. This hook covers a

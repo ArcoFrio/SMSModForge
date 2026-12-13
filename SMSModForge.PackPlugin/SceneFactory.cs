@@ -2,6 +2,7 @@
 using Newtonsoft.Json.Linq;
 using System.IO;
 using System.Reflection;
+using SMSModForge.Shared;
 using UnityEngine;
 
 namespace SMSModForge.PackPlugin
@@ -170,18 +171,20 @@ namespace SMSModForge.PackPlugin
 
             ApplyFrame(core, pack, s, frameRoot, key, logger);
 
-            // Sound override. None = leave the trigger alone. Anything else
-            // strips the Trigger so the prototype's clip never plays — the
-            // ActivateScene action emits the configured signal alongside the
-            // SetActive(true) call.
-            string soundMode = (string)s["sound"] ?? "Silent";
+            // Sound and effect (SceneShow). Kept = leave the prototype's trigger
+            // alone (it raises "kiss"). Anything else strips the Trigger so the
+            // prototype's sound never plays: showing the scene raises the signal
+            // its Sound picked, or plays its sound and effect apart (2026-12-08).
+            var show = SceneShow.For((string)s[SceneShow.SoundField], (string)s[SceneShow.ClipField],
+                                     (string)s[SceneShow.EffectField], SceneShow.Kiss);
             string activationSignal = null;
-            if (soundMode != "None")
+            SceneShow.Plan parts = null;
+            if (!show.Keep)
             {
                 DestroyComponentByName(scene, "Trigger");
-                if (soundMode == "Kiss") activationSignal = "kiss";
-                else if (soundMode == "Flash") activationSignal = "flash";
-                // "Silent" → no signal, just the stripped trigger.
+                if (show.Signal != null) activationSignal = show.Signal;
+                else if (!show.Nothing) parts = show;
+                // Nothing → no signal, just the stripped trigger (Silent).
             }
 
             // Off unless the pack says otherwise: most scenes are story art,
@@ -190,7 +193,7 @@ namespace SMSModForge.PackPlugin
             bool starmakerPhoto = s["starmakerPhoto"]?.Type == Newtonsoft.Json.Linq.JTokenType.Boolean
                                   && (bool)s["starmakerPhoto"];
 
-            registry.Register(key, scene, activationSignal, starmakerPhoto);
+            registry.Register(key, scene, activationSignal, starmakerPhoto, parts);
             return scene;
         }
 

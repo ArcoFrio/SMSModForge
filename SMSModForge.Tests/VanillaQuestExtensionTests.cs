@@ -190,7 +190,8 @@ public sealed class VanillaQuestExtensionTests
         Assert.True(quest.IsVanillaExtension);
         Assert.NotEqual("", quest.Key);
         Assert.DoesNotContain(" ", quest.Key);
-        Assert.Contains("the game's", quest.Display, StringComparison.Ordinal);
+        // "(vanilla)" since 2.0.0 (G6: "The game's own" -> "Vanilla").
+        Assert.Contains("(vanilla)", quest.Display, StringComparison.Ordinal);
     }
 
     [Fact]

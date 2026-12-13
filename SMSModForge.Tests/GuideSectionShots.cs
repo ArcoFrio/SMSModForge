@@ -51,7 +51,8 @@ public sealed class GuideSectionShots
         _ => "",
     };
 
-    private static string Plain(string a) => a.Replace(" & ", " and ").Replace("\u2026", "...").Trim().TrimEnd(':').Trim();
+    /// <summary>The words alone: a list's heading is drawn with a hair space between its capitals (SpacedCapsConverter).</summary>
+    private static string Plain(string a) => a.Replace("\u200A", "").Replace(" & ", " and ").Replace("\u2026", "...").Trim().TrimEnd(':').Trim();
 
     private static bool Same(string a, string b) => string.Equals(Plain(a), Plain(b), StringComparison.OrdinalIgnoreCase);
 
@@ -66,6 +67,35 @@ public sealed class GuideSectionShots
     }
 
     private static bool Shown(FrameworkElement f) => f.IsVisible && f.ActualWidth > 4 && f.ActualHeight > 4;
+
+    /// <summary>The buttons that show only under the mouse (HoverTools) <paramref name="f"/> is among, made to show for
+    /// a picture that points at them: they were boxed while nothing was drawn there. Returned, to be hidden again.</summary>
+    private static FrameworkElement? Reveal(DependencyObject? f)
+    {
+        for (var d = f; d != null; d = VisualTreeHelper.GetParent(d))
+            if (d is FrameworkElement tools && View.HoverTools.GetReveal(tools))
+            {
+                tools.BeginAnimation(UIElement.OpacityProperty, null);
+                tools.Opacity = 1;
+                return tools;
+            }
+        return null;
+    }
+
+    /// <summary>Whether a control can be seen - not scrolled out of any of the panels it is in - with
+    /// <paramref name="r"/> cut to what of it shows: a heading wider than its list was boxed past the list's edge.</summary>
+    private static bool InSight(FrameworkElement f, ref Rect r, FrameworkElement host)
+    {
+        var middle = new Point(r.X + r.Width / 2, r.Y + r.Height / 2);
+        if (!new Rect(host.RenderSize).Contains(middle)) return false;
+        for (DependencyObject? d = VisualTreeHelper.GetParent(f); d != null && d != host; d = VisualTreeHelper.GetParent(d))
+            if (d is ScrollContentPresenter page && Bounds(page, host) is { } view)
+            {
+                if (!view.Contains(middle)) return false;
+                r.Intersect(view);
+            }
+        return true;
+    }
 
     /// <summary>The group whose caption reads the heading: a GroupBox, an Expander, any headed control.</summary>
     internal static FrameworkElement? ByHeading(DependencyObject root, string heading)
@@ -84,6 +114,10 @@ public sealed class GuideSectionShots
             _ => false,
         });
 
+    /// <summary>The head of a list: its name, the + and the folder sign, the search box.</summary>
+    private static View.Controls.NavigatorBar? ListHead(MainWindow w, string list)
+        => w.FindName(list) is ItemsControl l ? View.Controls.RowTools.GetBar(l) : null;
+
     internal static FrameworkElement? Anchor(DependencyObject root, string id) => View.TutorialAnchor.Find(root, id);
 
     /// <summary>Where one picture is: its tab (-1: stay), what to do first, and how to find the part to mark. A spot
@@ -93,6 +127,9 @@ public sealed class GuideSectionShots
         public string? Menu { get; init; }
         public string? MenuItem { get; init; }
         public bool Studio { get; init; }
+        /// <summary>As tall as a step's picture: the part is a whole card, with its button under a picture.</summary>
+        public bool Tall { get; init; }
+        public double MostTall => Tall || Labels != null ? TallestStep : Tallest;
         /// <summary>On-screen labels to box in red, numbered in this order (an example's step: what to click).</summary>
         public string[]? Labels { get; init; }
         /// <summary>Put back what the setup changed for the picture only.</summary>
@@ -228,9 +265,10 @@ public sealed class GuideSectionShots
             }, 40),
             ["Sections/runtimeNamesDisplayNames.heading.worthKnowing"] = Menu(T("menu.edit"), T("menu.renameItem")),
             ["foldersLists"] = new(MainTab.Dialogues, null, w => Anchor(w, "panel:dialogueList"), 20),
-            ["Sections/foldersLists.makeFolderCurrentTab"] = new(MainTab.Places, null, w => Up(ByText(Tabs(w), "+ Folder")), 30),
+            ["Sections/foldersLists.adding"] = new(MainTab.Places, null, w => ListHead(w, "PlaceTreeView"), 24),
             ["Sections/conditionActionLists.addRequirementEveryCondition"] = new(MainTab.Integration, null, w => Anchor(w, "panel:ruleConditions")),
-            ["Sections/conditionActionLists.heading.worthKnowing"] = new(MainTab.Dialogues, null, w => Up(ByText(Tabs(w), T("dialogues.copyStartConditions"))), 40),
+            ["Sections/conditionActionLists.heading.worthKnowing"] = new(MainTab.Dialogues, null,
+                w => Anchor(w, "panel:nodeConditions") is { } own ? Up(ByText(own, T("dialogues.copyStartConditions"))) : null, 40),
             ["maskPainter"] = new(MainTab.Characters, Her, w => w.CurrentMaskStudio, 0) { Studio = true },
             ["Sections/maskPainter.maskNotArtworkRecords"] = new(MainTab.Characters, Her,
                 w => Up(w.CurrentMaskStudio?.FindName("LayerR") as FrameworkElement)) { Studio = true },
@@ -280,6 +318,17 @@ public sealed class GuideSectionShots
             ["Sections/characters.heading.preview"] = new(MainTab.Characters, null, w => Anchor(w, "panel:characterPreview")),
             ["Sections/npcs.heading.list"] = new(MainTab.Npcs, null, w => Up(Anchor(w, "btn:addNpc"), 2), 16),
             ["Sections/npcs.heading.preview"] = new(MainTab.Npcs, null, w => Holder(ByText(Tabs(w), "Preview (live jiggle + shadow + blink)"))),
+            // The game's own, picked from the list under the pack's: its card, with the button that changes it (2.0.0).
+            ["Sections/npcs.heading.games"] = new(MainTab.Npcs, v => { v.GamePeople.Refresh(); v.GamePeople.Selected = v.GamePeople.Rows.FirstOrDefault(); },
+                w => Anchor(w, "panel:gamePersonCard"), 16) { Tall = true, After = v => v.GamePeople.Selected = null },
+            ["Sections/music.heading.games"] = new(MainTab.Music, v => { v.GameTracks.Refresh(); v.GameTracks.Selected = v.GameTracks.Rows.FirstOrDefault(); },
+                w => Anchor(w, "panel:gameTrackCard"), 16) { After = v => v.GameTracks.Selected = null },
+            ["Sections/sfx.heading.games"] = new(MainTab.Sfx, v => { v.GameSounds.Refresh(); v.GameSounds.Selected = v.GameSounds.Rows.FirstOrDefault(); },
+                w => Anchor(w, "panel:gameSoundCard"), 16) { After = v => v.GameSounds.Selected = null },
+            ["Sections/wallpapers.heading.games"] = new(MainTab.Wallpapers, v => { v.GameWallpapers.Refresh(); v.GameWallpapers.Selected = v.GameWallpapers.Rows.FirstOrDefault(); },
+                w => Anchor(w, "panel:gameWallpaperCard"), 16) { Tall = true, After = v => v.GameWallpapers.Selected = null },
+            ["Sections/wallpapers.heading.preview"] = new(MainTab.Wallpapers, null, w => w.FindName("WallpaperOnDesktop") as FrameworkElement, 16),
+            ["Sections/scenes.heading.sound"] = new(MainTab.Scenes, null, w => ByHeading(Tabs(w), "Frame, sound and Starmaker")),
             ["Sections/places.heading.twoLists"] = new(MainTab.Places, null, w => Anchor(w, "panel:placeList"), 16),
             ["Sections/places.heading.contents"] = new(MainTab.Places, null, w => Anchor(w, "panel:placeHierarchy"), 16),
             ["Sections/places.heading.lights"] = new(MainTab.Places, null, w => Up(Anchor(w, "btn:addLight")), 40),
@@ -295,7 +344,7 @@ public sealed class GuideSectionShots
             ["Sections/scenes.heading.gameScenes"] = new(MainTab.Scenes, v =>
             {
                 if (v.Scenes.FirstOrDefault(x => x.IsGameScene) is { } sc) v.SelectedScene = sc;
-            }, w => ByHeading(Tabs(w), "The game's scene")),
+            }, w => ByHeading(Tabs(w), T("scenes.game.box"))),
             ["Sections/fx.heading.template"] = new(MainTab.Fx, null, w => ByHeading(Tabs(w), "Template")),
             ["Sections/ui.heading.screens"] = new(MainTab.Ui, null, w => Up(Anchor(w, "btn:addUiExtension"), 2), 16),
             ["Sections/ui.heading.object"] = new(MainTab.Ui, null, w => Anchor(w, "panel:uiObjectDetail")),
@@ -303,6 +352,10 @@ public sealed class GuideSectionShots
             ["Sections/variables.heading.refreshing"] = new(MainTab.Variables, null, w => Up(ByText(Tabs(w), T("variables.refreshMode"))), 30),
             ["Sections/integration.heading.whenFires"] = new(MainTab.Integration, null, w => Up(Anchor(w, "field:triggerMode")), 30),
             ["Sections/integration.heading.conditionsActionsBranches"] = new(MainTab.Integration, null, w => Anchor(w, "panel:ruleBranches")),
+            ["Sections/integration.heading.actionSets"] = new(MainTab.Integration, v =>
+            {
+                if (v.ActionSets.FirstOrDefault() is { } s) v.SelectedActionSet = s;
+            }, w => Anchor(w, "panel:actionSetActions")) { Tall = true },
             ["Sections/quests.heading.twoLists"] = new(MainTab.Quests, null, w => Up(Anchor(w, "btn:addQuest"), 2), 16),
             ["Sections/quests.heading.quest"] = new(MainTab.Quests, PackQuest, w => ByHeading(Tabs(w), "Quest")),
             ["Sections/quests.heading.startsWhen"] = new(MainTab.Quests, PackQuest, w => ByHeading(Tabs(w), "Starts when")),
@@ -311,7 +364,7 @@ public sealed class GuideSectionShots
             ["Sections/quests.heading.gameSQuests"] = new(MainTab.Quests, v =>
             {
                 if (v.Quests.FirstOrDefault(q => q.Model.Source.Length > 0) is { } q) v.SelectedQuest = q;
-            }, w => ByHeading(Tabs(w), "The game's quest")),
+            }, w => ByHeading(Tabs(w), T("quests.vanillaQuestPanel"))),
             ["Sections/mapButtons.addButtonWorldMap"] = new(MainTab.MapButtons, null, w => Anchor(w, "panel:mapButtonList"), 16),
             // Finishing a pack.
             ["Sections/validating.validateF5ChecksWhole"] = new(MainTab.ModForge, Issues, IssuesPage),
@@ -339,7 +392,7 @@ public sealed class GuideSectionShots
                 {
                     asAction = !section.HeadingKey.EndsWith("worthKnowing", StringComparison.Ordinal);
                     terms = !asAction ? new() { NodeConditionTypes.GameObjectActive }
-                          : section.HeadingKey.EndsWith("restRow", StringComparison.Ordinal) ? new() { NodeActionTypes.MoveGameObject }
+                          : section.HeadingKey.EndsWith("restRow", StringComparison.Ordinal) ? new() { NodeActionTypes.Animate }
                           : new() { NodeActionTypes.SetGameObjectActive };
                 }
                 if (RowSpot(vm, terms, asAction) is { } spot) spots[section.PictureName] = spot;
@@ -423,13 +476,54 @@ public sealed class GuideSectionShots
             if (p.Length == 0) continue;
             yield return p;
             int paren = p.LastIndexOf(" (", StringComparison.Ordinal);
-            if (paren > 0 && p.EndsWith(')')) yield return p[..paren];
+            if (paren > 0 && p.EndsWith(')'))
+            {
+                yield return p[..paren];
+                if (p[(paren + 2)..].StartsWith("+ ", StringComparison.Ordinal)) yield return p[(paren + 2)..^1];   // "+ on a line's row (+ Child)"
+            }
         }
     }
 
+    /// <summary>What adds inside a row, on the row picked (or the first that has it), made to show: "+ Child".</summary>
+    private static FrameworkElement? OnItsRow(FrameworkElement within, Func<string, bool> says)
+    {
+        var rows = Below(within).OfType<View.Controls.RowTools>()
+            .Where(t => t.TemplatedParent is FrameworkElement { IsVisible: true } && t.Bar is { RowAdd: { } add } && says(HeaderText(add.Button.Content)))
+            .OrderByDescending(t => t.TemplatedParent is ListBoxItem { IsSelected: true } or TreeViewItem { IsSelected: true }).ToList();
+        foreach (var tools in rows)
+        {
+            tools.Visibility = Visibility.Visible;
+            tools.UpdateLayout();
+            if (tools.Children.OfType<Button>().FirstOrDefault(b => (string?)b.Tag == "row:addInside" && b.IsVisible) is { } plus)
+            {
+                ((FrameworkElement)tools.Parent ?? tools).UpdateLayout();
+                RowsShown.Add(tools);
+                return plus;
+            }
+            tools.ClearValue(UIElement.VisibilityProperty);
+        }
+        return null;
+    }
+
+    /// <summary>The rows' own buttons made to show for the picture being taken (see OnItsRow).</summary>
+    private static readonly HashSet<View.Controls.RowTools> RowsShown = new();
+
     /// <summary>Where on screen a label of the guide's is, inside a part: a button, a tick, a group, or a label with
     /// its box. One rectangle per piece of a label like "+ Folder / Rename / - Remove".</summary>
+    /// <remarks>Only what is in sight: a control scrolled out of its panel was boxed where it would have been.</remarks>
     internal static IEnumerable<Rect> Find(FrameworkElement within, FrameworkElement host, string label, bool exactOnly = false)
+    {
+        foreach (var hit in Hits(within, label, exactOnly))
+        {
+            Rect? r = hit is TextBlock tb ? RowOf(tb, host) : Bounds(hit, host);
+            if (r is not { } found || found.Width <= 2 || found.Height <= 2 || !InSight(hit, ref found, host)) continue;
+            if (Reveal(hit) is { } tools) Revealed.Add(tools);
+            yield return found;
+        }
+    }
+
+    /// <summary>The controls that say a label's words, one per piece of it, in sight or not.</summary>
+    private static IEnumerable<FrameworkElement> Hits(FrameworkElement within, string label, bool exactOnly)
     {
         var all = Below(within).OfType<FrameworkElement>().Where(Shown).ToList();
         foreach (string want in Spellings(label))
@@ -441,12 +535,14 @@ public sealed class GuideSectionShots
                 ?? (FrameworkElement?)all.OfType<HeaderedContentControl>().FirstOrDefault(h => h is not TabItem && Is(HeaderText(h.Header)))
                 ?? all.OfType<TextBlock>().FirstOrDefault(t => Is(t.Text))
                 ?? (exactOnly ? null : (FrameworkElement?)all.OfType<ButtonBase>().FirstOrDefault(b => Starts(HeaderText(b.Content))))
-                ?? (exactOnly ? null : all.OfType<TextBlock>().FirstOrDefault(t => Starts(t.Text)));
-            if (hit == null) continue;
-            Rect? r = hit is TextBlock tb ? RowOf(tb, host) : Bounds(hit, host);
-            if (r is { } found && found.Width > 2 && found.Height > 2) yield return found;
+                ?? (exactOnly ? null : all.OfType<TextBlock>().FirstOrDefault(t => Starts(t.Text)))
+                ?? OnItsRow(within, Is);
+            if (hit != null) yield return hit;
         }
     }
+
+    /// <summary>The hidden buttons made to show for the picture being taken (see Reveal).</summary>
+    private static readonly HashSet<FrameworkElement> Revealed = new();
 
     private static void Badge(DrawingContext dc, Point at, int number)
     {
@@ -460,7 +556,7 @@ public sealed class GuideSectionShots
     }
 
     /// <summary>A thick red arrow ending at the target's edge, from a point the crop has room for; false when none.</summary>
-    private static bool Arrow(DrawingContext dc, Rect target, Rect crop)
+    private static bool Arrow(DrawingContext dc, Rect target, Rect crop, IReadOnlyList<Rect> others, IReadOnlyList<Rect>? words = null)
     {
         const double len = 70, pad = 6;
         var tries = new (Point From, Point To)[]
@@ -469,10 +565,19 @@ public sealed class GuideSectionShots
             (new(target.Right + len, target.Top - len * 0.55), new(target.Right + 3, target.Top + Math.Min(12, target.Height / 2))),
             (new(target.Left - len, target.Bottom + len * 0.55), new(target.Left - 3, target.Bottom - Math.Min(12, target.Height / 2))),
             (new(target.Right + len, target.Bottom + len * 0.55), new(target.Right + 3, target.Bottom - Math.Min(12, target.Height / 2))),
+            (new(target.Left + target.Width / 2, target.Bottom + len * 0.5), new(target.Left + target.Width / 2, target.Bottom + 3)),
+            (new(target.Left + target.Width / 2, target.Top - len * 0.5), new(target.Left + target.Width / 2, target.Top - 3)),
         };
         var room = crop;
         room.Inflate(-pad, -pad);
-        foreach (var (from, to) in tries)
+        static int Over(IEnumerable<Rect> rects, (Point From, Point To) t)
+            => Enumerable.Range(0, 11).Count(i => rects.Any(o => o.Contains(t.From + (t.To - t.From) * (i / 10.0))));
+        // Words too, a little grown for the arrow's own width, and the fewer of them the better: since a row has its
+        // sentence over it (2.0.0), the first way, from above on the left, ran through the sentence's words to the
+        // Type box under it.
+        var said = (words ?? Array.Empty<Rect>()).Select(w => Rect.Inflate(w, 4, 4)).ToList();
+        int Cost((Point From, Point To) t) => (Over(others, t) > 0 ? 100 : 0) + Over(said, t);
+        foreach (var (from, to) in tries.OrderBy(Cost))   // over another box only when every way is, then over the fewest words
         {
             if (!room.Contains(from)) continue;
             var v = to - from;
@@ -497,31 +602,75 @@ public sealed class GuideSectionShots
         return false;
     }
 
-    private static void Marks(DrawingContext dc, IReadOnlyList<(Rect R, int N)> marks, bool numbered, bool arrow, Rect crop)
+    private static void Marks(DrawingContext dc, IReadOnlyList<(Rect R, int N)> marks, bool numbered, bool arrow, Rect crop, IReadOnlyList<Rect>? words = null,
+                              IReadOnlyList<Rect>? text = null)
     {
         var red = new Pen(new SolidColorBrush(Red), 2.5);
         var white = new Pen(Brushes.White, 5);
-        foreach (var (m0, _) in marks)
+        // A box grows 3 px round what it names, less where a word or another box is nearer; and its white edge keeps
+        // off both: rows between two boxes lost the top of their words to it.
+        var others = (words ?? Array.Empty<Rect>()).ToList();
+        var boxes = marks.Select(m => Grown(m.R, marks.Select(o => o.R).Where(o => o != m.R), others)).ToList();
+        foreach (var box in boxes)
         {
-            var m = m0;
-            m.Inflate(3, 3);
-            dc.DrawRoundedRectangle(null, white, m, 4, 4);
-            dc.DrawRoundedRectangle(null, red, m, 4, 4);
+            Geometry halo = new RectangleGeometry(box, 4, 4).GetWidenedPathGeometry(white);
+            foreach (var keep in boxes.Concat(others.Where(w => w.IntersectsWith(Rect.Inflate(box, 6, 6)))))
+                halo = new CombinedGeometry(GeometryCombineMode.Exclude, halo, new RectangleGeometry(keep));
+            dc.DrawGeometry(Brushes.White, null, halo);
         }
+        foreach (var box in boxes) dc.DrawRoundedRectangle(null, red, box, 4, 4);
         if (arrow && marks.Count > 0)
         {
             var first = marks[0].R;
             first.Inflate(3, 3);
-            Arrow(dc, first, crop);
+            Arrow(dc, first, crop, marks.Skip(1).Select(m => m.R).ToList(), text ?? others);
         }
         if (!numbered) return;
+        var taken = new List<Rect>();
         foreach (var (m, n) in marks)
         {
             if (n <= 0) continue;
-            var at = new Point(Math.Clamp(m.Left - 15, crop.Left + 13, crop.Right - 13),
-                               Math.Clamp(m.Top + Math.Min(11, m.Height / 2), crop.Top + 13, crop.Bottom - 13));
+            // Beside its box, or the first other seat round it that covers less: the number covered the first letters
+            // of "+ Character", at the window's edge, the end of the button before it, and words above or under it.
+            double row = m.Top + Math.Min(11, m.Height / 2);
+            var seats = new[]
+            {
+                new Point(m.Left - 15, row), new Point(m.Left + 10, m.Top - 12), new Point(m.Left + 10, m.Bottom + 12),
+                new Point(m.Right + 15, row), new Point(m.Right - 10, m.Top - 12), new Point(m.Right - 10, m.Bottom + 12),
+            };
+            var at = seats
+                .Select(s => new Point(Math.Clamp(s.X, crop.Left + 13, crop.Right - 13), Math.Clamp(s.Y, crop.Top + 13, crop.Bottom - 13)))
+                .Select((s, i) => (Seat: s, Cost: i * 6 + Cost(s, m))).MinBy(s => s.Cost).Seat;
+            taken.Add(Round(at));
             Badge(dc, at, n);
         }
+
+        static Rect Round(Point p) => new(p.X - 10, p.Y - 10, 20, 20);
+        static double Shared(Rect a, Rect b) { a.Intersect(b); return a.IsEmpty ? 0 : a.Width * a.Height; }
+        double Cost(Point p, Rect own)
+        {
+            var r = Round(p);
+            // Two numbers may touch: those of rows one under the other stay in one column.
+            return others.Sum(w => Shared(w, r)) * 10 + taken.Sum(t => Shared(Rect.Inflate(t, -2, -2), Rect.Inflate(r, -2, -2))) * 20
+                 + marks.Where(o => o.R != own).Sum(o => Shared(o.R, r)) * 0.5 + Shared(own, r) * 0.2;
+        }
+    }
+
+    /// <summary>A box round <paramref name="m"/>: 3 px out on each side, less where a word or another box is nearer.</summary>
+    private static Rect Grown(Rect m, IEnumerable<Rect> boxes, IEnumerable<Rect> words)
+    {
+        double left = 3, top = 3, right = 3, bottom = 3;
+        void Keep(Rect o, double share)
+        {
+            bool beside = o.Top < m.Bottom && o.Bottom > m.Top, over = o.Left < m.Right && o.Right > m.Left;
+            if (over && o.Top >= m.Bottom - 1) bottom = Math.Min(bottom, Math.Max(0, (o.Top - m.Bottom) * share));
+            if (over && o.Bottom <= m.Top + 1) top = Math.Min(top, Math.Max(0, (m.Top - o.Bottom) * share));
+            if (beside && o.Left >= m.Right - 1) right = Math.Min(right, Math.Max(0, (o.Left - m.Right) * share));
+            if (beside && o.Right <= m.Left + 1) left = Math.Min(left, Math.Max(0, (m.Left - o.Right) * share));
+        }
+        foreach (var b in boxes) Keep(b, 0.5);
+        foreach (var w in words) Keep(w, 1);
+        return new Rect(m.Left - left, m.Top - top, m.Width + left + right, m.Height + top + bottom);
     }
 
     private static void Write(DrawingVisual dv, Rect crop, string file)
@@ -602,8 +751,36 @@ public sealed class GuideSectionShots
         return true;
     }
 
-    /// <summary>Puts the part on screen and writes it: what is around it dimmed, and the controls the text names boxed
-    /// in red - numbered when there are several, an arrow when one is the thing to click.</summary>
+    private const double Tallest = 460, TallestStep = 680;
+
+    /// <summary>What of the window a picture holds: the part, the boxes, and room for the arrow at the first.</summary>
+    private static Rect CropOf(Rect part, Rect whole, double around, IReadOnlyList<Rect> marks, bool arrow, double tallest, out bool cut)
+    {
+        var crop = part;
+        crop.Inflate(around, around);
+        if (marks.Count > 0) crop = new Rect(crop.X - 14, crop.Y, crop.Width + 14, crop.Height);
+        foreach (var m in marks) crop.Union(new Rect(m.X - 6, m.Y - 6, m.Width + 12, m.Height + 12));
+        // An arrow needs room beside its target.
+        if (arrow && marks.Count > 0)
+        {
+            var reach = marks[0];
+            reach.Inflate(84, 50);
+            crop.Union(reach);
+        }
+        crop.Intersect(whole);
+        cut = crop.Height > tallest;
+        if (cut)
+        {
+            // Keep the first mark in the picture when the part is too tall for it - and every other, where they all fit:
+            // one higher on the page than the first was cut off.
+            double from = marks.Count > 0 ? marks[0].Top - 60 : crop.Top;
+            if (marks.Count > 0 && Math.Min(from, marks.Min(m => m.Top) - 24) is var all && marks.Max(m => m.Bottom) + 10 - all <= tallest) from = all;
+            double top = Math.Clamp(from, crop.Top, crop.Bottom - tallest);
+            crop = new Rect(crop.X, top, crop.Width, tallest);
+        }
+        return new Rect(Math.Floor(crop.X), Math.Floor(crop.Y), Math.Ceiling(crop.Width), Math.Ceiling(crop.Height));
+    }
+
     /// <summary>Where the last picture was cut from the window: the report says which pictures hold the game's HUD.</summary>
     internal static Rect LastCrop { get; private set; }
 
@@ -615,13 +792,14 @@ public sealed class GuideSectionShots
                             .Any(p => Shown(p) && p.HudDrawn && Bounds(p, host) is { } b && b.IntersectsWith(LastCrop));
     }
 
+    /// <param name="part">What the picture is of, as it stands: the caller has scrolled it to where it is wanted.</param>
+    /// <param name="tallest">How tall the picture may be: a step's holds every control it names, where it can.</param>
+    /// <summary>Writes the part: what is around it dimmed, and the controls the text names boxed in red - numbered when
+    /// there are several, an arrow when one is the thing to click.</summary>
     internal static bool Picture(MainWindow window, FrameworkElement part, string file, double around,
-                                 IReadOnlyList<(Rect R, int N)>? marks = null, bool numbered = true, bool arrow = false)
+                                 IReadOnlyList<(Rect R, int N)>? marks = null, bool numbered = true, bool arrow = false,
+                                 double tallest = Tallest)
     {
-        part.BringIntoView();
-        WindowHarness.Wait(TimeSpan.FromMilliseconds(250));
-        window.UpdateLayout();
-        WindowHarness.Pump();
         if (!Shown(part)) return false;
         var host = (FrameworkElement)window.Content;
         if (Bounds(part, host) is not { } r) return false;
@@ -629,26 +807,7 @@ public sealed class GuideSectionShots
         r.Intersect(whole);
         if (r.IsEmpty || r.Width < 4 || r.Height < 4) return false;
         marks ??= Array.Empty<(Rect R, int N)>();
-        var crop = r;
-        crop.Inflate(around, around);
-        if (marks.Count > 0) crop = new Rect(crop.X - 14, crop.Y, crop.Width + 14, crop.Height);
-        // An arrow needs room beside its target.
-        if (arrow && marks.Count > 0)
-        {
-            var reach = marks[0].R;
-            reach.Inflate(84, 50);
-            crop.Union(reach);
-        }
-        crop.Intersect(whole);
-        const double tallest = 460;
-        bool cut = crop.Height > tallest;
-        if (cut)
-        {
-            // Keep the first mark in the picture when the part is too tall for it.
-            double top = marks.Count > 0 ? Math.Clamp(marks[0].R.Top - 60, crop.Top, crop.Bottom - tallest) : crop.Top;
-            crop = new Rect(crop.X, top, crop.Width, tallest);
-        }
-        crop = new Rect(Math.Floor(crop.X), Math.Floor(crop.Y), Math.Ceiling(crop.Width), Math.Ceiling(crop.Height));
+        var crop = CropOf(r, whole, around, marks.Select(m => m.R).ToList(), arrow, tallest, out bool cut);
         LastCrop = crop;
 
         var surface = (window.TryFindResource("Theme.Surface") as SolidColorBrush)?.Color ?? Colors.White;
@@ -662,9 +821,24 @@ public sealed class GuideSectionShots
             var frame = r;
             frame.Inflate(2, 2);
             var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(crop), new RectangleGeometry(frame, 3, 3));
-            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(130, surface.R, surface.G, surface.B)), null, outside);
+            // What a step names is as plain to see as the part itself, wherever it is.
+            Geometry dimmed = outside;
+            foreach (var (m, _) in marks) dimmed = new CombinedGeometry(GeometryCombineMode.Exclude, dimmed, new RectangleGeometry(m, 3, 3));
+            dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(130, surface.R, surface.G, surface.B)), null, dimmed);
             dc.DrawRoundedRectangle(null, new Pen(new SolidColorBrush(accent), 1.5), frame, 3, 3);
-            Marks(dc, marks, numbered && marks.Select(m => m.N).Distinct().Count() > 1, arrow, crop);
+            var words = new List<Rect>();
+            // Only where the words are, for the arrow: a row's sentence is as wide as its row, its words a part of it.
+            var text = new List<Rect>();
+            // Words, and what is ticked: a number hid a tick box beside its words.
+            foreach (var t in Below(host).Where(e => e is TextBlock or TextBox or CheckBox or RadioButton).Cast<FrameworkElement>().Where(Shown))
+                if (Bounds(t, host) is { } w && InSight(t, ref w, host) && crop.IntersectsWith(w))
+                {
+                    words.Add(w);
+                    if (t is TextBlock { TextAlignment: TextAlignment.Left } tb && tb.DesiredSize.Width - tb.Margin.Left - tb.Margin.Right is var inked && inked > 0)
+                        w.Width = Math.Min(w.Width, inked);
+                    text.Add(w);
+                }
+            Marks(dc, marks, numbered && marks.Select(m => m.N).Distinct().Count() > 1, arrow, crop, words, text);
             if (cut)
             {
                 var fade = new Rect(crop.X, crop.Bottom - 34, crop.Width, 34);
@@ -682,6 +856,7 @@ public sealed class GuideSectionShots
         string? dir = Environment.GetEnvironmentVariable("SMSMODFORGE_GUIDE_SHOTS");
         if (string.IsNullOrWhiteSpace(dir)) return;
         var report = new List<string>();
+        var losses = new List<string>();
         WindowHarness.Run(window =>
         {
             // Narrower than the pages' own pictures: a group as wide as the tab would be shrunk to half its size to
@@ -722,7 +897,7 @@ public sealed class GuideSectionShots
 
             // The controls to box: the labels a spot names (an example's step, in the order they are used), or the
             // section's bullets' own labels - found in the part, or close beside it on its tab.
-            List<(Rect R, int N)> MarksFor(FrameworkElement part, Spot? spot, DocSection? section, out bool arrow)
+            List<(Rect R, int N)> MarksFor(FrameworkElement part, Spot? spot, DocSection? section, out bool arrow, out List<string> lost)
             {
                 var host = (FrameworkElement)window.Content;
                 var near = Bounds(part, host) ?? Rect.Empty;
@@ -731,34 +906,67 @@ public sealed class GuideSectionShots
                 {
                     var inside = Find(part, host, label).ToList();
                     if (inside.Count > 0) return inside;
-                    return Find(Tabs(window), host, label, exactOnly: true).Where(r => near.Contains(r)).Take(1);
+                    // Beside it, else anywhere on the tab: a step's first click is at the top of the list, however far
+                    // down the page the part it fills in is.
+                    var onTab = Find(Tabs(window), host, label, exactOnly: true).ToList();
+                    return onTab.Where(r => near.Contains(r)).Concat(onTab).Take(1);
                 }
                 var marks = new List<(Rect, int)>();
                 arrow = false;
+                lost = new List<string>();
+                var whole = new Rect(host.RenderSize);
+                var itself = Bounds(part, host) ?? Rect.Empty;
+                itself.Intersect(whole);
                 if (spot?.Labels is { Length: > 0 } labels)
                 {
-                    int n = 0;
+                    // One not found is said so, and not drawn: it was drawn at the window's corner, with its number and
+                    // the arrow, in six of the examples' pictures that went out with 1.10.0 and 1.10.1.
+                    var found = new List<(string L, Rect R)>();
                     foreach (string l in labels)
-                        if (Look(l).FirstOrDefault() is { IsEmpty: false } r) marks.Add((r, ++n));
-                    arrow = marks.Count > 0;
+                        if (Look(l).Cast<Rect?>().FirstOrDefault() is { } r) found.Add((l, r));
+                        else lost.Add(l);
+                    if (found.Count == 0 || itself.IsEmpty) return marks;
+                    arrow = true;
+                    var holds = CropOf(itself, whole, spot.Around, found.Select(f => f.R).ToList(), true, TallestStep, out _);
+                    int n = 0;
+                    foreach (var (l, r) in found)
+                        if (holds.Contains(r)) marks.Add((r, ++n));
+                        else lost.Add(l + " (cut off)");   // English on purpose: the report's
                     return marks;
                 }
                 if (section == null) return marks;
                 int number = 0;
                 var keys = new List<string>();
+                var seen = new List<(DocBullet B, List<Rect> At)>();
                 foreach (var b in section.Bullets)
+                    if (b.TermKey.Length > 0 && Find(part, host, b.Term).Take(4).ToList() is { Count: > 0 } at) seen.Add((b, at));
+                if (seen.Count == 0 || itself.IsEmpty) return marks;
+                // What the picture is too short for is left out of it, not squashed on its edge.
+                var kept = CropOf(itself, whole, spot?.Around ?? 28, seen.SelectMany(s => s.At).ToList(), seen.Count == 1, spot?.MostTall ?? Tallest, out _);
+                foreach (var (b, at) in seen)
                 {
-                    if (b.TermKey.Length == 0 || marks.Count >= 9) continue;
-                    var found = Find(part, host, b.Term).Take(4).ToList();
+                    if (marks.Count >= 9) continue;
+                    var found = at.Where(r => kept.Contains(r)).ToList();
                     if (found.Count == 0) continue;
                     number++;
                     keys.Add(b.TextKey);
-                    foreach (var r in found) marks.Add((r, number));
+                    // One control found twice, by its row and by itself, is one box.
+                    var mine = new List<Rect>();
+                    foreach (var r in found)
+                        if (!mine.Any(m => Rect.Inflate(m, 4, 4).Contains(r) || Rect.Inflate(r, 4, 4).Contains(m))) mine.Add(r);
+                    foreach (var r in mine) marks.Add((r, number));
                 }
                 if (number > 1)
                     for (int i = 0; i < keys.Count; i++) numbers[keys[i]] = i + 1;
                 arrow = number == 1;
                 return marks;
+            }
+
+            static ScrollViewer? PageOf(DependencyObject part)
+            {
+                for (DependencyObject? d = part; d != null; d = VisualTreeHelper.GetParent(d))   // a tab's whole page is its scroller
+                    if (d is ScrollViewer { ScrollableHeight: > 0 } page) return page;
+                return null;
             }
 
             string? only = Environment.GetEnvironmentVariable("SMSMODFORGE_GUIDE_ONLY");
@@ -792,6 +1000,12 @@ public sealed class GuideSectionShots
                         studio = true;
                     }
                     part = spot.Find(window);
+                    if (part == null)   // a tab shown for the first time can still be building its page
+                    {
+                        WindowHarness.Wait(TimeSpan.FromMilliseconds(1500));
+                        window.UpdateLayout();
+                        part = spot.Find(window);
+                    }
                     around = spot.Around;
                 }
                 else if (page.Pick != null && heading.Length > 0)
@@ -808,11 +1022,64 @@ public sealed class GuideSectionShots
                 if (part == null) report.Add($"MISS   {name}  \"{heading}\"");
                 else
                 {
+                    void Settled()
+                    {
+                        WindowHarness.Wait(TimeSpan.FromMilliseconds(250));
+                        window.UpdateLayout();
+                        WindowHarness.Pump();
+                    }
+                    if (Reveal(part) is { } shown) Revealed.Add(shown);
                     part.BringIntoView();
-                    WindowHarness.Wait(TimeSpan.FromMilliseconds(250));
-                    window.UpdateLayout();
-                    var marks = MarksFor(part, spot, section, out bool arrow);
-                    bool ok = Picture(window, part, file, around, marks, numbered: true, arrow);
+                    Settled();
+                    var marks = MarksFor(part, spot, section, out bool arrow, out var lost);
+                    // A step that names controls all over its page: from the page's top, or with the part at the top of
+                    // the page, whichever has the most of them in one picture.
+                    const string Cut = " (cut off)";
+                    var page1 = PageOf(part);
+                    FrameworkElement? Hit(string l) => l.Replace(Cut, "") is var words
+                        ? Hits(part, words, false).Concat(Hits(Tabs(window), words, true)).FirstOrDefault() : null;
+                    // One in a list that scrolls by itself is scrolled to there.
+                    foreach (string l in lost)
+                        if (Hit(l) is { } away && !ReferenceEquals(PageOf(away), page1)) away.BringIntoView();
+                    if (lost.Count > 0)
+                    {
+                        Settled();
+                        marks = MarksFor(part, spot, section, out arrow, out lost);
+                    }
+                    if (lost.Count > 0 && page1 != null)
+                    {
+                        double best = page1.VerticalOffset;
+                        int fewest = lost.Count;
+                        double partsTop = page1.VerticalOffset + part.TranslatePoint(new Point(0, 0), page1).Y - 12;
+                        var stops = new List<double> { 0, partsTop };
+                        // ...or with the last of them at the foot of the picture.
+                        if (marks.Count > 0 && Hit(lost[^1]) is { } last1 && Bounds(last1, (FrameworkElement)window.Content) is { } foot)
+                            stops.Add(page1.VerticalOffset + foot.Bottom - (marks[0].R.Top + TallestStep - 120));
+                        // ...or with the highest of them on this page at its top: "Count visits" in Classic, once rows
+                        // had their sentence over them (2.0.0), had its Trigger mode and its + Add action in one view
+                        // only so.
+                        if (Bounds(page1, (FrameworkElement)window.Content) is { } view
+                            && marks.Where(m => m.R.Left >= view.Left && m.R.Top >= view.Top).Select(m => m.R.Top).DefaultIfEmpty(double.NaN).Min() is var high
+                            && !double.IsNaN(high))
+                            stops.Add(page1.VerticalOffset + high - view.Top - 12);
+                        foreach (double to in stops)
+                        {
+                            page1.ScrollToVerticalOffset(to);
+                            Settled();
+                            MarksFor(part, spot, section, out _, out var then);
+                            if (then.Count < fewest) (fewest, best) = (then.Count, page1.VerticalOffset);
+                        }
+                        page1.ScrollToVerticalOffset(best);
+                        Settled();
+                        marks = MarksFor(part, spot, section, out arrow, out lost);
+                    }
+                    foreach (string l in lost) { report.Add($"LOST   {name}  \"{l}\""); losses.Add($"{name}: {l}"); }
+                    WindowHarness.Pump();
+                    bool ok = Picture(window, part, file, around, marks, numbered: true, arrow, spot?.MostTall ?? Tallest);
+                    foreach (var tools in Revealed) tools.Opacity = 0;
+                    Revealed.Clear();
+                    foreach (var tools in RowsShown) tools.ClearValue(UIElement.VisibilityProperty);
+                    RowsShown.Clear();
                     report.Add((ok ? "OK     " : "HIDDEN ") + $"{name}  {part.GetType().Name} {part.ActualWidth:0}x{part.ActualHeight:0}  marks {marks.Count}"
                                + (ok && HudInLastPicture(window) ? "  HUD" : ""));
                 }
@@ -836,5 +1103,6 @@ public sealed class GuideSectionShots
         Directory.CreateDirectory(dir);
         File.WriteAllLines(Path.Combine(dir, "sections-report" + (Services.ThemeManager.Current.IsEx ? ".EX" : "") + ".txt"), report);
         foreach (var l in report) _out.WriteLine(l);
+        Assert.True(losses.Count == 0, "controls a step names that its picture does not show:\n" + string.Join("\n", losses));
     }
 }

@@ -134,14 +134,7 @@ public static class PlaceExport
                 string token = $"pack:{pack.PackId}.{place.Key}";
                 if (!Wanted(token)) continue;
                 var vm = new PlaceViewModel(place);
-                PlacePreview Make() => new()
-                {
-                    PackRoot = packFolder!, BaseSprite = vm.BaseSprite, SecondarySprite = vm.SecondarySprite,
-                    MaskSprite = vm.MaskSprite, SecondaryMaskSprite = vm.SecondaryMaskSprite,
-                    LevelArtOrder = vm.BaseSortingOrder, LevelArtSecondaryOrder = vm.SecondarySortingOrder,
-                    GameObjects = vm.GameObjects, NpcCatalog = npcs, Shaders = false, ParallaxPreview = false, AsTheGameShows = true,
-                    DimInactive = false, DimUnderInactiveParent = false,
-                };
+                PlacePreview Make() => PackPreview(vm, packFolder!, npcs);
                 Write(manifest, folder, Make, Groups(vm.GameObjects, null), token, place.DisplayName, "pack", log);
             }
         }
@@ -162,21 +155,15 @@ public static class PlaceExport
         return vm;
     }
 
-    /// <summary>The level drawn as the game shows it on arrival (see the class).</summary>
+    /// <summary>A pack's place drawn as the game shows it on arrival (see the class): as the Places lists' pictures
+    /// draw it (View.PlaceArt, 2.0.0).</summary>
+    internal static PlacePreview PackPreview(PlaceViewModel vm, string packFolder, IReadOnlyList<NpcViewModel>? npcs)
+        => View.PlaceArt.PackPreview(vm, packFolder, npcs);
+
+    /// <summary>The level drawn as the game shows it on arrival (see the class), from the full-size art when given.</summary>
     internal static PlacePreview VanillaPreview(VanillaPlaceExtensionViewModel vm, string? packFolder,
-                                                IReadOnlyList<NpcViewModel>? npcs, string? levelArt) => new()
-    {
-        // The level's art comes with absolute paths; the folder is only what the preview requires to draw.
-        PackRoot = packFolder ?? VanillaLevelCatalog.ArtRoot() ?? AppContext.BaseDirectory,
-        BaseSprite = Larger(vm.PreviewBaseSprite, levelArt), LevelArtOrder = vm.PreviewArtOrder,
-        LevelArtPpu = vm.PreviewArtPpu, LevelArtIsTheGames = true, LevelArtPivotX = vm.PreviewArtPivotX,
-        LevelArtPivotY = vm.PreviewArtPivotY, LevelPositionX = vm.PreviewLevelPositionX,
-        LevelPositionY = vm.PreviewLevelPositionY, LevelVideoScreen = vm.PreviewVideoScreen,
-        LevelVideoStill = Larger(vm.PreviewVideoStill, levelArt), LevelArtUnlit = vm.PreviewArtUnlit,
-        LevelScale = vm.PreviewLevelScale, NpcCatalog = npcs,
-        GameObjects = vm.GameObjects, Shaders = false, ParallaxPreview = false, AsTheGameShows = true,
-        DimInactive = false, DimUnderInactiveParent = false,
-    };
+                                                IReadOnlyList<NpcViewModel>? npcs, string? levelArt)
+        => View.PlaceArt.LevelPreview(vm, packFolder, npcs, path => Larger(path, levelArt));
 
     /// <summary>
     /// A place's NPC groups, by their path in its tree (named as the preview names its rows): each child of an object

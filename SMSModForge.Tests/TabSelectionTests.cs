@@ -206,6 +206,7 @@ public class TabSelectionTests
             (MainTab.Wallpapers, "btn:addWallpaper"),
             (MainTab.Variables,  "btn:addVariable"),
             (MainTab.Integration, "btn:addRule"),
+            (MainTab.Integration, "btn:addActionSet"),
             (MainTab.Ui,         "btn:addUiExtension"),
         };
 

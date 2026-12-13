@@ -65,14 +65,41 @@ namespace SMSModForge.Shared
         /// first time it runs with the save again, so taking it away after that
         /// tells them once more. See <see cref="SaveLoadChecks.NotYetTold"/>.
         /// <para/>
-        /// Kept like everything else a save keeps: committed by the autosave on
-        /// sleeping, and carried unchanged by a save from the menu, which only
-        /// transfers what the last commit wrote. So a player who reads the
-        /// notice and quits before the autosave is told again next time.
+        /// Kept like everything else a save keeps: written by every save the
+        /// game makes, as the session has it (2.0.0; before, only the morning
+        /// autosave kept it). So a player who reads the notice and quits
+        /// without saving is told again next time.
         /// </summary>
         public readonly List<string> ToldMissing = new List<string>();
 
         public const string ToldMissingField = "toldMissing";
+
+        /// <summary>
+        /// The PC's wallpaper the save was made with, when it is a mod's: the
+        /// name its object has on the desktop. Empty for one of the game's own.
+        /// The game itself keeps only a number, its place among the wallpapers
+        /// installed at the time. See <see cref="ChosenWallpaper"/>.
+        /// </summary>
+        public string Wallpaper = "";
+
+        /// <summary>The game's number at that moment: another number in the
+        /// save means it was made since without ModForge, and the name is old.</summary>
+        public int WallpaperNumber = -1;
+
+        public const string WallpaperField = "wallpaper";
+
+        /// <summary>
+        /// The player's own choice, by the name its object has on the desktop, while a pack's Select PC wallpaper action
+        /// has another selected in its place (2.0.0); empty while none has. The game's own are named too: it is what the
+        /// action's "player's own choice" goes back to.
+        /// </summary>
+        public string PlayersWallpaper = "";
+
+        /// <summary>The number the pack's had at that moment: another in the save means the player has chosen since,
+        /// without ModForge.</summary>
+        public int PlayersWallpaperUnder = -1;
+
+        public const string PlayersWallpaperField = "playersWallpaper";
 
         public sealed class Pack
         {
@@ -101,6 +128,10 @@ namespace SMSModForge.Shared
             foreach (var p in Packs.OrderBy(p => p.Id, StringComparer.OrdinalIgnoreCase))
                 packs.Add(new JObject { ["id"] = p.Id ?? "", ["version"] = p.Version ?? "", ["state"] = p.State ?? Running });
             json["packs"] = packs;
+            if (!string.IsNullOrEmpty(Wallpaper))
+                json[WallpaperField] = new JObject { ["name"] = Wallpaper, ["number"] = WallpaperNumber };
+            if (!string.IsNullOrEmpty(PlayersWallpaper))
+                json[PlayersWallpaperField] = new JObject { ["name"] = PlayersWallpaper, ["under"] = PlayersWallpaperUnder };
             SetTold(json, ToldMissing);
             return json.ToString(Formatting.Indented);
         }
@@ -132,6 +163,18 @@ namespace SMSModForge.Shared
                 var told = json[ToldMissingField] as JArray;
                 if (told != null)
                     record.ToldMissing.AddRange(Ids(told.Select(t => t.Type == JTokenType.String ? (string)t : null)));
+                var wallpaper = json[WallpaperField] as JObject;
+                if (wallpaper != null && wallpaper["name"]?.Type == JTokenType.String && wallpaper["number"]?.Type == JTokenType.Integer)
+                {
+                    record.Wallpaper = (string)wallpaper["name"] ?? "";
+                    record.WallpaperNumber = (int)wallpaper["number"];
+                }
+                var players = json[PlayersWallpaperField] as JObject;
+                if (players != null && players["name"]?.Type == JTokenType.String && players["under"]?.Type == JTokenType.Integer)
+                {
+                    record.PlayersWallpaper = (string)players["name"] ?? "";
+                    record.PlayersWallpaperUnder = (int)players["under"];
+                }
                 return record;
             }
             catch (JsonException)

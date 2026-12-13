@@ -160,6 +160,11 @@ public static class PackMigration
         if (redundant > 0)
             report.Note(Loc.T("migration.borrowedRedundant"), redundant);
 
+        // Before the paths are made the pack's own: the second path may be a full one into the pack.
+        int onePicture = WallpapersWithOnePicture(pack, packRoot);
+        if (onePicture > 0)
+            report.Note(Loc.T("migration.wallpaperExternalPath"), onePicture);
+
         int madeRelative = WallpapersByTheirPathInThePack(pack, packRoot);
         if (madeRelative > 0)
             report.Note(Loc.T("migration.wallpaperPathsRelative"), madeRelative);
@@ -186,6 +191,14 @@ public static class PackMigration
         int focus = RenameSetSpriteFocus(pack);
         if (focus > 0)
             report.Note(Loc.T("migration.characterFocus"), focus);
+
+        int music = SwitchMusicIsMusic(pack);
+        if (music > 0)
+            report.Note(Loc.T("migration.musicAction"), music);
+
+        int animated = FourActionsAreAnimate(pack);
+        if (animated > 0)
+            report.Note(Loc.T("migration.animate"), animated);
 
         // After the merges and renames above, so each type is the one it
         // stays.
@@ -534,6 +547,35 @@ public static class PackMigration
             }
         }
         return taken;
+    }
+
+    /// <summary>
+    /// A wallpaper's External path, gone in 2.0.0: from when packs borrowed the
+    /// old mod's pictures by their full path. The game tried it only where the
+    /// Sprite path was not in the pack, so that is when its picture becomes the
+    /// Sprite path; anywhere else it did nothing and is only taken out.
+    /// </summary>
+    private static int WallpapersWithOnePicture(ModPack pack, string? packRoot)
+    {
+        if (pack.Wallpapers == null) return 0;
+        int changed = 0;
+        foreach (var w in pack.Wallpapers)
+        {
+            if (w.ExternalSpritePath == null) continue;
+            string external = w.ExternalSpritePath.Trim();
+            w.ExternalSpritePath = null;
+            changed++;
+            if (external.Length == 0) continue;
+            bool noSprite = string.IsNullOrWhiteSpace(w.SpritePath);
+            if (noSprite || (IsThere(packRoot, external) && !IsThere(packRoot, w.SpritePath!))) w.SpritePath = external;
+        }
+        return changed;
+
+        static bool IsThere(string? root, string path)
+        {
+            try { return !string.IsNullOrEmpty(root) && File.Exists(Path.Combine(root, path)); }
+            catch (ArgumentException) { return false; }   // not a path at all
+        }
     }
 
     /// <summary>
@@ -1007,6 +1049,97 @@ public static class PackMigration
     }
 
     /// <summary>
+    /// Switch music is the Music action's since 2.0.0, which does it and the rest there is to do to a track. One with no
+    /// track in it turned the music off, which is "Stop" there. The runtime still answers to the old name.
+    /// </summary>
+    private static int SwitchMusicIsMusic(ModPack pack)
+    {
+        int changed = 0;
+        foreach (var action in SavedObjects.All<NodeActionDef>(pack))
+        {
+            if (action.Type != NodeActionTypes.SwitchMusic) continue;
+            action.Type = NodeActionTypes.Music;
+            action.Params ??= new();
+            bool stops = !action.Params.TryGetValue(Shared.MusicDo.TrackParam, out string? track) || string.IsNullOrWhiteSpace(track);
+            if (stops) action.Params.Remove(Shared.MusicDo.TrackParam);
+            action.Params[Shared.MusicDo.DoParam] = stops ? Shared.MusicDo.Stop : Shared.MusicDo.Switch;
+            changed++;
+        }
+        return changed;
+    }
+
+    /// <summary>
+    /// FadeSprite, MoveGameObject, SpinGameObject and TransformGameObject are Animate's since 2.0.0. Each is written out to
+    /// what the game did with it - a setting left empty included, which the two did not always start with the same - so it
+    /// plays as it played: kept where it went, without its own point changed, and a fade without what is in the object. The
+    /// runtime still answers to the old names.
+    /// </summary>
+    private static int FourActionsAreAnimate(ModPack pack)
+    {
+        int changed = 0;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var action in SavedObjects.All<NodeActionDef>(pack))
+        {
+            if (action.Type is not (NodeActionTypes.FadeSprite or NodeActionTypes.MoveGameObject or NodeActionTypes.SpinGameObject or NodeActionTypes.TransformGameObject)) continue;
+            var p = action.Params ??= new();
+            string Had(string key, string without) => !p.TryGetValue(key, out string? v) || v == null ? without : v.Trim().Length == 0 ? "0" : v;
+            bool Ticked(string key, bool without) => !p.TryGetValue(key, out string? v) || v == null ? without : bool.TryParse(v, out bool on) && on;
+            string animation;
+            switch (action.Type)
+            {
+                case NodeActionTypes.FadeSprite:
+                    animation = Shared.ObjectMoves.Fade;
+                    p[Shared.ObjectMoves.ToParam] = Had("to", "0");
+                    p[Shared.ObjectMoves.SecondsParam] = Had("seconds", "1");
+                    p[Shared.ObjectMoves.ChildrenParam] = "false";
+                    break;
+
+                case NodeActionTypes.TransformGameObject:
+                    animation = Shared.ObjectMoves.Place;
+                    if (p.Remove("x", out string? x)) p[Shared.ObjectMoves.PlaceXParam] = x;
+                    if (p.Remove("y", out string? y)) p[Shared.ObjectMoves.PlaceYParam] = y;
+                    p[Shared.ObjectMoves.SecondsParam] = Had("seconds", "0");
+                    break;
+
+                case NodeActionTypes.SpinGameObject:
+                    double.TryParse(Had("speed", "1"), System.Globalization.NumberStyles.Float, inv, out double speed);
+                    bool turns = Ticked("enable", true) && speed != 0;
+                    foreach (string own in new[] { "speed", "enable" }) p.Remove(own);
+                    animation = turns ? Shared.ObjectMoves.Turn : Shared.ObjectMoves.Clear;
+                    if (!turns)
+                    {
+                        // It stopped where it was.
+                        p[Shared.ObjectMoves.ClearParam] = Shared.ObjectMoves.Turn;
+                        p[Shared.ObjectMoves.BackParam] = "false";
+                        p[Shared.ObjectMoves.SecondsParam] = "0";
+                        break;
+                    }
+                    p[Shared.ObjectMoves.RoundParam] = (360 / Math.Abs(speed)).ToString("0.######", inv);
+                    p[Shared.ObjectMoves.WayParam] = speed > 0 ? Shared.CameraMoves.Counterclockwise : Shared.CameraMoves.Clockwise;
+                    p[Shared.ObjectMoves.AroundParam] = Shared.ObjectMoves.Own;
+                    break;
+
+                default:
+                    animation = Ticked("home", false) ? Shared.ObjectMoves.Clear : Shared.ObjectMoves.Move;
+                    p[Shared.ObjectMoves.SecondsParam] = Had("seconds", "1");
+                    p.Remove("home");
+                    if (animation == Shared.ObjectMoves.Clear)
+                    {
+                        // Back to where it was, whatever else it says.
+                        foreach (string own in new[] { "x", "y", "relative" }) p.Remove(own);
+                        p[Shared.ObjectMoves.ClearParam] = Shared.ObjectMoves.Move;
+                    }
+                    break;
+            }
+            action.Type = NodeActionTypes.Animate;
+            p[Shared.ObjectMoves.MoveParam] = animation;
+            if (animation != Shared.ObjectMoves.Clear) p[Shared.ObjectMoves.OnceParam] = "false";
+            changed++;
+        }
+        return changed;
+    }
+
+    /// <summary>
     /// Take off the settings an action or condition kept from a type it used
     /// to be (found testing a pack, 2026-11-01; the author chose this over
     /// leaving them): a CharacterFocus holding a Set-active's <c>kind</c> and
@@ -1077,6 +1210,9 @@ public static class PackMigration
             foreach (var b in r.Branches ?? new List<LevelHookDef>())
                 foreach (var a in Walk(b.Actions)) yield return a;
         }
+
+        foreach (var set in pack.ActionSets ?? new List<ActionSetDef>())
+            foreach (var a in Walk(set.Actions)) yield return a;
 
         foreach (var place in pack.Places ?? new List<PlaceDef>())
             foreach (var hook in place.OnEnter.Concat(place.OnExit))
@@ -1178,8 +1314,15 @@ public static class PackMigration
         foreach (var b in pack.MapButtons ?? new List<MapButtonDef>())
             foreach (var c in Walk(b.Conditions)) yield return c;
 
+        foreach (var b in pack.GameMapButtons ?? new List<GameMapButtonDef>())
+            foreach (var c in Walk(b.Conditions)) yield return c;
+
         foreach (var w in pack.Wallpapers ?? new List<WallpaperDef>())
+        {
             foreach (var c in Walk(w.UnlockConditions)) yield return c;
+            foreach (var p in w.Pictures)
+                foreach (var c in Walk(p.Conditions)) yield return c;
+        }
     }
 
     /// <summary>

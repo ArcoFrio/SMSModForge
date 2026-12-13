@@ -215,7 +215,8 @@ public static class VanillaDelta
     public static bool AltersItsTarget(GameObjectDef n)
         => n.Components.Count > 0 || n.ActiveConditions.Count > 0
            || !string.IsNullOrWhiteSpace(n.ParticleColor) || n.OverrideParallax
-           || n.RemoveLight || LightDiffers(n);
+           || n.RemoveLight || LightDiffers(n) || n.Effect != null
+           || n.GivesPicture || n.GivesMovement || n.GivesBlink;
 
     /// <summary>Whether a bound node gives its object a light other than the one
     /// the game has (1.10.0): changed, or added to an object with none. One
@@ -357,6 +358,11 @@ public static class VanillaDelta
         node.SortingOrder = b.SpriteRenderer?.SortingOrder ?? 0;
         node.RemoveLight = false;
         node.Light = node.BaselineLight;
+        node.Sprite = "";
+        node.Mask = "";
+        node.MaskKind = "";
+        node.Jiggle = null;
+        node.Blink = null;
         return true;
     }
 
@@ -466,6 +472,10 @@ public static class VanillaDelta
         StartActive = n.StartActive,
         StartAlpha = n.StartAlpha,
         Mask = n.Mask,
+        MaskKind = n.MaskKind,
+        Jiggle = n.Jiggle,
+        Blink = n.Blink,
+        Effect = n.Effect,
         Components = n.Components,
         Children = n.Children,
         Npcs = n.Npcs,

@@ -15,10 +15,32 @@ cbuffer AloneBuf : register(b2)
     uint ZoomY;          // ... and down (Sampling.Down)
     float4 Tint;         // the vertex colour: linear rgb, alpha
     float Share;         // 1 / (ZoomX * ZoomY)
-    float3 Unused2;
+    float ReachU;        // how far past the picture the output reaches each side, in its fractions (after 1.10.1)
+    float ReachV;
+    uint StripCount;     // the strips past its edges where it is drawn (Shared/PastTheEdgeRule)
 };
 Texture2D<float4> Art : register(t0);     // linear rgb (decoded), alpha; rows from the bottom
 Texture2D<float4> Mask : register(t1);    // as stored; rows from the bottom
+StructuredBuffer<float4> Strips : register(t2);   // u0, v0, u1, v1 each
+
+// JiggleShader.Past: an output's own fraction, past the picture by reach each side.
+float Past(float f, float reach)
+{
+    precise float r = reach > 0.0f ? f * (1.0f + 2.0f * reach) - reach : f;
+    return r;
+}
+
+// On the picture, or in one of its strips past the edges (EdgeStrips.DrawsUv).
+bool Draws(float u, float v)
+{
+    if (u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f) return true;
+    for (uint i = 0; i < StripCount; i++)
+    {
+        float4 r = Strips[i];
+        if (u >= r.x && u < r.z && v >= r.y && v < r.w) return true;
+    }
+    return false;
+}
 RWStructuredBuffer<uint> Output : register(u0);   // OutW x OutH BGRA bytes, rows from the top
 
 float4 PointRead(Texture2D<float4> t, float u, float v)
@@ -57,8 +79,9 @@ void Main(uint3 id : SV_DispatchThreadID)
     {
         uint sub = k / ZoomX, subX = k % ZoomX;
         uint gx = id.x * ZoomX + subX, gy = id.y * ZoomY + sub;
-        precise float u = ((float)gx + 0.5f) / (float)gw;
-        precise float v = 1.0f - ((float)gy + 0.5f) / (float)gh;
+        precise float u = Past(((float)gx + 0.5f) / (float)gw, ReachU);
+        precise float v = Past(1.0f - ((float)gy + 0.5f) / (float)gh, ReachV);
+        if ((ReachU > 0.0f || ReachV > 0.0f) && !Draws(u, v)) continue;
         GameInputs i;
         i.v1x = Tint.x; i.v1y = Tint.y; i.v1z = Tint.z; i.v1w = Tint.w;
         i.v2x = u; i.v2y = v; i.v2z = u; i.v2w = v;

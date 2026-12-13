@@ -26,6 +26,9 @@ cbuffer FrameBuf : register(b0)
     int BackgroundH;
     uint GlowMode;       // 1: the lamp's glow is drawn with the room, before the busts (GameLamp.GlowWithTheRoom);
                          // 2: what is drawn over the room is on the room's layer (a pack NPC), under that glow either way
+    int FrameW;          // the preview's frame across (BackdropScene.Width): the bust's square and Margin each side
+    int Margin;          // screen pixels the frame reaches past the bust's art each side (after 1.10.1; 0 for an NPC's)
+    int2 FramePad;
 };
 
 StructuredBuffer<float> Shadow : register(t0);       // TexW x TexH, rows from the bottom
@@ -34,14 +37,14 @@ StructuredBuffer<float> Albedo : register(t2);       // RGB a screen pixel
 StructuredBuffer<float> NoGlow : register(t3);
 StructuredBuffer<float> Room : register(t4);
 StructuredBuffer<float> Glow : register(t5);
-StructuredBuffer<float4> Layer : register(t6);       // FrameSize^2, premultiplied, rows from the top
+StructuredBuffer<float4> Layer : register(t6);       // FrameW x N, premultiplied, rows from the top
 Texture2D<float4> Overlay : register(t7);            // a face, decoded: rgb linear, alpha; rows from the top, 256 square
 StructuredBuffer<float> LightFrame : register(t8);   // a backdrop without a lamp: what its lights add to a bust, RGB a frame pixel, rows from the top
 
 RWStructuredBuffer<float4> Texels : register(u0);    // the light texture through the shadow
 RWStructuredBuffer<float4> Target : register(u1);    // the camera's target, ScreenW x ScreenH (a buffer: every card can read one it writes)
 RWTexture2D<float4> Background : register(u2);       // the edge glow's background
-RWStructuredBuffer<float> Coverage : register(u3);   // FrameSize^2, rows from the top
+RWStructuredBuffer<float> Coverage : register(u3);   // FrameW x N, rows from the top
 RWTexture2D<float4> FrameOut : register(u4);         // the target as the post-processing reads it
 
 #define N 512
@@ -162,8 +165,8 @@ void BackgroundPass(uint3 id : SV_DispatchThreadID)
 [numthreads(16, 16, 1)]
 void ClearCoverage(uint3 id : SV_DispatchThreadID)
 {
-    if (id.x >= N || id.y >= N) return;
-    Coverage[id.y * N + id.x] = 0.0f;
+    if (id.x >= (uint)FrameW || id.y >= N) return;
+    Coverage[id.y * (uint)FrameW + id.x] = 0.0f;
 }
 
 // BackdropRender.Layer: a premultiplied layer of the bust over the target.
@@ -171,14 +174,14 @@ void ClearCoverage(uint3 id : SV_DispatchThreadID)
 void LayerPass(uint3 id : SV_DispatchThreadID)
 {
     int x = (int)id.x, y = (int)id.y;
-    if (x >= N || y >= N) return;
-    int sy = FrameBottom + (N - 1 - y);
-    if (sy < 0 || sy >= ScreenH) return;
-    uint i = (uint)(y * N + x);
+    if (x >= FrameW || y >= N) return;
+    int sy = FrameBottom + (N - 1 - y), sx = Left + x;
+    if (sy < 0 || sy >= ScreenH || sx < 0 || sx >= ScreenW) return;
+    uint i = (uint)(y * FrameW + x);
     float4 l = Layer[i];
     float a = l.w;
     if (a <= 0.0f) return;
-    int o = sy * ScreenW + Left + x;
+    int o = sy * ScreenW + sx;
     float4 t = Target[o];
     precise float keep = 1.0f - a;
     precise float3 c = l.xyz + t.xyz * keep;
@@ -192,19 +195,19 @@ void LayerPass(uint3 id : SV_DispatchThreadID)
 void OverlayPass(uint3 id : SV_DispatchThreadID)
 {
     int x = (int)id.x, y = (int)id.y;
-    if (x >= N || y >= N) return;
-    int sy = FrameBottom + (N - 1 - y);
+    if (x >= FrameW || y >= N) return;
+    int sy = FrameBottom + (N - 1 - y), sx = Left + x, bx = x - Margin;
     int up = sy - BustBottom;
-    if (up < 0 || up >= N || sy < 0 || sy >= ScreenH) return;
-    float4 f = Overlay.Load(int3(x / 2, S - 1 - up / 2, 0));
+    if (up < 0 || up >= N || sy < 0 || sy >= ScreenH || bx < 0 || bx >= N || sx < 0 || sx >= ScreenW) return;
+    float4 f = Overlay.Load(int3(bx / 2, S - 1 - up / 2, 0));
     float a = f.w;
     if (a <= 0.0f) return;
-    int o = sy * ScreenW + Left + x;
+    int o = sy * ScreenW + sx;
     float4 t = Target[o];
     precise float keep = 1.0f - a;
     precise float3 c = f.xyz * a + t.xyz * keep;
     Target[o] = float4(ToFrame(c), 1.0f);
-    uint i = (uint)(y * N + x);
+    uint i = (uint)(y * FrameW + x);
     precise float cov = a + Coverage[i] * keep;
     Coverage[i] = cov;
 }
@@ -221,7 +224,7 @@ void GlowPass(uint3 id : SV_DispatchThreadID)
     uint p = (uint)(y * ScreenW + x) * 3u;
     float s = WithShadow != 0u ? ShadowAt(x, y) : 0.0f;
     int fx = x - Left, fy = N - 1 - (y - FrameBottom);
-    bool drawnOver = fx >= 0 && fx < N && fy >= 0 && fy < N && Coverage[fy * N + fx] > 0.0f;
+    bool drawnOver = fx >= 0 && fx < FrameW && fy >= 0 && fy < N && Coverage[fy * FrameW + fx] > 0.0f;
     if (withRoom && !drawnOver) return;
     int o = y * ScreenW + x;
     float4 t = Target[o];
@@ -329,8 +332,8 @@ void DropsPass(uint3 id : SV_DispatchThreadID)
     Target[o] = t;
     if (!(keep < 1.0f)) return;
     int fx = x - Left, fy = N - 1 - (y - FrameBottom);
-    if (fx < 0 || fx >= N || fy < 0 || fy >= N) return;
-    uint i = (uint)(fy * N + fx);
+    if (fx < 0 || fx >= FrameW || fy < 0 || fy >= N) return;
+    uint i = (uint)(fy * FrameW + fx);
     Coverage[i] = 1.0f - (1.0f - Coverage[i]) * keep;
 }
 
@@ -355,14 +358,14 @@ void CopyOut(uint3 id : SV_DispatchThreadID)
 void LampsAddPass(uint3 id : SV_DispatchThreadID)
 {
     int x = (int)id.x, y = (int)id.y;
-    if (x >= N || y >= N) return;
-    int sy = FrameBottom + (N - 1 - y);
-    if (sy < 0 || sy >= ScreenH) return;
-    uint c = (uint)(y * N + x);
+    if (x >= FrameW || y >= N) return;
+    int sy = FrameBottom + (N - 1 - y), sx = Left + x;
+    if (sy < 0 || sy >= ScreenH || sx < 0 || sx >= ScreenW) return;
+    uint c = (uint)(y * FrameW + x);
     float a = Coverage[c];
     if (a <= 0.0f) return;
     uint j = c * 3u;
-    int o = sy * ScreenW + Left + x;
+    int o = sy * ScreenW + sx;
     float4 t = Target[o];
     precise float r = t.x + LightFrame[j] * a;
     precise float g = t.y + LightFrame[j + 1u] * a;

@@ -76,6 +76,9 @@ namespace SMSModForge.PackPlugin
         private static int QueueOne(JObject s, PackManifest pack, SfxRegistry registry,
             MonoBehaviour pluginHost, ManualLogSource logger)
         {
+            // One that changes the game's is heard where the game plays it, not by a key (GameSoundChanges).
+            if (!string.IsNullOrEmpty((string)s[SMSModForge.Shared.SoundChange.ChangesField])) return 0;
+
             string key = (string)s["key"];
             if (string.IsNullOrEmpty(key))
             {
@@ -142,8 +145,7 @@ namespace SMSModForge.PackPlugin
                 // Extract to a temp file the UnityWebRequest can URI-open.
                 string path = pack.ExtractToTemp(r);
                 if (path == null) continue;
-                pluginHost.StartCoroutine(LoadAudioCoroutine(path, key, registry,
-                                                             pack.PackId, logger));
+                pluginHost.StartCoroutine(Load(path, key, pack.PackId, logger, clip => registry.AddClip(key, clip)));
             }
             return rels.Count;
         }
@@ -162,8 +164,8 @@ namespace SMSModForge.PackPlugin
         private static string JoinArchive(string dir, string leaf)
             => string.IsNullOrEmpty(dir) ? leaf : (dir + "/" + leaf);
 
-        private static IEnumerator LoadAudioCoroutine(string path, string key,
-            SfxRegistry registry, string packId, ManualLogSource logger)
+        /// <summary>Read a sound file, and hand its clip over; nothing is handed over when it cannot be read.</summary>
+        internal static IEnumerator Load(string path, string key, string packId, ManualLogSource logger, System.Action<AudioClip> loaded)
         {
             AudioType type = AudioType.OGGVORBIS;
             string ext = Path.GetExtension(path).ToLowerInvariant();
@@ -183,7 +185,7 @@ namespace SMSModForge.PackPlugin
                 var clip = DownloadHandlerAudioClip.GetContent(req);
                 if (clip == null) yield break;
                 clip.name = Path.GetFileNameWithoutExtension(path);
-                registry.AddClip(key, clip);
+                loaded(clip);
             }
         }
     }

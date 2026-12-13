@@ -232,7 +232,7 @@ internal static class GuideExamples
             }, At("panel:nodeConditions"))),
 
         new Example("placeMusic",
-            vm => StoryPack.Gallery(vm) is { } g && g.Model.OnEnter.Any(h => h.Actions.Any(a => a.Type == NodeActionTypes.SwitchMusic)),
+            vm => StoryPack.Gallery(vm) is { } g && g.Model.OnEnter.Any(h => h.Actions.Any(a => a.Type == NodeActionTypes.Music)),
             new Step(MainTab.Music, vm =>
             {
                 vm.AddMusicCommand.Execute(null);
@@ -245,7 +245,7 @@ internal static class GuideExamples
                 vm.SelectedPlace = g;
                 g.AddEnterHookCommand.Execute(null);
                 var a = g.OnEnterHooks[^1].AddAction();
-                a.DisplayType = NodeActionTypes.SwitchMusic;
+                a.DisplayType = NodeActionTypes.Music;
                 Set(a, "music", vm.Music.First(m => m.DisplayName == "Gallery Jazz").Key);
             }, Group("On enter"))),
 
@@ -499,7 +499,7 @@ internal static class GuideExamples
         {
             new[] { "+ SFX", "Display name", "Audio path" },
             new[] { "+ UI", "Name", "On screen from the start" },
-            new[] { "+ Object", "Text", "+ Action" },
+            new[] { "+ Object", "How it looks", "What clicking does" },
         },
         ["rainyVisitor"] = new[] { new[] { "+ NPC", "Display name", "Pose sprite" }, new[] { "+ Character" }, new[] { "Active when" } },
         ["countVisits"] = new[]
@@ -518,7 +518,7 @@ internal static class GuideExamples
             new[] { "Target place", "Label", "+ Add condition" },
             new[] { "+ Add action group", "+ Add action" },
         },
-        ["gameCharacter"] = new[] { new[] { "THE GAME'S CHARACTERS" }, new[] { "Character name" } },
+        ["gameCharacter"] = new[] { new[] { "VANILLA" }, new[] { "Character name" } },
         ["starmakerScene"] = new[] { new[] { "+ Scene", "Sprite path" }, new[] { "Treat as a Starmaker photo", "Sound" }, new[] { "+ Add action" } },
     };
 

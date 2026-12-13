@@ -8,7 +8,7 @@ namespace SMSModForge.PackPlugin
     /// toggle between the two wet types for both busts and npcs"), and the settings a placement gives them.
     /// <list type="bullet">
     /// <item>The TOWEL: 2_Bust_Manager/Anna_Towel/MBase1's "Particle System" (2 thin white drops a second) and its
-    /// "Particle System (1)" (6 bigger ones, 2.04 units lower) - before 1.11 only the first was cloned, a quarter of the
+    /// "Particle System (1)" (6 bigger ones, 2.04 units lower) - before 2.0.0 only the first was cloned, a quarter of the
     /// drops Anna shows. The second goes under the first as "Wet (1)", so whatever turns "Wet" on or off turns both.</item>
     /// <item>The SHOWER: 5_Levels/4_Bath/AnnaInShower's "Particle System (1)": 200 fine blue-grey streaks a second from a
     /// 2 x 1 box, lit, on the Default layer at 15.</item>

@@ -18,7 +18,7 @@ cbuffer BlitBuf : register(b2)
     float TexelX;        // 1 / the source's width and height
     float TexelY;
     uint ComposeReads;   // the compose pass: S0 the frame by the texel under the uv
-    uint Unused;
+    uint FlipSecond;     // SrcB's rows are from the top (the flares' layer the card drew): read upside down
 };
 cbuffer PresentBuf : register(b3)
 {
@@ -27,18 +27,20 @@ cbuffer PresentBuf : register(b3)
     uint WithColour;     // Beautify's compose and URP's grading, or the frame as it is
     uint WithBloom;
     float4 LutParams;    // URP's grading table: 1/width, 1/height, height - 1, exposure
-    uint RegionW;        // the part of the screen drawn: the bust's frame (512 square) or the whole screen (the place look)
+    uint RegionW;        // the part of the screen drawn: the bust's frame (BackdropScene.Width x Height) or the whole screen (the place look)
     uint RegionH;
     uint BloomAlone;     // the place look: with the colour off, the bloom still added (GamePostFast.LookOver)
     float BloomIntensity;
     float4 ViewMap;      // a view of the screen (the place look zoomed): uv = (x * ViewMap.x + ViewMap.y, y * ViewMap.z + ViewMap.w)
     uint ViewMode;       // SrcA is the view (rows from the top), each output pixel its own; SrcB the whole screen's bloom
-    uint3 Unused3;
+    uint ComposeId;      // Beautify's final pass: 0 the game's every frame, 1 with its LUT, 2 with its LUT and colour tweaks (a weather's)
+    uint2 Unused2;
 };
 Texture2D<float4> SrcA : register(t0);
 Texture2D<float4> SrcB : register(t1);
 Texture2D<float4> Table : register(t2);              // URP's grading table, rows from the bottom
 StructuredBuffer<uint> SrgbBytes : register(t3);     // BackdropRender's linear -> sRGB byte table
+Texture2D<float4> BeautifyLut : register(t4);        // Beautify's own LUT, under a weather's Volume (GamePost.Settings.Lut)
 RWTexture2D<float4> Dest : register(u0);
 RWStructuredBuffer<uint> Output : register(u1);      // RegionW x RegionH BGRA bytes, rows from the top
 
@@ -79,11 +81,21 @@ float4 S0(float u, float v)
     if (InView) return ViewScene;
     return ComposeReads != 0u ? PointRead(SrcA, u, v) : BilinearRead(SrcA, u, v);
 }
-float4 S1(float u, float v) { return BilinearRead(SrcB, u, v); }
-float4 S2(float u, float v) { return float4(0.0f, 0.0f, 0.0f, 0.0f); }
+float4 S1(float u, float v) { return BilinearRead(SrcB, u, FlipSecond != 0u ? 1.0f - v : v); }
+// Beautify's LUT, which only its weathers' final pass reads (bilinear, clamped: the texture's own sampling).
+float4 S2(float u, float v) { return BilinearRead(BeautifyLut, u, v); }
 float4 S3(float u, float v) { return float4(0.0f, 0.0f, 0.0f, 0.0f); }
 
 #include "GamePostProgram"
+#include "GamePostWeatherProgram"
+
+// Beautify's final pass in the program the settings run (GamePost.RunCompose).
+void RunCompose(inout GameRegisters r, GameInputs i)
+{
+    [branch] if (ComposeId == 2u) ComposeLutTweaks(r, i);
+    else if (ComposeId == 1u) ComposeLut(r, i);
+    else Compose(r, i);
+}
 
 // (float)(Half)x: the mantissa to 10 bits, to nearest, ties to even - as GamePost.Half and
 // GamePostFast.HalfRound - by the bits, not the card's f32tof16 (which need not round to nearest:
@@ -143,9 +155,11 @@ void Blit(uint3 id : SV_DispatchThreadID)
     [branch] switch (PassId)
     {
         case 0: BloomLuminance(r, i); break;
+        case 7: BloomLuminanceConservative(r, i); break;
         case 1: Resample(r, i); break;
         case 2: ResampleAndCombine(r, i); break;
         case 3: FlaresLuminance(r, i); break;
+        case 8: FlaresLuminanceLayer(r, i); break;
         case 4: FlaresResample(r, i); break;
         case 5: Combine(r, i); break;
         default: Blur(r, i); break;
@@ -217,7 +231,7 @@ void Present(uint3 id : SV_DispatchThreadID)
             GameInputs vi = (GameInputs)0;
             vi.v1x = vu; vi.v1y = vv;
             GameRegisters vreg = (GameRegisters)0;
-            Compose(vreg, vi);
+            RunCompose(vreg, vi);
             float3 vgraded = Grade(Small(vreg.o0x, 6), Small(vreg.o0y, 6), Small(vreg.o0z, 5));
             vr = vgraded.x; vg = vgraded.y; vb = vgraded.z;
         }
@@ -236,7 +250,8 @@ void Present(uint3 id : SV_DispatchThreadID)
     uint fw, fh; SrcA.GetDimensions(fw, fh);
     int sy = FrameBottom + ((int)RegionH - 1 - y), sx = Left + x;
     uint o = (uint)(y * (int)RegionW + x);
-    if (sy < 0 || sy >= (int)fh) { Output[o] = 0xFF000000u; return; }
+    // Off the screen (a wide bust frame near its side, after 1.10.1): black, as BackdropRender.Present.
+    if (sy < 0 || sy >= (int)fh || sx < 0 || sx >= (int)fw) { Output[o] = 0xFF000000u; return; }
     float r, g, b;
     if (WithColour != 0u)
     {
@@ -245,7 +260,7 @@ void Present(uint3 id : SV_DispatchThreadID)
         precise float v = ((float)sy + 0.5f) / (float)fh;
         i.v1x = u; i.v1y = v;
         GameRegisters reg = (GameRegisters)0;
-        Compose(reg, i);
+        RunCompose(reg, i);
         float3 graded = Grade(Small(reg.o0x, 6), Small(reg.o0y, 6), Small(reg.o0z, 5));
         r = graded.x; g = graded.y; b = graded.z;
     }

@@ -115,7 +115,13 @@ public sealed class SuggestionsPanel : Panel
 
         var scored = rows.Select((row, at) => (row, at, score: ranking.ScoreOf((row as FrameworkElement)?.DataContext))).ToList();
         suggested = scored.Count(s => s.score > 0);
-        return suggested == 0 ? rows : scored.OrderByDescending(s => s.score).ThenBy(s => s.at).Select(s => s.row).ToList();
+        if (suggested == 0) return rows;
+        // What stands over every heading, under none (Multiple Actions, 2.0.0), stays on top, over the suggestions.
+        static bool Pinned(UIElement row) => (row as FrameworkElement)?.DataContext is CollectionViewGroup { Name: string name }
+                                             && name == ViewModel.OptionGroups.PinnedHeading;
+        int pinned = scored.Count(s => Pinned(s.row) && s.score <= 0);
+        suggested += pinned;
+        return scored.OrderByDescending(s => Pinned(s.row)).ThenByDescending(s => s.score).ThenBy(s => s.at).Select(s => s.row).ToList();
     }
 
     /// <summary>

@@ -248,10 +248,10 @@ public sealed class NpcCategoryTests : IDisposable
             Assert.Equal(TheNpcsOfHome, cond.GoNpcOptions);
             Assert.DoesNotContain("place:yard", cond.GoOverlayLevelOptions.Select(o => o.Token));
 
-            // Fade / Move / Spin share the GameObjects list, so they lose the
-            // NPCs from it too, and get the category.
+            // Animate shares the GameObjects list, so it loses the NPCs from it
+            // too, and gets the category.
             var fade = vm.SelectedNode.AddActionOnFinish();
-            fade.Type = NodeActionTypes.FadeSprite;
+            fade.Type = NodeActionTypes.Animate;
             fade.GoCategory = NodeActionViewModel.CatNpcs;
             fade.GoOverlayLevel = "place:home";
             WindowHarness.Pump();

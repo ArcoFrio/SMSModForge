@@ -3,25 +3,28 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using SMSModForge.Localization;
+using SMSModForge.Rendering;
+using Path = System.IO.Path;
 
 namespace SMSModForge.View.Controls;
 
 /// <summary>
-/// Preview for the Wallpapers tab. A wallpaper is a single full-bleed
-/// 1920×1080 image, so — unlike <see cref="ScenePreview"/>, which stacks
-/// registered layers at native size — this one just fits the image to the
-/// box and letterboxes it (<see cref="Stretch.Uniform"/>). It's sized 16:9
-/// and large, since judging a wallpaper is the whole point of looking at it.
-/// <para/>
-/// Resolves the sprite with the same precedence as the runtime + model:
-/// pack-relative <c>SpritePath</c> wins over the legacy absolute
-/// <c>ExternalSpritePath</c>.
+/// Preview for the Wallpapers tab: the game's PC desktop with the wallpaper on
+/// it (2.0.0, Arco's visual round 2: "exactly how the desktop will look after
+/// applying the wallpaper, so with the icons and whole overlay there (also
+/// animated ...). Should also have toggle options") - its icons, its browser
+/// bar, its spam ads and the screen's moving lines, each shown or not. The
+/// picture fills the screen whatever its shape, stretched as the game does it
+/// (<see cref="GameDesktop"/>). Sized 16:9 and large, since judging a wallpaper
+/// is the whole point of looking at it.
 /// <para/>
 /// Follows the same code-only control pattern as <see cref="ScenePreview"/>.
 /// </summary>
-public sealed class WallpaperPreview : Grid
+public sealed partial class WallpaperPreview : Grid
 {
     // ── Dependency properties ──────────────────────────────────────────
 
@@ -47,29 +50,67 @@ public sealed class WallpaperPreview : Grid
         set => SetValue(SpritePathProperty, value);
     }
 
-    public static readonly DependencyProperty ExternalSpritePathProperty =
-        DependencyProperty.Register(nameof(ExternalSpritePath), typeof(string), typeof(WallpaperPreview),
-            new PropertyMetadata("", OnInputChanged));
+    public static readonly DependencyProperty GamePictureProperty =
+        DependencyProperty.Register(nameof(GamePicture), typeof(string), typeof(WallpaperPreview),
+            new PropertyMetadata(null, OnInputChanged));
 
-    /// <summary>Absolute on-disk path (legacy). Used only when
-    /// <see cref="SpritePath"/> is empty, matching the model's precedence.</summary>
-    public string ExternalSpritePath
+    /// <summary>One of the game's wallpapers (<see cref="Model.GameWallpapers"/>, by its object's name), shown while there is
+    /// no <see cref="SpritePath"/>: a change to it keeps its picture until it is given another.</summary>
+    public string? GamePicture
     {
-        get => (string)GetValue(ExternalSpritePathProperty);
-        set => SetValue(ExternalSpritePathProperty, value);
+        get => (string?)GetValue(GamePictureProperty);
+        set => SetValue(GamePictureProperty, value);
+    }
+
+    // What of the desktop is shown: the author's look at it, nothing of the pack's.
+
+    private static DependencyProperty Part(string name, bool shown, PropertyChangedCallback changed)
+        => DependencyProperty.Register(name, typeof(bool), typeof(WallpaperPreview),
+            new FrameworkPropertyMetadata(shown, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault, changed));
+
+    public static readonly DependencyProperty IconsProperty = Part(nameof(Icons), true, OnInputChanged);
+    public static readonly DependencyProperty BarProperty = Part(nameof(Bar), true, OnInputChanged);
+    public static readonly DependencyProperty AdsProperty = Part(nameof(Ads), false, OnAdsChanged);
+    public static readonly DependencyProperty LinesProperty = Part(nameof(Lines), true, (d, _) => ((WallpaperPreview)d).MoveLines());
+
+    /// <summary>The desktop's icons.</summary>
+    public bool Icons { get => (bool)GetValue(IconsProperty); set => SetValue(IconsProperty, value); }
+    /// <summary>The browser bar along the top.</summary>
+    public bool Bar { get => (bool)GetValue(BarProperty); set => SetValue(BarProperty, value); }
+    /// <summary>Three of the game's spam ads, another three each time they are shown.</summary>
+    public bool Ads { get => (bool)GetValue(AdsProperty); set => SetValue(AdsProperty, value); }
+    /// <summary>The lines that run down the game's screen.</summary>
+    public bool Lines { get => (bool)GetValue(LinesProperty); set => SetValue(LinesProperty, value); }
+
+    private static readonly DependencyPropertyKey SizeNoteKey = DependencyProperty.RegisterReadOnly(
+        nameof(SizeNote), typeof(string), typeof(WallpaperPreview), new PropertyMetadata(""));
+    public static readonly DependencyProperty SizeNoteProperty = SizeNoteKey.DependencyProperty;
+
+    /// <summary>The picture's size, and what the game does with it when that is not its own.</summary>
+    public string SizeNote => (string)GetValue(SizeNoteProperty);
+
+    private int _ads;
+
+    private static void OnAdsChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        var preview = (WallpaperPreview)d;
+        if ((bool)e.NewValue) preview._ads++;
+        preview.Refresh();
     }
 
     // ── Visual children ────────────────────────────────────────────────
 
     private readonly Image _image = new()
     {
-        // Uniform, not None: wallpaper PNGs are 1920×1080 and would dwarf the
-        // pane at native size. Letterboxing preserves aspect so what's shown
-        // is framed the way the game frames it.
-        Stretch = Stretch.Uniform,
-        HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center,
+        // Over the whole screen, whatever its shape: the game stretches it.
+        Stretch = Stretch.Fill,
     };
+
+    /// <summary>The lines over the desktop: a tile of one, black at its top and nothing at its foot, moved down and
+    /// repeated. Mixed by WPF in gamma, where the game mixes in linear light: the same darkening takes less black.</summary>
+    private readonly Rectangle _lines = new() { IsHitTestVisible = false };
+    private readonly TranslateTransform _fall = new();
+    internal const double Tile = GameDesktop.LineHeight * FixedHeight / 1080;
     private readonly TextBlock _placeholder = new()
     {
         Foreground = PreviewMessage.Ink,
@@ -82,17 +123,6 @@ public sealed class WallpaperPreview : Grid
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(4),
     };
-    private readonly TextBlock _dimensions = new()
-    {
-        // On the preview's own dark backdrop, whatever the theme: a grey light
-        // enough to read there (plain Gray was 4:1, found with a real pack).
-        Foreground = new SolidColorBrush(Color.FromRgb(0xB0, 0xB0, 0xB0)),
-        HorizontalAlignment = HorizontalAlignment.Right,
-        VerticalAlignment = VerticalAlignment.Bottom,
-        FontSize = 10,
-        Margin = new Thickness(0, 0, 4, 2),
-    };
-
     /// <summary>Fixed display size — 16:9, matching the 1920×1080 source.
     /// Pinned like <see cref="ScenePreview.FixedSize"/>.</summary>
     public const double FixedWidth = 640;
@@ -117,10 +147,27 @@ public sealed class WallpaperPreview : Grid
         // would just alias. Said here rather than left to the default, since
         // the frame around it asks for nearest neighbour once it is enlarged.
         RenderOptions.SetBitmapScalingMode(_image, BitmapScalingMode.HighQuality);
+        PaintLines(Colors.Black, 1);
+        IsVisibleChanged += (_, _) => { MoveLines(); RunOrRest(); };
+
         Children.Add(_image);
-        Children.Add(_dimensions);
+        Children.Add(_lines);
         Children.Add(_placeholder);
         Refresh();
+    }
+
+    /// <summary>The lines shown, and moving while the preview is on screen (still in a test).</summary>
+    private void MoveLines()
+    {
+        _lines.Visibility = Lines && _image.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (_lines.Visibility != Visibility.Visible || !IsVisible || Services.TestMode.Active)
+        {
+            _fall.BeginAnimation(TranslateTransform.YProperty, null);
+            return;
+        }
+        var fall = new DoubleAnimation(0, Tile, TimeSpan.FromSeconds(GameDesktop.LineHeight / GameDesktop.LineSpeed)) { RepeatBehavior = RepeatBehavior.Forever };
+        Timeline.SetDesiredFrameRate(fall, 30);
+        _fall.BeginAnimation(TranslateTransform.YProperty, fall);
     }
 
     private static void OnInputChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -128,8 +175,23 @@ public sealed class WallpaperPreview : Grid
 
     private void Refresh()
     {
-        string? path = ResolvePath();
+        _drawn = (Wallpaper, Wallpaper?.Scene ?? 0);
+        string picture = ShownPath;
+        string? path = FileOf(PackRoot, picture);
+        TakeTheLook();
 
+        if (string.IsNullOrWhiteSpace(picture) && Model.GameWallpapers.Picture(ShownGamePicture) is { } games)
+        {
+            _read = default;   // the pack's picture that was here is not what is drawn now
+            _picture = null;
+            _sprite = games;
+            if (!Moves(null)) _image.Source = Desktop();
+            _image.Visibility = Visibility.Visible;
+            _placeholder.Visibility = Visibility.Collapsed;
+            SetValue(SizeNoteKey, "");
+            MoveLines();
+            return;
+        }
         if (path == null)
         {
             ShowPlaceholder(string.IsNullOrEmpty(PackRoot)
@@ -143,44 +205,73 @@ public sealed class WallpaperPreview : Grid
             return;
         }
 
-        var img = TryLoad(path);
+        bool moving = Shared.MediaKinds.IsAnimated(picture);
+        var img = Picture(path);
         if (img == null)
         {
-            ShowPlaceholder(Loc.F("preview.wallpaper.unreadable", "path", path));
+            ShowPlaceholder(Shared.MediaKinds.KindOf(path) == Shared.MediaKinds.Video
+                ? Loc.F("preview.scene.noDecoder", "file", Path.GetFileName(path))
+                : Loc.F("preview.wallpaper.unreadable", "path", path));
             return;
         }
 
-        _image.Source = img;
+        _sprite ??= SpriteOf(img);
+        if (!Moves(moving ? path : null)) _image.Source = Desktop() ?? img;
         _image.Visibility = Visibility.Visible;
-        // Surface the real dimensions — a wallpaper that isn't 1920×1080 will
-        // be stretched by the runtime, and that's invisible in a fitted preview.
-        _dimensions.Text = $"{img.PixelWidth} × {img.PixelHeight}" +
-                           (img.PixelWidth == 1920 && img.PixelHeight == 1080 ? "" : "  (expected 1920 × 1080)");
-        _dimensions.Visibility = Visibility.Visible;
         _placeholder.Visibility = Visibility.Collapsed;
+        string size = $"{img.PixelWidth} × {img.PixelHeight}";
+        bool own = img.PixelWidth == 1920 && img.PixelHeight == 1080, sameShape = Math.Abs(img.PixelWidth * 9.0 / (img.PixelHeight * 16.0) - 1) < 0.005;
+        SetValue(SizeNoteKey, own ? size : Loc.F(sameShape ? "preview.wallpaper.otherSize" : "preview.wallpaper.otherShape", "size", size));
+        MoveLines();
     }
 
-    /// <summary>Pack-relative wins over the legacy absolute path — the same
-    /// precedence the model documents and the runtime applies.</summary>
-    private string? ResolvePath()
+    private static UiSprite SpriteOf(BitmapSource picture)
     {
-        string rel = SpritePath ?? "";
-        if (!string.IsNullOrWhiteSpace(rel))
-        {
-            string root = PackRoot ?? "";
-            return string.IsNullOrEmpty(root) ? null : Path.Combine(root, rel);
-        }
-        string ext = ExternalSpritePath ?? "";
-        return string.IsNullOrWhiteSpace(ext) ? null : ext;
+        var straight = new FormatConvertedBitmap(picture, PixelFormats.Pbgra32, null, 0);
+        var pixels = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+        straight.CopyPixels(pixels, picture.PixelWidth * 4, 0);
+        return new UiSprite(pixels, picture.PixelWidth, picture.PixelHeight);
     }
+
+    private DesktopParts Parts => (Icons ? DesktopParts.Icons : 0) | (Bar ? DesktopParts.Bar : 0) | (Ads ? DesktopParts.Ads : 0);
+
+    /// <summary>The picture on the game's desktop; null without the game's extracted interface.</summary>
+    private BitmapSource? Desktop()
+    {
+        var drawn = GameDesktop.Render(_sprite!, Parts, _ads, out int w, out int h, look: _look);
+        if (drawn == null || drawn.Length == 0) return null;
+        var bitmap = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, drawn, w * 4);
+        bitmap.Freeze();
+        return bitmap;
+    }
+
+    // The picture read, kept while it is the same file as it was: a part shown or hidden does not read it again.
+    private (string Path, DateTime Written) _read;
+    private BitmapSource? _picture;
+    private UiSprite? _sprite;
+
+    private BitmapSource? Picture(string path)
+    {
+        var file = (path, File.GetLastWriteTimeUtc(path));
+        if (_picture != null && _read == file) return _picture;
+        _read = file;
+        _sprite = null;
+        return _picture = Shared.MediaKinds.IsAnimated(path) ? FirstOf(path) : TryLoad(path);
+    }
+
+    /// <summary>The wallpaper's file, or null with no picture set or the pack not saved yet.</summary>
+    internal static string? FileOf(string? root, string? spritePath)
+        => string.IsNullOrWhiteSpace(spritePath) || string.IsNullOrEmpty(root) ? null : Path.Combine(root, spritePath);
 
     private void ShowPlaceholder(string message)
     {
+        LetGoOfTheFilms();
         _image.Source = null;
         _image.Visibility = Visibility.Collapsed;
-        _dimensions.Visibility = Visibility.Collapsed;
         _placeholder.Text = message;
         _placeholder.Visibility = Visibility.Visible;
+        SetValue(SizeNoteKey, "");
+        MoveLines();
     }
 
     /// <summary>

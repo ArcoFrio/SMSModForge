@@ -138,6 +138,23 @@ public sealed class SceneDef
     public SceneSoundMode Sound { get; set; } = SceneSoundMode.Silent;
 
     /// <summary>
+    /// A sound played as the scene appears instead of <see cref="Sound"/>'s (2026-12-08): one of the pack's
+    /// sounds or one of the game's, by name, as Play SFX takes it. Null: <see cref="Sound"/> says. See
+    /// <see cref="SMSModForge.Shared.SceneShow"/>.
+    /// </summary>
+    [JsonProperty("soundClip", Order = 6, NullValueHandling = NullValueHandling.Ignore)]
+    public string? SoundClip { get; set; }
+
+    /// <summary>
+    /// The effect shown as the scene appears (2026-12-08): an FX template (<c>vanilla:pinkFlash</c>, one of the
+    /// game's effects) or one of the pack's effects by key; empty for none. Null: the one <see cref="Sound"/>'s
+    /// signal shows, as before - Kiss the pink flash, Flash the camera's. See
+    /// <see cref="SMSModForge.Shared.SceneShow"/>.
+    /// </summary>
+    [JsonProperty("effect", Order = 6, NullValueHandling = NullValueHandling.Ignore)]
+    public string? Effect { get; set; }
+
+    /// <summary>
     /// Whether showing this scene counts as taking a Starmaker photo.
     /// <para/>
     /// The game's photos live under <c>4_CG_Manager-Photos</c>, and each is a

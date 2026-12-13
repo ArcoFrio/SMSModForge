@@ -24,7 +24,6 @@ scenes.game.keeps = 下面留空的内容保持游戏原样。游戏仍会在一
 scenes.game.noCatalog = 这个编辑器缺少游戏场景列表（它旁边的 VanillaScenes 文件夹）。重新安装编辑器即可找回。
 scenes.game.pictureKeeps = 留空则保留游戏的图片。
 scenes.game.frameKeeps = 对于游戏场景，两者都留空则保留游戏的边框。
-scenes.game.sound.tip = 游戏自己的声音，或者改用亲吻、闪光或静音。无论谁显示这个场景，每次出现时都会播放。
 scenes.game.sound.kiss = 亲吻
 scenes.game.sound.flash = 闪光
 scenes.game.sound.silent = 静音

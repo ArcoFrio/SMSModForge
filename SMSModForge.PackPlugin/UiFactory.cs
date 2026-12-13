@@ -749,6 +749,7 @@ namespace SMSModForge.PackPlugin
                 var s = GetExact<Shadow>(go) ?? go.AddComponent<Shadow>();
                 s.effectColor = ParseColor((string)shadow["color"], Color.black);
                 s.effectDistance = Vec2(shadow["distance"], new Vector2(1, -1));
+                s.enabled = true;   // the game has some switched off
             }
 
             if (node["outline"] is JObject outline)
@@ -756,6 +757,7 @@ namespace SMSModForge.PackPlugin
                 var o = go.GetComponent<Outline>() ?? go.AddComponent<Outline>();
                 o.effectColor = ParseColor((string)outline["color"], Color.black);
                 o.effectDistance = Vec2(outline["distance"], new Vector2(1, -1));
+                o.enabled = true;
             }
 
             if (node["clipChildren"] != null && (bool)node["clipChildren"]

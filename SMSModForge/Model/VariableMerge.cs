@@ -25,7 +25,7 @@ public static class VariableMerge
     /// are offered.</summary>
     // English on purpose: values packs store; the list shows them through choice.comparison.
     public static readonly string[] Comparisons =
-        { "equals", "greater than", "greater or equal", "less than", "less or equal" };
+        { "equals", "greater than", "greater or equal", "less than", "less or equal", Shared.VarChange.Between, Shared.VarChange.OneOf };
 
     /// <summary>What each superseded type meant: its operator, and whether it
     /// read the game's store rather than the pack's.</summary>

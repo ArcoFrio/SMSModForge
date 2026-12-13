@@ -384,6 +384,65 @@ namespace SMSModForge.PackPlugin
         }
     }
 
+    /// <summary>
+    /// The game's own pink or camera flash (FX.GameFlashes): the alpha of its <c>6_Effects/Effect_Canvas</c> piece,
+    /// moved as the game's own triggers move it - up to the peak over 0.1 s, back to nothing over 2 s, QuadInOut, in
+    /// unscaled time. Where the scene has no such piece, an Image of the same colour on our own canvas does it.
+    /// </summary>
+    internal sealed class GameScreenFlash : MonoBehaviour
+    {
+        public CanvasGroup Group;
+        public Color Colour = Color.white;
+        public float Peak = 1f;
+        private Image _own;
+        private float _age;
+        private float _from;
+
+        public void Go()
+        {
+            if (Group != null)
+            {
+                // From wherever the game's own flash left it, as its trigger's tween does.
+                _from = Group.alpha;
+                return;
+            }
+            var go = new GameObject("flash", typeof(RectTransform), typeof(Image));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(transform, false);
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            _own = go.GetComponent<Image>();
+            _own.raycastTarget = false;
+            Show(0f);
+        }
+
+        private void Show(float a)
+        {
+            if (Group != null) { Group.alpha = a; return; }
+            if (_own == null) return;
+            var c = Colour; c.a = a; _own.color = c;
+        }
+
+        private void Update()
+        {
+            _age += Time.unscaledDeltaTime;
+            if (_age >= FX.GameFlashes.Seconds) { Show(0f); Destroy(gameObject); return; }
+            float a;
+            if (_age < FX.GameFlashes.RiseSeconds)
+                a = Mathf.Lerp(_from, Peak, FX.GameFlashes.QuadInOut(_age / FX.GameFlashes.RiseSeconds));
+            else
+                a = FX.GameFlashes.AlphaAt(_age, Peak);
+            Show(a);
+        }
+
+        // Taken away half way (the effect stopped, the scene left): the game's piece must not stay tinted.
+        private void OnDestroy()
+        {
+            if (Group != null && _age < FX.GameFlashes.Seconds) Group.alpha = 0f;
+        }
+    }
+
     /// <summary>Words that pop in, float up and fade - in the game's own pop-up font.</summary>
     internal sealed class FloatingWords : MonoBehaviour
     {

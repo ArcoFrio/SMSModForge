@@ -43,8 +43,7 @@ public sealed class NpcDef
     public int SortingOrder { get; set; } = -1;
 
     /// <summary>Shader uniforms for the jiggle material. Same block busts
-    /// use, but seeded with the NPC preset (softer, denser noise, pixel
-    /// snap on) rather than the bust preset.</summary>
+    /// use, and the same starting values (<see cref="NewNpcJiggle"/>).</summary>
     [JsonProperty("jiggle", Order = 6)]
     public JiggleParams Jiggle { get; set; } = NewNpcJiggle();
 
@@ -66,18 +65,14 @@ public sealed class NpcDef
     [JsonProperty("reflection", Order = 10)]
     public NpcReflectionDef Reflection { get; set; } = new();
 
-    /// <summary>The jiggle preset every reference NPC ships with (the bust
-    /// defaults differ: 3 / -0.02 / 4 / 5 / 0.5, no snap).</summary>
-    public static JiggleParams NewNpcJiggle() => new()
-    {
-        Speed = 4f,
-        Strength = 0.02f,
-        Frequency = 2f,
-        NoiseScale = 12f,
-        NoiseSpeed = 2f,
-        NoiseStrength = 0.06f,
-        PixelSnap = true,
-    };
+    /// <summary>
+    /// The jiggle a new NPC starts with: the busts' (<see cref="JiggleParams.Defaults"/>), which is what each of its
+    /// Default buttons puts back. Until after 1.10.1 it was the game's own NPC preset (4 / 0.02 / 2 / 12 / 2 / 0.06,
+    /// pixel snap on) while the buttons put back the busts' values; the author chose the buttons' ("use the defaults
+    /// that are currently set with the buttons"). Every NPC is saved with its whole jiggle, so one already made keeps
+    /// its numbers.
+    /// </summary>
+    public static JiggleParams NewNpcJiggle() => JiggleParams.Defaults;
 }
 
 /// <summary>

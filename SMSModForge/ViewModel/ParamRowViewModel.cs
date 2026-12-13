@@ -52,7 +52,7 @@ public sealed class ParamRowViewModel : ObservableObject
     /// Needed when something rewrites the model behind the row's back — a
     /// variable rename rewriting every reference, for instance — since the
     /// getter reads the dict live but bindings only refresh on notification.</summary>
-    public void Refresh() => OnPropertyChanged(nameof(Value));
+    public void Refresh() { OnPropertyChanged(nameof(Value)); RereadTicks(); }
     /// <inheritdoc cref="ParamSchema.Tooltip"/>
     public string Tooltip => Schema.Tooltip;
     /// <summary>Options for a <see cref="ParamType.Choice"/> param's dropdown.</summary>
@@ -163,20 +163,56 @@ public sealed class ParamRowViewModel : ObservableObject
     /// </summary>
     public bool IsShown
     {
-        get
-        {
-            if (string.IsNullOrEmpty(Schema.ShownWhen)) return true;
-            _params.TryGetValue(Schema.ShownWhen, out var gate);
-            if (string.IsNullOrEmpty(gate)) gate = DefaultOf(Schema.ShownWhen);
-            foreach (string v in Schema.ShownWhenValues)
-                if (string.Equals(gate, v, System.StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
+        get => Schema.IsShown(key => _params.TryGetValue(key, out var held) && !string.IsNullOrEmpty(held) ? held : DefaultOf(key), GateIsShown);
     }
 
     /// <summary>Default of a sibling param, looked up through the owner's
     /// schema list. Set by the parent when it builds the rows.</summary>
     internal System.Func<string, string> DefaultOf { get; set; } = _ => "";
+
+    /// <summary>Whether a sibling row is drawn (<see cref="IsShown"/>). Set by the parent when it builds the rows.</summary>
+    internal System.Func<string, bool> GateIsShown { get; set; } = _ => true;
+
+    // ── Ticks ────────────────────────────────────────────────────────────
+
+    /// <summary>One of a <see cref="ParamType.Ticks"/> field's options, on or off.</summary>
+    public sealed class Tick : ObservableObject
+    {
+        private readonly ParamRowViewModel _row;
+        private readonly string _option;
+        internal Tick(ParamRowViewModel row, string option) { _row = row; _option = option; }
+
+        public string Text => ParamSchema.ChoiceText(_row.Schema.Key, _option);
+
+        public bool IsOn
+        {
+            get => Shared.GameDay.Ticked(_row.Value).Contains(_option, System.StringComparer.OrdinalIgnoreCase);
+            set
+            {
+                if (value == IsOn) return;
+                // In the options' own order, whichever was ticked first; a name that is none of them is kept.
+                var on = Shared.GameDay.Ticked(_row.Value);
+                if (value) on.Add(_option);
+                else on.RemoveAll(o => string.Equals(o, _option, System.StringComparison.OrdinalIgnoreCase));
+                _row.Value = string.Join(",", on.OrderBy(o => Place(o)));
+            }
+        }
+
+        private int Place(string option)
+        {
+            int at = System.Array.FindIndex(_row.Schema.FixedOptions, o => string.Equals(o, option, System.StringComparison.OrdinalIgnoreCase));
+            return at < 0 ? int.MaxValue : at;
+        }
+
+        internal void Reread() => OnPropertyChanged(nameof(IsOn));
+    }
+
+    private IReadOnlyList<Tick>? _ticks;
+
+    /// <summary>The options of a <see cref="ParamType.Ticks"/> field. They hold nothing: each reads and writes the row's value.</summary>
+    public IReadOnlyList<Tick> Ticks => _ticks ??= Schema.FixedOptions.Select(o => new Tick(this, o)).ToList();
+
+    private void RereadTicks() { if (_ticks != null) foreach (var t in _ticks) t.Reread(); }
 
     /// <summary>Re-evaluate <see cref="IsEnabled"/>. Called on sibling rows
     /// when any row in the same params dict is written.</summary>
@@ -252,9 +288,37 @@ public sealed class ParamRowViewModel : ObservableObject
                 _params[Schema.Key] = newValue;
 
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ShownValue));
             OnPropertyChanged(nameof(BoolValue));
             OnPropertyChanged(nameof(DoubleValue));
+            RereadTicks();
             _onValueChanged?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// What an editable box says for <see cref="Value"/>, and what it writes back. A level is shown by its place's
+    /// name and stored by its token (<see cref="LevelNames"/>, 2.0.0), a wallpaper by its name and stored by its key
+    /// (<see cref="WallpaperNames"/>); anything else is the value itself.
+    /// </summary>
+    public string ShownValue
+    {
+        get => Schema.Type switch
+        {
+            ParamType.LevelRef => LevelNames.Shown(Value),
+            ParamType.WallpaperRef => WallpaperNames.Shown(Value),
+            _ => Value,
+        };
+        set
+        {
+            string stored = Schema.Type switch
+            {
+                ParamType.LevelRef => LevelNames.TokenFor(value, Value),
+                ParamType.WallpaperRef => WallpaperNames.KeyFor(value, Value),
+                _ => value ?? "",
+            };
+            if (stored == Value) { OnPropertyChanged(); return; }
+            Value = stored;
         }
     }
 

@@ -24,7 +24,6 @@ scenes.game.keeps = Was du unten leer lässt, bleibt das des Spiels. Das Spiel z
 scenes.game.noCatalog = Die Liste der Szenen des Spiels fehlt diesem Editor (der Ordner VanillaScenes neben ihm). Installiere den Editor neu, um sie zurückzubekommen.
 scenes.game.pictureKeeps = Leer lassen, um das Bild des Spiels zu behalten.
 scenes.game.frameKeeps = Bei einer Szene des Spiels beide leer lassen, um den Rahmen des Spiels zu behalten.
-scenes.game.sound.tip = Der eigene Ton des Spiels, oder stattdessen Kiss, Flash oder Silent. Er spielt jedes Mal, wenn die Szene erscheint, egal wer sie zeigt.
 scenes.game.sound.kiss = Kiss
 scenes.game.sound.flash = Flash
 scenes.game.sound.silent = Silent

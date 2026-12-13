@@ -88,6 +88,48 @@ public sealed class EditingLanguageTests : IDisposable
     }
 
     [Fact]
+    public void PublishingInALanguageShipsThePacksOwnWords()
+    {
+        // Publishing saved the pack itself, the one save that did not put the pack's own words back first: with the
+        // Spanish up, Spanish went into modpack.json on disk and into the archive players download (found 2026-12-09,
+        // reading the save, export and publish paths for speed).
+        Prepare();
+        string zipPath = Path.Combine(_dir + "-releases", "out.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(zipPath)!);
+        try
+        {
+            WindowHarness.Run(window =>
+            {
+                var vm = (MainViewModel)window.DataContext;
+                vm.OpenPackFromPath(_dir);
+                Assert.True(vm.SavePack());
+
+                vm.EditingLanguage = "es";
+                WindowHarness.Pump();
+                Assert.Equal("ES Hello there!", Line(vm, 1).Text);   // control: the Spanish is what the model holds
+
+                var made = vm.RunPublish(zipPath, vm.VersionForPublish().Version);
+                Assert.NotNull(made);
+
+                string onDisk = SavedManifest();
+                Assert.DoesNotContain("ES Hello", onDisk);
+                Assert.Contains("Hello there!", onDisk);
+
+                using var outer = System.IO.Compression.ZipFile.OpenRead(zipPath);
+                using var inner = new System.IO.Compression.ZipArchive(outer.Entries.Single().Open());
+                using var reader = new StreamReader(inner.GetEntry("modpack.json")!.Open());
+                string shipped = reader.ReadToEnd();
+                _out.WriteLine(shipped.Contains("ES Hello") ? "SPANISH SHIPPED" : "shipped clean");
+                Assert.DoesNotContain("ES Hello", shipped);
+                Assert.Contains("Hello there!", shipped);
+                // The editor still shows the Spanish it was showing.
+                Assert.Equal("ES Hello there!", Line(vm, 1).Text);
+            });
+        }
+        finally { try { Directory.Delete(Path.GetDirectoryName(zipPath)!, true); } catch (IOException) { } }
+    }
+
+    [Fact]
     public void SavingInALanguageWritesThePacksOwnWordsAndTheTranslationBeside()
     {
         // The one that matters most. The live model holds Spanish while the

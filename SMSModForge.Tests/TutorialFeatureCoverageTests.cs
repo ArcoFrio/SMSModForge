@@ -175,10 +175,19 @@ public sealed class TutorialFeatureCoverageTests
                     ["Set"] = NodeActionTypes.SetVariable, ["Increment"] = NodeActionTypes.IncrementVariable,
                     [NodeActionViewModel.OpRandomFromList] = NodeActionTypes.PickRandomFromList,
                     [NodeActionViewModel.OpCountList] = NodeActionTypes.CountList,
+                    [NodeActionViewModel.OpMultiply] = NodeActionTypes.ChangeVariable,
+                    [NodeActionViewModel.OpRandomNumber] = NodeActionTypes.ChangeVariable,
+                    [NodeActionViewModel.OpLimit] = NodeActionTypes.ChangeVariable,
+                    [NodeActionViewModel.OpAddText] = NodeActionTypes.ChangeVariable,
                 };
                 Assert.Equal(NodeActionViewModel.VariableOperations.OrderBy(x => x), family.Keys.OrderBy(x => x));
-                foreach (string type in vm.ActionTypes.Where(t => t != NodeActionViewModel.VariableFamilyType))
+                foreach (string type in vm.ActionTypes.Where(t => t != NodeActionViewModel.VariableFamilyType
+                                                                 && TypeFamilies.Named(TypeFamilies.Actions, t) == null))
                     if (!inv.Actions.Contains(type)) gaps.Add($"no tutorial uses the action {type}");
+                // An entry that stands for several (Lists, 2.0.0): each of them.
+                foreach (var f in TypeFamilies.Actions)
+                    foreach (string member in f.Members)
+                        if (!inv.Actions.Contains(member)) gaps.Add($"no tutorial uses {f.Id}' {member}");
                 foreach (var (operation, type) in family)
                     if (!inv.Actions.Contains(type)) gaps.Add($"no tutorial uses the Variable action's {operation}");
 

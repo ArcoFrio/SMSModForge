@@ -273,9 +273,32 @@ public partial class MainWindow
 
     private static bool Shows(FrameworkElement fe)
         => fe is MarkupTextBox { HidesTags: false } or TextBox { TemplatedParent: not ComboBox } or ComboBox or Slider
-           || (fe is ToggleButton && fe.TemplatedParent is not Control);
+           || (fe is ToggleButton && fe.TemplatedParent is not Control)
+           || View.StepMark.GetShows(fe) != null;
 
-    private static string ShownBy(FrameworkElement fe) => fe switch
+    /// <summary>
+    /// A control that shows the editor's own and nothing of the pack's (<see cref="ObservableObject.IsOnlyShown"/>):
+    /// no step changed it. An effect given a partner brings up a tick for the preview; brought back, the tick was
+    /// taken for what the step had changed, and the page went up to it from the list the author had picked in (2.0.0).
+    /// </summary>
+    private static bool ShowsTheEditorsOwn(FrameworkElement fe)
+    {
+        DependencyProperty[] values = fe switch
+        {
+            ComboBox => new[] { Selector.SelectedItemProperty, Selector.SelectedValueProperty, Selector.SelectedIndexProperty, ComboBox.TextProperty },
+            TextBox => new[] { TextBox.TextProperty },
+            MarkupTextBox => new[] { MarkupTextBox.TextProperty },
+            Slider => new[] { RangeBase.ValueProperty },
+            ToggleButton => new[] { ToggleButton.IsCheckedProperty },
+            _ => Array.Empty<DependencyProperty>(),
+        };
+        foreach (var value in values)
+            if (BindingOperations.GetBindingExpression(fe, value) is { ResolvedSource: ObservableObject source } bound)
+                return source.IsOnlyShown(bound.ResolvedSourcePropertyName);
+        return false;
+    }
+
+    private static string ShownBy(FrameworkElement fe) => View.StepMark.GetShows(fe) is { } said ? said : fe switch
     {
         MarkupTextBox m => m.Text,
         TextBox b => b.Text,
@@ -288,7 +311,7 @@ public partial class MainWindow
 
     /// <summary>Every control of the page that shows a value, in the page's order.</summary>
     private List<FrameworkElement> ValuesOnPage()
-        => TabPage is { } page ? Under(page).Where(fe => fe.IsEnabled && Shows(fe)).ToList() : new List<FrameworkElement>();
+        => TabPage is { } page ? Under(page).Where(fe => fe.IsEnabled && Shows(fe) && !ShowsTheEditorsOwn(fe)).ToList() : new List<FrameworkElement>();
 
     /// <summary>
     /// What the page shows, as an undo or redo is about to put its step back: the tab and the record the step

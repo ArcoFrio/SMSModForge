@@ -1,5 +1,6 @@
 using BepInEx.Logging;
 using Newtonsoft.Json.Linq;
+using SMSModForge.Shared;
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -64,6 +65,8 @@ namespace SMSModForge.PackPlugin
         private static bool BuildOne(JObject t, PackManifest pack, MonoBehaviour pluginHost,
             Transform audioPlayer, GameObject template, ManualLogSource logger)
         {
+            // One that changes the game's is no track of its own (GameMusicChanges).
+            if (!string.IsNullOrEmpty((string)t[MusicPlay.ChangesField])) return false;
             string key = (string)t["key"];
             if (string.IsNullOrEmpty(key))
             {
@@ -108,6 +111,11 @@ namespace SMSModForge.PackPlugin
             // SwitchMusic can find it by name.
             var go = Object.Instantiate(template, audioPlayer);
             go.name = key;
+            // A pack may have put its own sound on the template (Beach replaced): what it added is not
+            // this track's.
+            foreach (var added in go.GetComponents<MusicFade>()) Object.DestroyImmediate(added);
+            foreach (var added in go.GetComponents<SoundGain>()) Object.DestroyImmediate(added);
+            foreach (var added in go.GetComponents<MusicHold>()) Object.DestroyImmediate(added);
 
             var source = go.GetComponent<AudioSource>();
             if (source == null)
@@ -146,10 +154,57 @@ namespace SMSModForge.PackPlugin
                 source.playOnAwake = true;
             }
 
+            // Fades (2026-12-08): up each time it comes on; the music before it down, when the pack
+            // switches to it (MusicSwitch).
+            var how = How.Of(t);
+            if (source != null && (how.FadeIn > 0f || how.FadeOut > 0f))
+            {
+                var fade = go.AddComponent<MusicFade>();
+                fade.FadeIn = how.FadeIn;
+                fade.FadeOut = how.FadeOut;
+                fade.SetBase(source.volume);
+            }
+
             go.SetActive(false);
 
-            pluginHost.StartCoroutine(LoadAudioCoroutine(path, source, key, pack.PackId, logger));
+            // One of the game's tracks that plays this one's sound instead, once it has loaded.
+            GameObject replaced = null;
+            if (!string.IsNullOrEmpty(how.Replaces))
+            {
+                var found = audioPlayer.Find(how.Replaces);
+                if (found == null || found.gameObject == go)
+                    logger.LogWarning("[SMSModForge.PackPlugin] Music '" + key + "' in " + pack.PackId +
+                                      " plays in place of '" + how.Replaces + "', which the game does not have.");
+                else replaced = found.gameObject;
+            }
+
+            pluginHost.StartCoroutine(LoadAudioCoroutine(path, source, key, pack.PackId, how, replaced, logger));
             return true;
+        }
+
+        /// <summary>How a track plays (2026-12-08), read from its entry: <see cref="MusicPlay"/>.</summary>
+        private sealed class How
+        {
+            public string Replaces;
+            public double? LoopFrom, LoopTo;
+            public double Speed = 1;
+            public float FadeIn, FadeOut;
+
+            public static How Of(JObject t)
+            {
+                var how = new How
+                {
+                    Replaces = (string)t[MusicPlay.ReplacesField],
+                    LoopFrom = (double?)t[MusicPlay.LoopFromField],
+                    LoopTo = (double?)t[MusicPlay.LoopToField],
+                    FadeIn = (float)MusicPlay.FadeSeconds((double?)t[MusicPlay.FadeInField] ?? 0),
+                    FadeOut = (float)MusicPlay.FadeSeconds((double?)t[MusicPlay.FadeOutField] ?? 0),
+                };
+                // The file the game plays is made at the edit's speed; the loop's times are on the strip.
+                var speed = (double?)(t["edit"] as JObject)?["speed"];
+                if (speed != null) how.Speed = speed.Value;
+                return how;
+            }
         }
 
         /// <summary>
@@ -159,7 +214,7 @@ namespace SMSModForge.PackPlugin
         /// what the host mod's bundled tracks are.
         /// </summary>
         private static IEnumerator LoadAudioCoroutine(string path, AudioSource source,
-            string key, string packId, ManualLogSource logger)
+            string key, string packId, How how, GameObject replaced, ManualLogSource logger)
         {
             AudioType type = AudioType.OGGVORBIS;
             string ext = Path.GetExtension(path).ToLowerInvariant();
@@ -191,20 +246,99 @@ namespace SMSModForge.PackPlugin
                     yield break;
                 }
                 clip.name = key;
-                if (source != null)
-                {
-                    source.clip = clip;
+                if (source == null) yield break;
 
-                    // If the track was switched to while the clip was still
-                    // loading, playOnAwake has already come and gone against an
-                    // empty source. Assigning a clip does NOT start playback, so
-                    // without this the track stays silent for as long as it
-                    // remains enabled — the load simply never becomes audible.
-                    if (source.isActiveAndEnabled && !source.isPlaying)
-                        source.Play();
+                // An intro, then a part that loops (2026-12-08): a clip of its own for each source that
+                // plays it, over the recording's samples.
+                float[] samples = null;
+                long start = 0, end = 0;
+                bool part = source.loop && MusicPlay.LoopFrames(how.LoopFrom, how.LoopTo, how.Speed,
+                                                                clip.frequency, clip.samples, out start, out end);
+                if (part)
+                {
+                    samples = GameAudio.Samples(clip);
+                    if (samples == null)
+                    {
+                        part = false;
+                        logger.LogWarning("[SMSModForge.PackPlugin] Music '" + key + "' in " + packId +
+                                          ": its samples could not be read, so it loops whole.");
+                    }
                 }
-                logger.LogInfo("[SMSModForge.PackPlugin] Music '" + key + "' loaded for pack " + packId + ".");
+                System.Func<AudioClip> clipFor = () => part
+                    ? MusicLoop.Make(samples, key, clip.channels, clip.frequency, start, end)
+                    : clip;
+
+                Give(source, clipFor());
+                if (replaced != null) Replace(replaced, source, clipFor(), key, packId, logger);
+                // The loops read the samples copied out of it: the loaded clip would only be a second copy of
+                // minutes of music.
+                if (part) Object.Destroy(clip);
+                logger.LogInfo("[SMSModForge.PackPlugin] Music '" + key + "' loaded for pack " + packId +
+                               (part ? " (loops " + start + " to " + end + " of " + clip.samples + " frames)" : "") + ".");
             }
+        }
+
+        /// <summary>
+        /// Put a loaded clip on a track's source.
+        /// <para/>
+        /// If the track was switched to while the clip was still loading, playOnAwake has already come and gone
+        /// against an empty source. Assigning a clip does NOT start playback, so without the Play the track stays
+        /// silent for as long as it remains enabled — the load simply never becomes audible.
+        /// </summary>
+        private static void Give(AudioSource source, AudioClip clip)
+        {
+            source.clip = clip;
+            if (source.isActiveAndEnabled && !source.isPlaying) source.Play();
+        }
+
+        /// <summary>
+        /// One of the game's tracks plays the pack track's sound instead (2026-12-08): its clip, volume, loop,
+        /// gain and fades become the pack track's, so wherever the game switches to it - its own places, its own
+        /// scenes - the pack's music is what is heard, the way the pack set it. The game's track is made again
+        /// with the scene, so nothing needs putting back.
+        /// </summary>
+        private static void Replace(GameObject track, AudioSource from, AudioClip clip, string key, string packId,
+                                    ManualLogSource logger)
+        {
+            var to = track.GetComponent<AudioSource>();
+            if (to == null)
+            {
+                logger.LogWarning("[SMSModForge.PackPlugin] Music '" + key + "' in " + packId + " cannot play in place of '" +
+                                  track.name + "': it has no sound source.");
+                return;
+            }
+            bool playing = to.isActiveAndEnabled && to.isPlaying;
+            to.Stop();
+            to.loop = from.loop;
+            to.volume = from.volume;
+            to.pitch = from.pitch;   // another pack may have changed the game's speed
+
+            var gain = from.GetComponent<SoundGain>();
+            var toGain = track.GetComponent<SoundGain>();
+            if (gain != null)
+            {
+                if (toGain == null) toGain = track.AddComponent<SoundGain>();
+                toGain.Gain = gain.Gain;
+            }
+            else if (toGain != null) toGain.Gain = 1f;
+
+            var fade = from.GetComponent<MusicFade>();
+            var toFade = track.GetComponent<MusicFade>();
+            if (fade != null || toFade != null)
+            {
+                if (toFade == null) toFade = track.AddComponent<MusicFade>();
+                toFade.FadeIn = fade != null ? fade.FadeIn : 0f;
+                toFade.FadeOut = fade != null ? fade.FadeOut : 0f;
+                toFade.SetBase(from.volume);
+            }
+
+            to.clip = clip;
+            // The game's own Music sets a song of its own each time it comes on: the pack's is put back.
+            var hold = track.GetComponent<MusicHold>();
+            if (hold == null) hold = track.AddComponent<MusicHold>();
+            hold.Clip = clip;
+            if (playing) to.Play();
+            logger.LogInfo("[SMSModForge.PackPlugin] Music '" + key + "' in " + packId + " plays in place of '" + track.name + "'.");
         }
     }
 }

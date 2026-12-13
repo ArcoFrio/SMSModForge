@@ -205,13 +205,62 @@ public sealed class SfxStrip : FrameworkElement
 
     // ── Mouse and keys ───────────────────────────────────────────────────
 
+    /// <summary>How near a loop mark the mouse must be, in pixels, to take it rather than pick a spot.</summary>
+    private const double Grab = 5;
+
+    /// <summary>The loop mark being dragged: 1 its start, 2 its end, 0 none.</summary>
+    private int _dragging;
+
+    /// <summary>The loop mark at a point across the strip - 1 the start, 2 the end - or 0 for none. Only a mark
+    /// that is set can be taken; the nearer one when both are in reach.</summary>
+    internal int LoopMarkAt(double x)
+    {
+        var ed = Editor;
+        if (ed is not { HasLoopPart: true }) return 0;
+        double toStart = Math.Abs(XOf(ed.LoopStart) - x), toEnd = Math.Abs(XOf(ed.LoopEnd) - x);
+        bool start = toStart <= Grab, end = toEnd <= Grab;
+        if (start && end) return toStart <= toEnd ? 1 : 2;
+        return start ? 1 : end ? 2 : 0;
+    }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
         Focus();
         if (Editor?.Current == null) return;
-        Editor.Cursor = TimeAt(e.GetPosition(this).X);
+        double x = e.GetPosition(this).X;
+        _dragging = LoopMarkAt(x);
+        if (_dragging != 0) CaptureMouse();
+        else Editor.Cursor = TimeAt(x);
         e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        double x = e.GetPosition(this).X;
+        if (_dragging != 0 && Editor != null)
+        {
+            // The step is the window's, taken when the mouse is let go: not one for every pixel.
+            if (_dragging == 1) Editor.SetLoopFrom(TimeAt(x), step: false);
+            else Editor.SetLoopTo(TimeAt(x), step: false);
+            return;
+        }
+        Cursor = LoopMarkAt(x) != 0 ? Cursors.SizeWE : null;
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (_dragging == 0) return;
+        _dragging = 0;
+        ReleaseMouseCapture();
+    }
+
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        _dragging = 0;
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -299,6 +348,10 @@ public sealed class SfxStrip : FrameworkElement
             dc.DrawGeometry(null, lit ? WaveLit : Wave, geometry);
         }
 
+        // The part of a music track that loops (2026-12-08): shaded, with its two marks and a bar along
+        // the ruler, so what plays once before it reads as an intro.
+        if (ed.HasLoopPart) DrawLoop(dc, ed, w, h);
+
         // The spot picked.
         double cx = XOf(ed.Cursor);
         if (cx >= -1 && cx <= w + 1)
@@ -318,6 +371,30 @@ public sealed class SfxStrip : FrameworkElement
         // The playing line is a layer of its own (DrawLine); kept where it is
         // when the waveform under it is drawn again - zoomed, scrolled.
         if (_lineAt is { } at) DrawLine(at);
+    }
+
+    private Brush LoopShade => Shade(Services.ThemeManager.KeyWarningSoft, 0.45);
+    private Brush LoopInk => Ink(Services.ThemeManager.KeyWarning);
+
+    private Brush Shade(string key, double opacity)
+    {
+        var brush = Ink(key).Clone();
+        brush.Opacity = opacity;
+        brush.Freeze();
+        return brush;
+    }
+
+    private void DrawLoop(DrawingContext dc, SfxEditorViewModel ed, double w, double h)
+    {
+        double x0 = XOf(ed.LoopStart), x1 = XOf(ed.LoopEnd);
+        if (x1 < 0 || x0 > w) return;
+        double left = Math.Max(0, x0), right = Math.Min(w, x1);
+        dc.DrawRectangle(LoopShade, null, new Rect(left, RulerHeight, Math.Max(0, right - left), h - RulerHeight));
+        dc.DrawRectangle(LoopInk, null, new Rect(left, RulerHeight - 3, Math.Max(0, right - left), 3));
+        var mark = new Pen(LoopInk, 2);
+        mark.Freeze();
+        foreach (double x in new[] { x0, x1 })
+            if (x >= -1 && x <= w + 1) dc.DrawLine(mark, new Point(x, RulerHeight - 3), new Point(x, h));
     }
 
     private static readonly double[] Steps =

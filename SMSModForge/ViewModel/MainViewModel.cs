@@ -17,7 +17,7 @@ namespace SMSModForge.ViewModel;
 /// outfit (which drives the preview + editor panel), and the file-system root
 /// for the pack (so file pickers can resolve relative paths).
 /// </summary>
-public sealed partial class MainViewModel : ObservableObject, IGameConditionEditor, ISuggestionSource
+public sealed partial class MainViewModel : ObservableObject, IGameConditionEditor, ISuggestionSource, ILevelObjectMoves
 {
     private ModPack _pack = PackRepository.CreateEmpty("Untitled");
     public ModPack Pack
@@ -64,10 +64,17 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         }));
     }
 
-    private void MarkSaved()
+    /// <summary>The pack as it is now is what is on disk.</summary>
+    private void MarkSaved() => MarkSavedAs(null);
+
+    /// <summary>The same, with <paramref name="written"/> the text just written for the pack, when the caller has it -
+    /// the same string a fresh writing-out gives, nothing having changed the pack since, so it is not made again (a
+    /// tenth of a second or more for a large pack, 2.0.0). A name of its own: tests find MarkSaved by name.</summary>
+    private void MarkSavedAs(string? written)
     {
         QueueUnsavedCheck();
-        using (OwnWords()) _savedSnapshot = PackRepository.SerializeAsSaved(Pack);
+        if (written != null) _savedSnapshot = written;
+        else using (OwnWords()) _savedSnapshot = PackRepository.SerializeAsSaved(Pack);
         _language?.MarkSaved();
         _versionOnDisk = Pack.PackVersion;
         // The string just made is the whole pack: suggestions read it in the
@@ -209,14 +216,33 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             .Where(c => !string.Equals(c, _language?.Code, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        // The keys the pack's texts are under, and the texts to translate, are the pack's and the same for every
+        // language: worked out once, not once per language (2.0.0). Each wrote the whole pack out and read it back,
+        // twice per language - nine seconds of a save after one edit in a large pack with a few translations. The
+        // loop only keeps text beside the pack; the pack does not change in it.
+        // Both read one writing-out of the pack, read and never changed.
+        Newtonsoft.Json.Linq.JObject? saved = null;
+        Newtonsoft.Json.Linq.JObject Saved()
+        {
+            if (saved == null) using (OwnWords()) saved = Newtonsoft.Json.Linq.JObject.Parse(PackRepository.SerializeAsSaved(Pack));
+            return saved;
+        }
+        HashSet<string>? made = null;
+        PackTranslations.SourceSnapshot? snapshot = null;
         foreach (string code in codes)
         {
-            var file = TranslationFileOf(code, out bool moved);
+            var file = TranslationFileOf(code, out bool moved, () => made ??= MadeKeys(Saved()));
             if (!moved || file == null) continue;
-            Shared.TextFile source;
-            using (OwnWords()) source = PackTranslations.Source(Pack, file);
-            _heldTranslations[code] = PackTranslations.Text(Pack, code, source, file);
+            if (snapshot == null) using (OwnWords()) snapshot = PackTranslations.Snapshot(Pack, Saved());
+            _heldTranslations[code] = PackTranslations.Text(Pack, code, snapshot.For(file), file);
         }
+    }
+
+    /// <summary>Every key the pack's texts are filed under now, in its own words - from
+    /// <paramref name="saved"/>, the pack written out as it is now, when the caller has it.</summary>
+    private HashSet<string> MadeKeys(Newtonsoft.Json.Linq.JObject? saved = null)
+    {
+        using (OwnWords()) return Services.Translation.TextKeyMoves.Made(Pack, saved);
     }
 
     public bool IsEditingTranslation => _language != null;
@@ -333,7 +359,11 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// <summary>The same, saying whether a rename moved any of its lines on
     /// the way - every read goes through the moves, so whatever works on a
     /// translation finds its words under the keys the pack has now.</summary>
-    private Shared.TextFile? TranslationFileOf(string code, out bool moved)
+    private Shared.TextFile? TranslationFileOf(string code, out bool moved) => TranslationFileOf(code, out moved, () => MadeKeys());
+
+    /// <param name="made">Gives the keys the pack's texts are under now (<see cref="MadeKeys"/>), for a caller going
+    /// through several languages to work them out once.</param>
+    private Shared.TextFile? TranslationFileOf(string code, out bool moved, Func<HashSet<string>> made)
     {
         moved = false;
         Shared.TextFile? file = _heldTranslations.TryGetValue(code, out var held)
@@ -341,9 +371,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             : PackRoot == null ? null : Loc.Read(PackTranslations.PathOf(PackRoot, code));
         if (file == null || _textKeyMoves.IsEmpty) return file;
 
-        HashSet<string> made;
-        using (OwnWords()) made = Services.Translation.TextKeyMoves.Made(Pack);
-        moved = _textKeyMoves.Apply(file, made);
+        moved = _textKeyMoves.Apply(file, made());
         return file;
     }
 
@@ -626,6 +654,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         try { RebindKeepingSelection(() => { }, asUndoStep: false); }
         finally { _remakeRows = false; }
         RefreshEditingLanguageOptions();
+        // Made once and kept: its "(none of the game's)" stayed in the language it was made in.
+        _replaceOptions = null;
         if (PackRoot != null && Issues.Count > 0) Validate();
         OnPropertyChanged(string.Empty);
     }
@@ -725,6 +755,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         RebindKeepingSelection(() =>
         {
             Pack = pack;
+            PackRepository.ActivePack = pack;
             // A step taken in a language comes back in that language: the pack
             // in its own words, with what the language showed laid over it.
             _language = code == null ? null : Services.Translation.LanguageSession.Enter(pack, code, shown);
@@ -1034,6 +1065,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         "places" or "placeFolders" => RebindPlaces,
         "vanillaExtensions" => RebindVanillaExtensions,
         "mapButtons" => RebindMapButtons,
+        "gameMapButtons" => RebindGameMapButtons,
         "dialogues" or "dialogueFolders" => RebindDialogues,
         "variables" or "variableFolders" => RebindVariables,
         "scenes" or "sceneFolders" => RebindScenes,
@@ -1043,6 +1075,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         "music" or "musicFolders" => RebindMusic,
         "sfx" or "sfxFolders" => RebindSfx,
         "integrationRules" or "integrationFolders" => RebindIntegrationRules,
+        Shared.ActionSets.ListKey or Shared.ActionSets.FoldersKey => RebindActionSets,
         "quests" or "questFolders" => RebindQuests,
         "uis" or "uiFolders" => RebindUis,
         _ => null,
@@ -1108,6 +1141,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         if (rebind == RebindMusic) return new[] { "musicFolders" };
         if (rebind == RebindSfx) return new[] { "sfxFolders" };
         if (rebind == RebindIntegrationRules) return new[] { "integrationFolders" };
+        if (rebind == RebindActionSets) return new[] { Shared.ActionSets.FoldersKey };
         if (rebind == RebindQuests) return new[] { "questFolders" };
         if (rebind == RebindUis) return new[] { "uiFolders" };
         return Array.Empty<string>();
@@ -1348,8 +1382,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// and across the tabs' lists being built again.</summary>
     private sealed class Picks
     {
-        public Pick Dialogue = null!, Line = null!, Character = null!, Outfit = null!, Place = null!, Extension = null!, MapButton = null!,
-                    Npc = null!, Scene = null!, Wallpaper = null!, Effect = null!, Music = null!, Sfx = null!, Variable = null!, Rule = null!, Quest = null!,
+        public Pick Dialogue = null!, Line = null!, Character = null!, Outfit = null!, Place = null!, Extension = null!, MapButton = null!, GameMapButton = null!,
+                    Npc = null!, Scene = null!, Wallpaper = null!, Effect = null!, Music = null!, Sfx = null!, Variable = null!, Rule = null!, ActionSet = null!, Quest = null!,
                     QuestTask = null!, Ui = null!;
         public string? QuestTaskKey, UiNodeName;
         public Model.UiNodeDef? UiNode;
@@ -1500,6 +1534,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             Place = Pick.Of(SelectedPlace, Places, x => x.Model),
             Extension = Pick.Of(SelectedVanillaExtension, VanillaExtensions, x => x.Model),
             MapButton = Pick.Of(SelectedMapButton, MapButtons, x => x.Model),
+            GameMapButton = Pick.Of(SelectedGameMapButton, GameMapChanges, x => x.Model),
             Npc = Pick.Of(SelectedNpc, Npcs, x => x.Model),
             Scene = Pick.Of(SelectedScene, Scenes, x => x.Model),
             Wallpaper = Pick.Of(SelectedWallpaper, Wallpapers, x => x.Model),
@@ -1508,6 +1543,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             Sfx = Pick.Of(SelectedSfx, Sfx, x => x.Model),
             Variable = Pick.Of(SelectedVariable, Variables, x => x.Model),
             Rule = Pick.Of(SelectedIntegrationRule, IntegrationRules, x => x.Model),
+            ActionSet = Pick.Of(SelectedActionSet, ActionSets, x => x.Model),
             Quest = Pick.Of(SelectedQuest, Quests, x => x.Model),
             QuestTask = Pick.Of(SelectedQuest?.SelectedTask, SelectedQuest?.TaskRows, x => x.Model),
             QuestTaskKey = SelectedQuest?.SelectedTask?.Key,
@@ -1556,6 +1592,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
         Again(was.Place, Places, x => x.Model, () => SelectedPlace, x => SelectedPlace = x, PlaceTree);
         Again(was.MapButton, MapButtons, x => x.Model, () => SelectedMapButton, x => SelectedMapButton = x);
+        Again(was.GameMapButton, GameMapChanges, x => x.Model, () => SelectedGameMapButton, x => SelectedGameMapButton = x);
         Again(was.Npc, Npcs, x => x.Model, () => SelectedNpc, x => SelectedNpc = x, NpcTree);
         Again(was.Scene, Scenes, x => x.Model, () => SelectedScene, x => SelectedScene = x, SceneTree);
         Again(was.Wallpaper, Wallpapers, x => x.Model, () => SelectedWallpaper, x => SelectedWallpaper = x, WallpaperTree);
@@ -1564,10 +1601,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         Again(was.Sfx, Sfx, x => x.Model, () => SelectedSfx, x => SelectedSfx = x, SfxTree);
         Again(was.Variable, Variables, x => x.Model, () => SelectedVariable, x => SelectedVariable = x);
         if (was.Rule.In(IntegrationRules, x => x.Model) is { } r && !ReferenceEquals(SelectedIntegrationRule, r))
-        {
             SelectedIntegrationRule = r;
-            SelectedIntegrationTreeItem = FindIntegrationLeaf(r);
-        }
+        Again(was.ActionSet, ActionSets, x => x.Model, () => SelectedActionSet, x => SelectedActionSet = x, ActionSetTree);
 
         if (was.Quest.In(Quests, x => x.Model) is { } q)
         {
@@ -1755,6 +1790,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public ObservableCollection<QuestViewModel> Quests { get; } = new();
     public ObservableCollection<UpdateRuleViewModel> IntegrationRules { get; } = new();
 
+    /// <summary>The pack's sets of actions, under the rules on the Integration tab (2.0.0).</summary>
+    public ObservableCollection<ActionSetViewModel> ActionSets { get; } = new();
+
     /// <summary>
     /// The trigger-mode options shown in the Integration tab's per-rule combo box.
     /// Order is the order the user sees in the dropdown.
@@ -1883,7 +1921,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// <summary>
     /// Levels, split into the pack's own and the game's.
     /// <para/>
-    /// The labels already begin "This pack — " / "Vanilla — ", so the heading
+    /// The labels already begin with the pack's name / "Vanilla — ", so the heading
     /// is saying out loud what every row was repeating.
     /// </summary>
     public System.ComponentModel.ICollectionView LevelOptionsGrouped
@@ -1932,7 +1970,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public ObservableCollection<NavigatorTargetOption> SceneOptions { get; } = new();
 
     /// <summary>
-    /// Music names available to <see cref="NodeActionTypes.SwitchMusic"/>'s
+    /// Music names available to <see cref="NodeActionTypes.Music"/>'s
     /// <c>music</c> param: the pack's own tracks from the Music tab, then the
     /// game's from <see cref="VanillaMusic"/>. <c>IsEditable</c> stays on — the
     /// catalogue is a snapshot of one build and a newer track has to remain
@@ -2204,11 +2242,101 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// </summary>
     public ObservableCollection<NavigatorTargetOption> VanillaFrameOptions { get; } = new();
 
-    /// <summary>Sound override options for the Scenes tab's combo box.</summary>
-    public IReadOnlyList<SceneSoundMode> SceneSoundModes { get; } = new[]
+    /// <summary>The Scenes tab's Sound box, for the scene shown (SceneShowOptions): the scenes' own sounds, more
+    /// of the game's, the pack's, under those headings in that order.</summary>
+    public ObservableCollection<SceneShowOption> SceneSoundOptions { get; } = new();
+
+    /// <summary>The Scenes tab's Effect box, for the scene shown: the scenes' own flashes, more of the game's
+    /// effects, the pack's.</summary>
+    public ObservableCollection<SceneShowOption> SceneEffectOptions { get; } = new();
+
+    public System.ComponentModel.ICollectionView SceneSoundOptionsGrouped
+        => _sceneSoundsView ??= OptionGroups.Under(SceneSoundOptions, o => (o as SceneShowOption)?.Group ?? "", sortHeadings: false);
+    private System.ComponentModel.ICollectionView? _sceneSoundsView;
+
+    public System.ComponentModel.ICollectionView SceneEffectOptionsGrouped
+        => _sceneEffectsView ??= OptionGroups.Under(SceneEffectOptions, o => (o as SceneShowOption)?.Group ?? "", sortHeadings: false);
+    private System.ComponentModel.ICollectionView? _sceneEffectsView;
+
+    /// <summary>Both boxes' lists made again for the scene shown, in place, and the scene's choices asked again
+    /// (a choice whose row was made again had let go).</summary>
+    public void RebuildSceneShowOptions()
     {
-        SceneSoundMode.Silent, SceneSoundMode.Kiss, SceneSoundMode.Flash, SceneSoundMode.None,
-    };
+        var scene = _selectedScene;
+        SyncOptions(SceneSoundOptions, SceneShowOptions.Sounds(scene, Sfx.Where(s => !s.ChangesGame).Select(s => s.Key).Where(k => !string.IsNullOrEmpty(k))
+                                                                        .OrderBy(k => k, StringComparer.OrdinalIgnoreCase)));
+        SyncOptions(SceneEffectOptions, SceneShowOptions.Effects(scene, Pack.Effects));
+        scene?.RaiseShow();
+    }
+
+    private SceneViewModel? _sceneShowWatched;
+
+    /// <summary>The game's own sound named in the first choice follows the game scene picked.</summary>
+    private void WatchSceneShow(SceneViewModel? scene)
+    {
+        if (_sceneShowWatched != null) _sceneShowWatched.PropertyChanged -= SceneShowChanged;
+        _sceneShowWatched = scene;
+        if (scene != null) scene.PropertyChanged += SceneShowChanged;
+    }
+
+    private void SceneShowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SceneViewModel.GameSoundLabel)) RebuildSceneShowOptions();
+    }
+
+    private RelayCommand? _playSceneSound;
+    private int _kissTurn;
+
+    /// <summary>
+    /// The play button beside the Scenes tab's Sound box (Arco's visual round 2: "Could we add a preview button right
+    /// next to the Sound field just so we can hear it?"): what the scene shown plays as it appears, as loud as the
+    /// game plays it. One of the pack's sounds as its own Play plays it; one of the game's from the editor's copy
+    /// (<see cref="VanillaSounds"/>); a kiss, kiss1 and kiss2 in turn, where the game picks one. Nothing for Silent.
+    /// </summary>
+    public RelayCommand PlaySceneSoundCommand => _playSceneSound ??= new RelayCommand(
+        _ => PlaySceneSound(), _ => SceneSoundOf(SelectedScene) != null);
+
+    /// <summary>What <paramref name="scene"/> plays as it appears: one of the pack's sounds, or one of the game's by
+    /// name at the volume the game gives it, and whether it is a kiss the game picks at random; null for none, or for
+    /// one there is nothing to play from.</summary>
+    internal (SfxViewModel? Pack, string? Game, float Volume, bool Kiss)? SceneSoundOf(SceneViewModel? scene)
+    {
+        if (scene == null) return null;
+        string token = scene.SoundToken;
+        string? game;
+        float volume = 1f;
+        bool kiss = false;
+        if (token.StartsWith(SceneShowOptions.ClipToken, StringComparison.Ordinal))
+        {
+            game = token.Substring(SceneShowOptions.ClipToken.Length);
+            // The pack's own first, as the game finds a sound by name.
+            var own = Sfx.FirstOrDefault(s => string.Equals(s.Key, game, StringComparison.OrdinalIgnoreCase));
+            if (own != null) return CanPlaySfx(own) ? (own, null, 0f, false) : null;
+        }
+        else
+        {
+            string mode = token.StartsWith(SceneShowOptions.ModeToken, StringComparison.Ordinal)
+                ? token.Substring(SceneShowOptions.ModeToken.Length) : token;
+            string? signal = Shared.SceneShow.SignalOf(mode, SceneShowOptions.OwnSignal(scene) ?? "");
+            if (signal == Shared.SceneShow.Kiss)
+            {
+                var clips = Shared.SceneShow.KissClips;
+                (game, volume, kiss) = (clips[_kissTurn % clips.Length], Shared.SceneShow.KissVolume, true);
+            }
+            else if (signal == Shared.SceneShow.Flash) (game, volume) = (Shared.SceneShow.CameraClip, Shared.SceneShow.CameraVolume);
+            else return null;
+        }
+        return VanillaSounds.PreviewOf(game) != null ? (null, game, volume, kiss) : null;
+    }
+
+    private void PlaySceneSound()
+    {
+        if (SceneSoundOf(SelectedScene) is not { } sound) return;
+        if (sound.Pack != null) { PlaySfx(sound.Pack); return; }
+        if (sound.Kiss) _kissTurn++;
+        _startingTrack = null;
+        _sfxPreview.Play(VanillaSounds.PreviewOf(sound.Game)!, GameLoudness.Sfx(sound.Volume));
+    }
 
     /// <summary>The recognised action-type identifiers, sorted alphabetically
     /// for the picker (the underlying <see cref="NodeActionTypes.All"/> keeps
@@ -2218,14 +2346,19 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// <c>SetGameObjectActive</c>'s "Scene" category in the row editor, so the
     /// picker shows a single unified Set-Active action. Loaded ActivateScene
     /// actions still display (via <c>NodeActionViewModel.DisplayType</c>).</summary>
-    public IReadOnlyList<string> ActionTypes { get; } =
+    public IReadOnlyList<string> ActionTypes => ActionTypeEntries;
+
+    /// <summary>What the action Type list holds: <see cref="ActionTypes"/>, for anything that reads it without a window.</summary>
+    public static IReadOnlyList<string> ActionTypeEntries { get; } =
         NodeActionTypes.All
             .Where(t => t != NodeActionTypes.ActivateScene
                      && t != NodeActionTypes.SetVariable
                      && t != NodeActionTypes.IncrementVariable
+                     && t != NodeActionTypes.ChangeVariable        // folded into the Variable operation
                      && t != NodeActionTypes.PickRandomFromList    // folded into the Variable operation
                      && t != NodeActionTypes.CountList)            // folded into the Variable operation
             .Concat(new[] { NodeActionViewModel.VariableFamilyType })   // Set / Increment / Random-from-list / List-count folded into one
+            .Fold(TypeFamilies.Actions)                                  // Add to / Remove from / Clear a list: Lists (2.0.0)
             .OrderBy(t => t, System.StringComparer.OrdinalIgnoreCase).ToArray();
 
     // The condition-type picker list now lives on the row VM
@@ -2414,6 +2547,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             _selectedCharacter?.ForgetTyping();
             _selectedCharacter = value;
             WatchRename(value);
+            MarkPicked();
             OnPropertyChanged();
             OnPropertyChanged(nameof(VanillaPreviewBustKey));
             // A stale outfit from the previously selected character would leave
@@ -2474,8 +2608,17 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public MapButtonViewModel? SelectedMapButton
     {
         get => _selectedMapButton;
-        set { _selectedMapButton = value; OnPropertyChanged(); }
+        set
+        {
+            _selectedMapButton = value;
+            // One pick between the pack's buttons and the game's (MainViewModel.Map).
+            if (value != null) GameMap.Selected = null;
+            OnPropertyChanged();
+        }
     }
+
+    /// <summary>The World Map's own look, on the Map tab's "The map" page (2.0.0, M5).</summary>
+    public MapLookViewModel MapLook { get; private set; } = new(new MapLookDef());
 
     private UiViewModel? _selectedUi;
 
@@ -2858,15 +3001,10 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     private void FollowInDialogueLists(DialogueViewModel? d)
     {
         if (d == null) return;
-        if (_selectedDialogueTreeItem is DialogueLeafNode lit && ReferenceEquals(lit.Dialogue, d)) return;
         if (ReferenceEquals(_selectedVanillaDialogue, d)) return;
-        if (FindLeaf(d) is { } leaf)
+        if (DialogueTree.FindLeaf(d) != null)
         {
-            if (_selectedDialogueTreeItem != null) _selectedDialogueTreeItem.IsSelected = false;
-            TreePlace.OpenTo<DialogueTreeItem>(DialogueTree, leaf, n => (n as DialogueFolderNode)?.Children, f => f.IsExpanded = true);
-            _selectedDialogueTreeItem = leaf;
-            leaf.IsSelected = true;
-            OnPropertyChanged(nameof(SelectedDialogueTreeItem));
+            DialogueTree.Follow(d);
             if (_selectedVanillaDialogue != null)
             {
                 _selectedVanillaDialogue = null;
@@ -3223,6 +3361,19 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// picker's faces; null for one with no bust.</summary>
     internal (string Base, string? Blink)? FaceFilesOf(string actorKey)
         => SpeakerFor(actorKey) is { } speaker ? Rendering.CharacterFace.FilesOf(speaker.Model, Pack, PackRoot) : null;
+
+    /// <summary>The bust files of a line's speaker in the outfit the line names
+    /// (their default when it names none they have), for the busts behind a
+    /// Dialogues row; null for the player, a voice with no bust or nobody.</summary>
+    internal (string Base, string? Blink)? BustFilesOf(string actorKey, string? outfitKey)
+        => SpeakerFor(actorKey) is { IsPlayer: false } speaker
+            ? Rendering.CharacterFace.FilesOf(speaker.Model, Pack, PackRoot, outfitKey) : null;
+
+    /// <summary>The bust files of a character's row in the Characters list (2.0.0), in <paramref name="outfit"/> or
+    /// the one they enter in; null for the player and a voice with no bust.</summary>
+    internal (string Base, string? Blink)? BustFilesFor(CharacterViewModel character, OutfitViewModel? outfit)
+        => character.Model.IsPlayer || character.Model.BustSource == SMSModForge.Model.BustSource.None ? null
+           : Rendering.CharacterFace.FilesOf(character.Model, Pack, PackRoot, outfit?.Key);
 
     /// <summary>
     /// Every tag in the selected node's dialogue — the destinations a Jump can
@@ -3809,6 +3960,33 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         _selectedOutfit = value;
         WatchRename(value);
+        MarkPicked();
+    }
+
+    private CharacterViewModel? _pickedCharacter;
+    private OutfitViewModel? _pickedOutfit;
+
+    /// <summary>The character and outfit chosen are outlined together in the list (2.0.0, Arco: "selecting the main
+    /// character record also shows the default outfit as selected ... Selecting another outfit inside the character
+    /// should also show the main character record as selected").</summary>
+    private void MarkPicked()
+    {
+        var outfit = _selectedOutfit != null && _selectedCharacter?.Outfits.Contains(_selectedOutfit) == true ? _selectedOutfit : null;
+        if (!ReferenceEquals(_pickedCharacter, _selectedCharacter) && _pickedCharacter != null) _pickedCharacter.IsPicked = false;
+        if (!ReferenceEquals(_pickedOutfit, outfit) && _pickedOutfit != null) _pickedOutfit.IsPicked = false;
+        _pickedCharacter = _selectedCharacter;
+        _pickedOutfit = outfit;
+        if (_pickedCharacter != null) _pickedCharacter.IsPicked = true;
+        if (_pickedOutfit != null) _pickedOutfit.IsPicked = true;
+    }
+
+    /// <summary>A character's own row picked in the list: it stands for the bust they enter in (2.0.0, Arco: "They're
+    /// virtually the same thing"), so that is the outfit shown - also when another of theirs was showing.</summary>
+    public void PickCharacterRow(CharacterViewModel character)
+    {
+        SelectedCharacter = character;
+        var enters = TheBustTheyEnterIn(character);
+        if (enters != null && !ReferenceEquals(_selectedOutfit, enters)) SelectedOutfit = enters;
     }
 
     // ── Renames that follow ───────────────────────────────────────────────
@@ -3972,7 +4150,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                     Read = () => m.Key,
                     Alive = () => Music.Contains(m),
                     Collides = to => Music.Any(x => x != m && Same(x.Key, to)),
-                    Follow = (from, to) => Refs(Services.RefKind.Music, from, to),
+                    // One that changes the game's is switched to by no name: a row that names the same is the game's track.
+                    Follow = (from, to) => m.ChangesGame ? 0 : Refs(Services.RefKind.Music, from, to),
                 };
 
             case EffectViewModel fx:
@@ -3984,13 +4163,39 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                     Follow = (from, to) => Refs(Services.RefKind.Effect, from, to),
                 };
 
+            case WallpaperViewModel wall:
+                return new RenameTracker.Rule
+                {
+                    Read = () => wall.Key,
+                    Alive = () => Wallpapers.Contains(wall),
+                    Collides = to => Wallpapers.Any(x => x != wall && Same(x.Key, to)),
+                    Follow = (from, to) => Refs(Services.RefKind.Wallpaper, from, to),
+                };
+
+            case ActionSetViewModel set:
+                return new RenameTracker.Rule
+                {
+                    Read = () => set.Key,
+                    Alive = () => ActionSets.Contains(set),
+                    Collides = to => ActionSets.Any(x => x != set && Same(x.Key, to)),
+                    Follow = (from, to) =>
+                    {
+                        int moved = Refs(Services.RefKind.ActionSet, from, to);
+                        OnPropertyChanged(nameof(ActionSetKeyOptions));
+                        return moved;
+                    },
+                    // The words on its black screens are filed under it.
+                    Restate = k => set.Model.Key = k,
+                };
+
             case SfxViewModel sfx:
                 return new RenameTracker.Rule
                 {
                     Read = () => sfx.Key,
                     Alive = () => Sfx.Contains(sfx),
                     Collides = to => Sfx.Any(x => x != sfx && Same(x.Key, to)),
-                    Follow = (from, to) => Refs(Services.RefKind.Sfx, from, to),
+                    // One that changes the game's is played by no name: a row that names the same is the game's sound.
+                    Follow = (from, to) => sfx.ChangesGame ? 0 : Refs(Services.RefKind.Sfx, from, to),
                 };
 
             case QuestViewModel q when !q.IsVanillaExtension:
@@ -4105,14 +4310,45 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public SceneViewModel? SelectedScene
     {
         get => _selectedScene;
-        set { if (!ReferenceEquals(_selectedScene, value)) CommitPendingRenames(); _selectedScene = value; WatchRename(value); OnPropertyChanged(); }
+        set
+        {
+            if (!ReferenceEquals(_selectedScene, value)) CommitPendingRenames();
+            _selectedScene = value;
+            WatchRename(value);
+            // The Sound and Effect boxes' lists made for this one BEFORE the panel shows it (as GameSceneChoices).
+            WatchSceneShow(value);
+            RebuildSceneShowOptions();
+            OnPropertyChanged();
+        }
     }
 
     private NpcViewModel? _selectedNpc;
     public NpcViewModel? SelectedNpc
     {
         get => _selectedNpc;
-        set { if (!ReferenceEquals(_selectedNpc, value)) CommitPendingRenames(); _selectedNpc = value; WatchRename(value); OnPropertyChanged(); }
+        set
+        {
+            if (!ReferenceEquals(_selectedNpc, value)) CommitPendingRenames();
+            _selectedNpc = value;
+            WatchRename(value);
+            if (value != null) GamePeople.Selected = null;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The people the game puts in its rooms, under the pack's NPCs on the NPCs tab (2.0.0).</summary>
+    public GamePersonList GamePeople { get; }
+
+    /// <summary>One of the game's people in its room, on the Places tab: the room is one of the pack's vanilla places from then
+    /// on, and the person is picked in it.</summary>
+    internal void OpenGamePerson(GamePersonRow row)
+    {
+        string source = "vanilla:" + row.Game.Level;
+        var room = VanillaExtensions.FirstOrDefault(v => string.Equals(v.Source, source, StringComparison.OrdinalIgnoreCase));
+        SelectedTabIndex = MainTab.Places;
+        if (room == null) AddVanillaExtension(source);
+        else SelectedVanillaExtension = room;
+        if (SelectedVanillaExtension is { } open && GamePersonList.Find(open.GameObjects, row.Game.Path) is { } person) PickInPreview(person);
     }
 
     /// <summary>NPC entries for the Places placement picker (editable combo). Includes token and display label
@@ -4123,17 +4359,126 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public EffectViewModel? SelectedEffect
     {
         get => _selectedEffect;
-        set { _selectedEffect = value; OnPropertyChanged(); }
+        set
+        {
+            if (_selectedEffect != null) _selectedEffect.PropertyChanged -= SelectedEffectChanged;
+            _selectedEffect = value;
+            if (value != null) value.PropertyChanged += SelectedEffectChanged;
+            GameEffects.Follow(value);
+            EffectPartners.Refresh(value);
+            OnPropertyChanged();
+        }
     }
 
-    /// <summary>The pack's effects by key, for the Play effect and Stop effect actions.</summary>
-    public IReadOnlyList<string> EffectKeyOptions => Effects.Select(e => e.Key).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+    /// <summary>The effects the picked one plays together with (2.0.0).</summary>
+    public EffectPartners EffectPartners { get; }
+
+    /// <summary>The game's own effects, under the pack's on the FX tab (2.0.0).</summary>
+    public GameEffectList GameEffects { get; }
+
+    /// <summary>The effect picked turned into one that changes the game's, or back, or was renamed: the lists that say so.</summary>
+    private void SelectedEffectChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName)) EffectListChanged();
+        else if (e.PropertyName == nameof(EffectViewModel.Display)) ShowGameEffects();
+    }
+
+    /// <summary>The game's effects read again, once the tab has been opened: the first look reads their descriptions.</summary>
+    private void ShowGameEffects()
+    {
+        if (SelectedTabIndex == MainTab.Fx || GameEffects.Rows.Count > 0) GameEffects.Refresh();
+    }
+
+    /// <summary>An effect of the pack's that changes one of the game's, as the card's button makes it.</summary>
+    internal void ChangeGameEffect(GameEffectRow row)
+    {
+        AddEffectOf(new EffectDef { Key = $"effect{Pack.Effects.Count + 1}", Template = row.TemplateId, ChangesGame = true }, row.NameAndPlace);
+    }
+
+    /// <summary>The pack's effects by key, for the Play effect and Stop effect actions. Not those that change the game's: the
+    /// game plays them.</summary>
+    public IReadOnlyList<string> EffectKeyOptions => Effects.Where(e => !e.ChangesGame).Select(e => e.Key).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
+
+    /// <summary>The pack's effects came or went or were renamed: the lists that offer them follow.</summary>
+    private void EffectListChanged()
+    {
+        EffectPartners.Refresh(SelectedEffect);
+        OnPropertyChanged(nameof(EffectKeyOptions));
+        RebuildSceneShowOptions();
+        ShowGameEffects();
+    }
 
     private WallpaperViewModel? _selectedWallpaper;
     public WallpaperViewModel? SelectedWallpaper
     {
         get => _selectedWallpaper;
-        set { _selectedWallpaper = value; OnPropertyChanged(); }
+        set
+        {
+            if (_selectedWallpaper != null) _selectedWallpaper.PropertyChanged -= SelectedWallpaperChanged;
+            _selectedWallpaper = value;
+            if (value != null) value.PropertyChanged += SelectedWallpaperChanged;
+            GameWallpapers.Follow(value);
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>The game's own wallpapers, under the pack's on the Wallpapers tab (2.0.0).</summary>
+    public GameWallpaperList GameWallpapers { get; }
+
+    /// <summary>The picked one was renamed, or no longer changes the game's: the game's list says so.</summary>
+    private void SelectedWallpaperChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(WallpaperViewModel.Display)) ShowGameWallpapers();
+    }
+
+    /// <summary>The PC's wallpapers for the Select PC wallpaper action and its condition (2.0.0): the pack's own by key,
+    /// then the game's by the name their objects have. One of the pack's that changes the game's is the game's.</summary>
+    public ObservableCollection<NavigatorTargetOption> WallpaperOptions { get; } = new();
+
+    public System.ComponentModel.ICollectionView WallpaperOptionsGrouped
+        => _wallpaperOptionsGrouped ??= GroupUnder(WallpaperOptions,
+            o => o is NavigatorTargetOption w && Shared.ChosenWallpaper.GamesOwnPlace(w.Token) >= 0
+                 ? Loc.T("common.group.gamesOwn") : Loc.T("common.group.thisPack"), sortHeadings: false);
+    private System.ComponentModel.ICollectionView? _wallpaperOptionsGrouped;
+
+    /// <summary>In place, never cleared: see <see cref="SyncOptions"/>.</summary>
+    private void RebuildWallpaperOptions()
+        => SyncOptions(WallpaperOptions, WallpaperNames.All(Pack).Select(w => new NavigatorTargetOption(w.Key, w.Name, w.Name)).ToList());
+
+    private void WatchWallpapers(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+    {
+        foreach (WallpaperViewModel gone in e.OldItems ?? Array.Empty<WallpaperViewModel>()) gone.PropertyChanged -= WallpaperNamed;
+        foreach (WallpaperViewModel made in e.NewItems ?? Array.Empty<WallpaperViewModel>()) made.PropertyChanged += WallpaperNamed;
+        RebuildWallpaperOptions();
+    }
+
+    private void WallpaperNamed(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(WallpaperViewModel.Display)) RebuildWallpaperOptions();
+    }
+
+    /// <summary>The packs this editor has opened, by id, for a condition that names another pack (2.0.0). Read once: each
+    /// is a file to open, on a drive that may be slow to answer.</summary>
+    public IReadOnlyList<string> KnownPackIds
+        => _knownPackIds ??= RecentPacks.Where(p => p.Exists).Select(p => p.Name).Where(n => n != Pack.PackId)
+                                        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+    private IReadOnlyList<string>? _knownPackIds;
+
+    private void ShowGameWallpapers()
+    {
+        if (SelectedTabIndex == MainTab.Wallpapers || GameWallpapers.Rows.Count > 0) GameWallpapers.Refresh();
+    }
+
+    /// <summary>A wallpaper of the pack's that changes one of the game's, as the card's button makes it.</summary>
+    internal void ChangeGameWallpaper(GameWallpaperRow row)
+        => AddWallpaperOf(new WallpaperDef { Key = $"wallpaper{Pack.Wallpapers.Count + 1}", Changes = row.Id }, row.Name);
+
+    /// <summary>A copy of one that changes the game's, in a pack that changes that one already: a wallpaper of its own.</summary>
+    private void PlaceNewWallpaper(WallpaperViewModel vm)
+    {
+        if (vm.Changes is { } changes && Pack.Wallpapers.Any(w => w != vm.Model && w.Changes == changes)) vm.LetGoOfTheGames();
+        WallpaperTree.PlaceNew(vm);
+        ShowGameWallpapers();
     }
 
     private MusicViewModel? _selectedMusic;
@@ -4146,8 +4491,10 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             bool changed = !ReferenceEquals(_selectedMusic, value);
             _selectedMusic = value;
             WatchRename(value);
+            GameTracks.Follow(value);
             OnPropertyChanged();
             if (changed) RebuildMusicEditor();
+            if (changed) RefreshMusicUses();
         }
     }
 
@@ -4161,6 +4508,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             bool changed = !ReferenceEquals(_selectedSfx, value);
             _selectedSfx = value;
             WatchRename(value);
+            GameSounds.Follow(value);
             OnPropertyChanged();
             if (changed)
             {
@@ -4168,6 +4516,45 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 LastSfxVariant = "";
             }
         }
+    }
+
+    /// <summary>The game's own recordings, under the pack's on the SFX tab (2.0.0).</summary>
+    public GameSoundList GameSounds { get; }
+
+    private void ShowGameSounds()
+    {
+        if (SelectedTabIndex == MainTab.Sfx || GameSounds.Rows.Count > 0) GameSounds.Refresh();
+    }
+
+    /// <summary>A sound of the pack's that changes one of the game's, as the card's button makes it.</summary>
+    internal void ChangeGameSound(GameSoundRow row)
+        => AddSfxOf(new SfxDef { Key = $"sfx{Pack.Sfx.Count + 1}", Changes = row.Id }, row.Name);
+
+    /// <summary>A copy of one that changes the game's, in a pack that changes that one already: a sound of its own.</summary>
+    private void PlaceNewSfx(SfxViewModel vm)
+    {
+        if (vm.Model.Changes is { } changes && Pack.Sfx.Any(s => s != vm.Model && s.Changes == changes)) vm.LetGoOfTheGames();
+        SfxTree.PlaceNew(vm);
+        RebuildSfxKeyOptions();
+        ShowGameSounds();
+    }
+
+    private RelayCommand? _playGameSound;
+
+    /// <summary>The record's button beside its own Play: what the game has, to hear the change against.</summary>
+    public RelayCommand PlayGameSoundCommand => _playGameSound ??= new RelayCommand(
+        _ => PlayGameSound(SelectedSfx?.Model.Changes, null, null), _ => VanillaSounds.PreviewOf(SelectedSfx?.Model.Changes) != null);
+
+    /// <summary>One of the game's recordings from the editor's copy, as loud as the game plays one, or changed as a pack
+    /// changes it.</summary>
+    private void PlayGameSound(string? name, float? volume, float? pitch)
+    {
+        if (VanillaSounds.PreviewOf(name) is not { } copy) return;
+        _startingTrack = null;
+        float gain = GameLoudness.Sfx(volume);
+        if (pitch is not { } p) { _sfxPreview.Play(copy, gain); return; }
+        var sound = Services.Audio.AudioData.Load(copy);
+        _sfxPreview.Play(new Services.Audio.AudioData(sound.Channels.Select(c => Shared.SoundChange.Make(c, 1, 1f, p)).ToArray(), sound.SampleRate), gain);
     }
 
     private QuestViewModel? _selectedQuest;
@@ -4259,12 +4646,44 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         set
         {
             _selectedIntegrationRule = value;
+            // One record is open on the tab, a rule or a set of actions: picking either lets go of the other.
+            if (value != null && _selectedActionSet != null)
+            {
+                _selectedActionSet = null;
+                OnPropertyChanged(nameof(SelectedActionSet));
+                ActionSetTree?.Deselect();
+            }
             OnPropertyChanged();
             // Same GO-path + variable/list autocomplete refresh as for dialogue nodes.
             RebuildGameObjectNameOptions();
             RebuildVariableNameOptions();
         }
     }
+
+    private ActionSetViewModel? _selectedActionSet;
+    public ActionSetViewModel? SelectedActionSet
+    {
+        get => _selectedActionSet;
+        set
+        {
+            if (!ReferenceEquals(_selectedActionSet, value)) CommitPendingRenames();
+            _selectedActionSet = value;
+            WatchRename(value);
+            if (value != null && _selectedIntegrationRule != null)
+            {
+                _selectedIntegrationRule = null;
+                OnPropertyChanged(nameof(SelectedIntegrationRule));
+                IntegrationTree?.Deselect();
+            }
+            OnPropertyChanged();
+            // The rows' lists, as for a rule's.
+            RebuildGameObjectNameOptions();
+            RebuildVariableNameOptions();
+        }
+    }
+
+    /// <summary>The pack's sets of actions by key, for the action that runs one.</summary>
+    public IReadOnlyList<string> ActionSetKeyOptions => ActionSets.Select(s => s.Key).OrderBy(k => k, StringComparer.OrdinalIgnoreCase).ToList();
 
     /// <summary>
     /// The tutorial list, grouped by the part of the editor each one teaches.
@@ -4472,6 +4891,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public RelayCommand AddOutfitCommand { get; }
     public RelayCommand RemoveCharacterCommand { get; }
     public RelayCommand RemoveOutfitCommand { get; }
+    /// <summary>A row's red X on the Characters list, and Del there: given the row, what it is goes.</summary>
+    public RelayCommand RemoveCharacterRowCommand { get; }
     public RelayCommand UntrackDebugDialogueCommand { get; }
     public RelayCommand ClearDebugDialoguesCommand { get; }
     public RelayCommand UntrackDebugRuleCommand { get; }
@@ -4587,6 +5008,10 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public RelayCommand AddVanillaExtensionGameObjectCommand { get; }
     public RelayCommand AddMapButtonCommand { get; }
     public RelayCommand RemoveMapButtonCommand { get; }
+
+    /// <summary>The map's buttons restyled where the game's screens are: the UI tab, on the pack's change to the
+    /// map's canvas, made if the pack has none (2.0.0, M5).</summary>
+    public RelayCommand RestyleMapButtonsCommand { get; private set; } = null!;
     public RelayCommand AddDialogueCommand { get; }
     public RelayCommand AddVanillaDialogueCommand { get; }
     public RelayCommand RemoveVanillaDialogueCommand { get; }
@@ -4666,6 +5091,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public RelayCommand StopMusicCommand { get; }
     public RelayCommand AddIntegrationRuleCommand { get; }
     public RelayCommand AddIntegrationFolderCommand { get; }
+    public RelayCommand AddActionSetCommand { get; }
+    public RelayCommand RemoveActionSetCommand { get; }
     public RelayCommand RemoveIntegrationRuleCommand { get; }
     public RelayCommand AddIntegrationConditionCommand { get; }
     public RelayCommand AddIntegrationConditionGroupCommand { get; }
@@ -4766,6 +5193,82 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         get => EditorPrefs.PlacePreviewShaders;
         set { if (value == EditorPrefs.PlacePreviewShaders) return; EditorPrefs.PlacePreviewShaders = value; OnPropertyChanged(); }
     }
+
+    /// <summary>Ambient effects, the same way (<see cref="EditorPrefs.PlaceAmbientEffects"/>): a pack place's own ambience
+    /// in its preview. A way of looking, never in the pack.</summary>
+    public bool PlaceAmbientEffects
+    {
+        get => EditorPrefs.PlaceAmbientEffects;
+        set { if (value == EditorPrefs.PlaceAmbientEffects) return; EditorPrefs.PlaceAmbientEffects = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>Ambient sound, the same way (<see cref="EditorPrefs.PlaceAmbientSound"/>): what a place's ambience plays
+    /// while its preview is on screen. A way of listening, never in the pack.</summary>
+    public bool PlaceAmbientSound
+    {
+        get => EditorPrefs.PlaceAmbientSound;
+        set { if (value == EditorPrefs.PlaceAmbientSound) return; EditorPrefs.PlaceAmbientSound = value; OnPropertyChanged(); }
+    }
+
+    private PreviewWeather _placeWeather;
+
+    /// <summary>The weather the place preview shows (its button over the picture's top right): Clear each time ModForge
+    /// opens, kept while moving between places, for this session only - not in the editor's settings, never in the pack.
+    /// A place whose Weather is None shows none, whatever this is.</summary>
+    public PreviewWeather PlaceWeather
+    {
+        get => _placeWeather;
+        set { if (value == _placeWeather) return; _placeWeather = value; OnPropertyChanged(); }
+    }
+
+    // ── The beach heard in the place preview ─────────────────────────────
+
+    /// <summary>The editor's one ambience player: a place at full screen is the same player, so one sound.</summary>
+    internal AmbiencePlayer AmbiencePlayer { get; } = new();
+
+    /// <summary>Whether the window is minimized (set by the window): ambience stops then, and not when it is only behind others.</summary>
+    internal bool WindowMinimized { get; set; }
+
+    private PlaceViewModel? _ambienceWatched;
+
+    /// <summary>
+    /// What the place preview should be heard playing, worked out afresh and given to the player: the Places tab is open,
+    /// the window is not minimized, the Ambient sound tick is on, and the place shown is a pack place (not a game level it
+    /// extends) that keeps the beach's audio - or has a Weather the preview's weather button plays (<see cref="PlaceWeather"/>).
+    /// Called wherever one of those can change: the tab, the place, its settings (also after an undo or redo, which can make
+    /// its view model again), the tick, the weather button, the window's state.
+    /// </summary>
+    internal void SyncAmbience()
+    {
+        // The setting is followed on the place shown now (an undo may have put another view model there).
+        if (!ReferenceEquals(_ambienceWatched, SelectedPlace))
+        {
+            if (_ambienceWatched != null) _ambienceWatched.PropertyChanged -= OnWatchedPlaceChanged;
+            _ambienceWatched = SelectedPlace;
+            if (_ambienceWatched != null) _ambienceWatched.PropertyChanged += OnWatchedPlaceChanged;
+        }
+        var loops = new List<(string Id, string Path, float Gain)>();
+        bool heard = SelectedTabIndex == MainTab.Places && !WindowMinimized && PlaceAmbientSound;
+        if (heard && SelectedPlace is { KeepAudio: true } && AmbientSound.Vanilla("beach") is { } beach)
+            loops.Add(("beach", beach.ClipPath, GameLoudness.Ambience(beach)));
+        // The weather the preview shows (its button), in the place's form: the game's loop for it (sounds.json's rainOutside,
+        // snowInside...), beside the beach's - a place keeps both in the game. None for a place whose Weather is None.
+        if (heard && PlaceWeather != PreviewWeather.Clear && SelectedPlace is { WeatherType: WeatherType.Inside or WeatherType.Outside } place)
+        {
+            string form = place.WeatherType.ToString(), kind = PlaceWeather.ToString();
+            if (AmbientSound.Vanilla(kind.ToLowerInvariant() + form) is { } weather)
+                loops.Add((form + kind, weather.ClipPath, GameLoudness.Ambience(weather)));
+        }
+        AmbiencePlayer.Set(loops);
+    }
+
+    private void OnWatchedPlaceChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(PlaceViewModel.KeepAudio) or nameof(PlaceViewModel.WeatherType)) SyncAmbience();
+    }
+
+    /// <summary>The window is closing for good: nothing plays after it.</summary>
+    internal void StopAmbience() => AmbiencePlayer.Dispose();
 
     /// <summary>The guided tutorials offered on the ModForge tab, each paired
     /// with whether this author has finished it.</summary>
@@ -4872,42 +5375,71 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // owns the pack. One window, one editor; a test that makes another
         // takes over, which is the one it is driving.
         GameConditionEditing.Editor = this;
+        // The pack every lookup by name reads (a place's name in a level box, the pack's name over its own in a
+        // list, whether a variable is a yes/no): this editor's, from its first one. Only a pack opened from disk
+        // set it, so a new one, or the one an undo puts back, left the pack before it in its place (2.0.0).
+        PackRepository.ActivePack = _pack;
+        PackRepository.ActivePackRoot = null;
         // A placed character's wet effect shows its kind by its NPC's where it sets none (after 1.10.0): the same
         // one window's pack.
         NpcPlacementViewModel.NpcWetOf = key => Npcs.FirstOrDefault(n => n.Key == key)?.Model.Wet;
 
-        // Shared folder trees for the remaining unit tabs (Dialogues /
-        // Variables / Integration have their own hand-rolled trees). One
-        // controller per tab; the window wires one set of handlers for all.
+        // One folder tree for every list that has folders (2.0.0: Dialogues, Variables and Rules had copies of their
+        // own until then). One controller per tab; the window wires one set of handlers for all.
         // Folder-def accessors are lambdas because Pack swaps on load.
-        ActorTree = new UnitTreeController(() => Pack.ActorFolders,
+        ActorTree = UnitTreeController.Of(() => Pack.ActorFolders,
             o => ((ActorViewModel)o).Key, o => ((ActorViewModel)o).Display,
             o => SelectedActor = (ActorViewModel)o, () => Undo.Checkpoint());
-        PlaceTree = new UnitTreeController(() => Pack.PlaceFolders,
+        PlaceTree = UnitTreeController.Of(() => Pack.PlaceFolders,
             o => ((PlaceViewModel)o).Key, o => ((PlaceViewModel)o).Display,
             o => SelectedPlace = (PlaceViewModel)o, () => Undo.Checkpoint());
-        SceneTree = new UnitTreeController(() => Pack.SceneFolders,
+        SceneTree = UnitTreeController.Of(() => Pack.SceneFolders,
             o => ((SceneViewModel)o).Key, o => ((SceneViewModel)o).Display,
             o => { SelectedScene = (SceneViewModel)o; LetGoOfGameScene(); }, () => Undo.Checkpoint());
-        NpcTree = new UnitTreeController(() => Pack.NpcFolders,
+        NpcTree = UnitTreeController.Of(() => Pack.NpcFolders,
             o => ((NpcViewModel)o).Key, o => ((NpcViewModel)o).Display,
             o => SelectedNpc = (NpcViewModel)o, () => Undo.Checkpoint());
-        WallpaperTree = new UnitTreeController(() => Pack.WallpaperFolders,
+        GamePeople = new GamePersonList(() => VanillaExtensions, OpenGamePerson, () => { SelectedNpc = null; NpcTree?.Deselect(); });
+        WallpaperTree = UnitTreeController.Of(() => Pack.WallpaperFolders,
             o => ((WallpaperViewModel)o).Key, o => ((WallpaperViewModel)o).Display,
             o => SelectedWallpaper = (WallpaperViewModel)o, () => Undo.Checkpoint());
-        EffectTree = new UnitTreeController(() => Pack.EffectFolders,
+        GameWallpapers = new GameWallpaperList(() => Wallpapers, x => SelectedWallpaper = x, ChangeGameWallpaper,
+                                               () => { SelectedWallpaper = null; WallpaperTree?.Deselect(); });
+        EffectPartners = new EffectPartners(() => Effects);
+        GameEffects = new GameEffectList(() => Effects, x => SelectedEffect = x, ChangeGameEffect,
+                                         () => { SelectedEffect = null; EffectTree?.Deselect(); });
+        EffectTree = UnitTreeController.Of(() => Pack.EffectFolders,
             o => ((EffectViewModel)o).Key, o => ((EffectViewModel)o).Display,
             o => SelectedEffect = (EffectViewModel)o, () => Undo.Checkpoint());
-        MusicTree = new UnitTreeController(() => Pack.MusicFolders,
+        MusicTree = UnitTreeController.Of(() => Pack.MusicFolders,
             o => ((MusicViewModel)o).Key, o => ((MusicViewModel)o).Display,
             o => SelectedMusic = (MusicViewModel)o, () => Undo.Checkpoint());
-        SfxTree = new UnitTreeController(() => Pack.SfxFolders,
+        GameTracks = new GameTrackList(() => Music, x => SelectedMusic = x, ChangeGameTrack,
+                                       () => { SelectedMusic = null; MusicTree?.Deselect(); }, row => PlayGameTrack(row.Id), ReplaceGameTrack);
+        GameSounds = new GameSoundList(() => Sfx, x => SelectedSfx = x, ChangeGameSound,
+                                       () => { SelectedSfx = null; SfxTree?.Deselect(); }, row => PlayGameSound(row.Id, null, null));
+        SfxTree = UnitTreeController.Of(() => Pack.SfxFolders,
             o => ((SfxViewModel)o).Key, o => ((SfxViewModel)o).Display,
             o => SelectedSfx = (SfxViewModel)o, () => Undo.Checkpoint());
-        QuestTree = new UnitTreeController(() => Pack.QuestFolders,
+        QuestTree = UnitTreeController.Of(() => Pack.QuestFolders,
             o => ((QuestViewModel)o).Key, o => ((QuestViewModel)o).Display,
             o => QuestPickedInTree((QuestViewModel)o), () => Undo.Checkpoint());
-        foreach (var tree in new[] { ActorTree, PlaceTree, SceneTree, NpcTree, WallpaperTree, EffectTree, MusicTree, SfxTree, QuestTree })
+        DialogueTree = UnitTreeController.Of(() => Pack.DialogueFolders,
+            o => ((DialogueViewModel)o).Key, o => ((DialogueViewModel)o).Display,
+            o => DialoguePickedInTree((DialogueViewModel)o), () => Undo.Checkpoint());
+        VariableTree = UnitTreeController.Of(() => Pack.VariableFolders,
+            o => ((PackVariableViewModel)o).Name, o => ((PackVariableViewModel)o).Name,
+            o => SelectedVariable = (PackVariableViewModel)o, () => Undo.Checkpoint());
+        IntegrationTree = UnitTreeController.Of(() => Pack.IntegrationFolders,
+            o => ((UpdateRuleViewModel)o).Key, o => ((UpdateRuleViewModel)o).Display,
+            o => SelectedIntegrationRule = (UpdateRuleViewModel)o, () => Undo.Checkpoint());
+        ActionSetTree = UnitTreeController.Of(() => Pack.ActionSetFolders,
+            o => ((ActionSetViewModel)o).Key, o => ((ActionSetViewModel)o).Display,
+            o => SelectedActionSet = (ActionSetViewModel)o, () => Undo.Checkpoint());
+        // Which of the tab's two lists a key (Del, F2, Ctrl+D) is for: the one last picked in, folders included.
+        IntegrationTree.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(UnitTreeController.Selected) && IntegrationTree.Selected != null) _setsInFront = false; };
+        ActionSetTree.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(UnitTreeController.Selected) && ActionSetTree.Selected != null) _setsInFront = true; };
+        foreach (var tree in AllTrees)
         {
             tree.NewFolderName = () => NewName("common.newFolder");
             tree.Made = made => RecordMade?.Invoke(made);
@@ -4926,7 +5458,15 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 case nameof(SelectedMusic): MusicTree.Follow(SelectedMusic); break;
                 case nameof(SelectedSfx): SfxTree.Follow(SelectedSfx); break;
                 case nameof(SelectedQuest): QuestTree.Follow(SelectedQuest); break;
+                case nameof(SelectedVariable): VariableTree.Follow(SelectedVariable); break;
+                case nameof(SelectedIntegrationRule): IntegrationTree.Follow(SelectedIntegrationRule); break;
+                case nameof(SelectedActionSet): ActionSetTree.Follow(SelectedActionSet); break;
             }
+            // Where the record picked is used, at the foot of its tab (Arco's visual round 2).
+            if (e.PropertyName is nameof(SelectedCharacter) or nameof(SelectedNpc) or nameof(SelectedPlace)
+                or nameof(SelectedDialogue) or nameof(SelectedScene) or nameof(SelectedSfx) or nameof(SelectedEffect)
+                or nameof(SelectedQuest) or nameof(SelectedActionSet))
+                RefreshRecordUses();
         };
 
         // Quest action and condition rows list the pack's quests and their
@@ -4958,6 +5498,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // And a sound's auto-trigger pattern is marked wherever a line shows.
         // A Play dialogue action offers the pack's dialogues as they are now.
         Dialogues.CollectionChanged += (_, __) => RebuildDialogueKeyOptions();
+        Wallpapers.CollectionChanged += WatchWallpapers;
         Rendering.DialogueMarkup.CuePatterns = () => _cuePatterns ??= Pack.Sfx
             .SelectMany(s => s.TextPatterns ?? new System.Collections.Generic.List<string>())
             .Where(p => !string.IsNullOrWhiteSpace(p))
@@ -4979,6 +5520,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // ...and one aimed at a bust, a level's GameObject or a whole place
         // shows that, found the way the runtime finds it.
         NodeActionViewModel.BustArtLookup = name => Rendering.VanillaArtResolver.FindBaseSpritePath(name, Pack, PackRoot);
+        NodeActionViewModel.CharacterBustLookup = key => Characters.FirstOrDefault(c => string.Equals(c.Model.Key, key, StringComparison.OrdinalIgnoreCase))
+                                                             ?.Outfits.FirstOrDefault()?.Model.GameObjectName;
         NodeActionViewModel.ObjectArtLookup = (level, target) => LevelObjectAt(level, target)?.PreviewSprite;
         // The NPCs category: levels with NPCs placed, the NPCs in one, and the
         // pose of the one a target names.
@@ -5010,6 +5553,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         SortView(Sfx, nameof(SfxViewModel.Display));
         SortView(Quests, nameof(QuestViewModel.Display));
         SortView(IntegrationRules, nameof(UpdateRuleViewModel.Display));
+        SortView(ActionSets, nameof(ActionSetViewModel.Display));
 
         // The EX rail's counts (1.8.0): read again as their lists change.
         Characters.CollectionChanged += (_, _) => OnPropertyChanged(nameof(OwnCharacterCount));
@@ -5027,11 +5571,19 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         PropertyChanged += (_, e) =>
         {
             if (e.PropertyName is nameof(SelectedTabIndex) or nameof(SelectedOutfit) or nameof(SelectedCharacter)
-                or nameof(SelectedNpc) or nameof(SelectedPlace) or nameof(SelectedMapButton) or nameof(SelectedDialogue)
+                or nameof(SelectedNpc) or nameof(SelectedPlace) or nameof(SelectedMapButton) or nameof(SelectedGameMapButton) or nameof(SelectedDialogue)
                 or nameof(SelectedScene) or nameof(SelectedMusic) or nameof(SelectedSfx) or nameof(SelectedWallpaper) or nameof(SelectedEffect)
-                or nameof(SelectedVariable) or nameof(SelectedIntegrationRule) or nameof(SelectedQuest))
+                or nameof(SelectedVariable) or nameof(SelectedIntegrationRule) or nameof(SelectedActionSet) or nameof(SelectedQuest))
                 SuggestionsTouched();
         };
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(SelectedTabIndex) or nameof(SelectedPlace) or nameof(SelectedVanillaExtension) or nameof(PlaceAmbientSound)
+                or nameof(PlaceWeather))
+                SyncAmbience();
+        };
+        // An undo or redo has put the pack back (and may have made its places again): read afresh.
+        Undo.Moved += SyncAmbience;
         // So the language list has its entries before any pack is opened.
         RefreshEditingLanguageOptions();
         // Snapshot the pre-command state before every command-driven mutation,
@@ -5134,6 +5686,18 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         RemoveCharacterCommand = new RelayCommand(RemoveCharacter, () => SelectedCharacter?.CanRemove == true);
         RemoveOutfitCommand    = new RelayCommand(RemoveOutfit,
             () => SelectedOutfit?.CanRemove == true && SelectedCharacter != null);
+        // What the row is goes (Arco's visual round 2): a character's own row, the character; an outfit's, the outfit.
+        // Del went by the outfit showing, which a character's row shows too - their entry bust - so Del on a
+        // character's row took that bust; and the row's X, the bar's - Character, took a whole character from an
+        // outfit's row. Each is the row picked, so the picks are what the two removes act on.
+        RemoveCharacterRowCommand = new RelayCommand(
+            row => { if (row is OutfitViewModel) RemoveOutfit(); else if (row is CharacterViewModel) RemoveCharacter(); },
+            row => row switch
+            {
+                OutfitViewModel o => ReferenceEquals(o, SelectedOutfit) && RemoveOutfitCommand.CanExecute(null),
+                CharacterViewModel c => ReferenceEquals(c, SelectedCharacter) && c.CanRemove,
+                _ => false,
+            });
         UntrackDebugDialogueCommand = new RelayCommand(p => UntrackDebugDialogue(p as DialogueViewModel));
         ClearDebugDialoguesCommand  = new RelayCommand(
             () => { foreach (var d in DebuggedDialogues.ToList()) d.DebugConditions = false;
@@ -5150,10 +5714,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             () => SelectedPlace?.CanAddNavigatorButton == true);
         // Sidebar search boxes for the hand-rolled trees (the shared
         // UnitTreeController-based tabs carry their own Filter).
-        DialogueTreeFilter    = new TreeFilterViewModel(() => DialogueTree);
-        VariableTreeFilter    = new TreeFilterViewModel(() => VariableTree);
-        IntegrationTreeFilter = new TreeFilterViewModel(() => IntegrationTree);
         CharacterTreeFilter   = new TreeFilterViewModel(() => CharacterFilterRoots);
+        AddListFilters();
 
         AddGameObjectCommand = new RelayCommand(() => SelectedPlace?.AddGameObject(),
             () => SelectedPlace != null);
@@ -5177,6 +5739,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             () => SelectedVanillaExtension?.AddGameObject(), () => SelectedVanillaExtension != null);
         AddMapButtonCommand           = new RelayCommand(AddMapButton);
         RemoveMapButtonCommand        = new RelayCommand(RemoveMapButton, () => SelectedMapButton != null);
+        RestyleMapButtonsCommand      = new RelayCommand(RestyleMapButtons);
 
         AddDialogueCommand            = new RelayCommand(AddDialogue);
         AddVanillaDialogueCommand     = new RelayCommand(AddVanillaDialogue,
@@ -5237,7 +5800,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         AddActorOutfitCommand         = new RelayCommand(AddActorOutfit, () => SelectedActor != null);
 
         AddVariableCommand            = new RelayCommand(AddVariable);
-        RemoveVariableCommand         = new RelayCommand(RemoveVariable, () => SelectedVariableTreeItem != null || SelectedVariable != null);
+        RemoveVariableCommand         = new RelayCommand(RemoveVariable, () => VariableTree.Selected != null || SelectedVariable != null);
         AddVariableFolderCommand      = new RelayCommand(AddVariableFolder);
         AddInitialValueCommand        = new RelayCommand(() => SelectedVariable?.AddInitialValue());
         AddSceneCommand               = new RelayCommand(AddScene);
@@ -5270,13 +5833,21 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             p => PlayMusic(p as MusicViewModel ?? SelectedMusic),
             p => CanPlayMusic(p as MusicViewModel ?? SelectedMusic));
         StopMusicCommand              = new RelayCommand(_ => _sfxPreview.Stop());
+        var previewThread = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        _sfxPreview.PlayingChanged += (_, _) =>
+        {
+            if (previewThread.CheckAccess()) PreviewPlayingChanged();
+            else previewThread.BeginInvoke(new Action(PreviewPlayingChanged));
+        };
 
         AddIntegrationRuleCommand      = new RelayCommand(AddIntegrationRule);
         AddIntegrationFolderCommand    = new RelayCommand(AddIntegrationFolder);
         // Enabled for a selected folder too (deleting one lifts its contents),
         // mirroring RemoveVariableCommand.
         RemoveIntegrationRuleCommand   = new RelayCommand(RemoveIntegrationRule,
-            () => SelectedIntegrationTreeItem != null || SelectedIntegrationRule != null);
+            () => IntegrationTree.Selected != null || SelectedIntegrationRule != null);
+        AddActionSetCommand    = new RelayCommand(AddActionSet);
+        RemoveActionSetCommand = new RelayCommand(RemoveActionSet, () => ActionSetTree.Selected != null || SelectedActionSet != null);
         AddIntegrationConditionCommand = new RelayCommand(() => SelectedIntegrationRule?.AddCondition(),
                                                           () => SelectedIntegrationRule != null);
         AddIntegrationConditionGroupCommand = new RelayCommand(() => SelectedIntegrationRule?.AddConditionGroup(),
@@ -5284,7 +5855,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         AddIntegrationActionCommand    = new RelayCommand(() => SelectedIntegrationRule?.AddAction(),
                                                           () => SelectedIntegrationRule != null);
 
-        ValidateCommand               = new RelayCommand(Validate, () => IsPackOpen);
+        ValidateCommand               = new RelayCommand(() => Validate(), () => IsPackOpen);
         OpenRecentCommand             = new RelayCommand(p => OpenRecentPack((string)p!));
         RemoveRecentCommand           = new RelayCommand(p => RemoveRecentPack((string)p!));
         ApplyThemeCommand             = new RelayCommand(p =>
@@ -5369,9 +5940,15 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         ViewSort.Alphabetical(Sfx, nameof(SfxViewModel.Display));
         ViewSort.Alphabetical(Quests, nameof(QuestViewModel.Display));
         ViewSort.Alphabetical(IntegrationRules, nameof(UpdateRuleViewModel.Display));
+        ViewSort.Alphabetical(ActionSets, nameof(ActionSetViewModel.Display));
 
         LoadRecentFiles();
-        RecentFiles.CollectionChanged += (_, _) => OnPropertyChanged(nameof(RecentPacks));
+        RecentFiles.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(RecentPacks));
+            _knownPackIds = null;
+            OnPropertyChanged(nameof(KnownPackIds));
+        };
         // A person starts on the start page, no pack open; the harness on an untitled pack ready to edit, as every
         // test written before the start page expects - unless a test of the start page asks for the real start.
         _untitledOpen = Services.TestMode.Active && !Services.TestMode.StartsWithNoPack;
@@ -5389,6 +5966,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         RebindMusic();
         RebindSfx();
         RebindIntegrationRules();
+        RebindActionSets();
         RebindQuests();
         RebuildTargetOptions();
         RebuildVanillaSourceOptions();
@@ -5435,6 +6013,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             SelectedVanillaExtension = null;
             if (SelectedPlace == null) SelectedPlace = Places.FirstOrDefault();
         }
+        // The levels still free follow the extensions there are now, also while the one picked stays picked: an
+        // extension taken back left its level off the list until another was picked.
+        RebuildVanillaSourceOptions();
         RebindUis();
     }
 
@@ -5442,6 +6023,14 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         Reshow(MapButtons, Pack.MapButtons, b => b.Model, b => new MapButtonViewModel(b, RemoveMapButtonVm));
         if (SelectedMapButton != null && !MapButtons.Contains(SelectedMapButton)) SelectedMapButton = null;
+        // The map's look beside them (2.0.0): a pack read back from a step or a file holds a new one.
+        Pack.MapLook ??= new MapLookDef();
+        if (!ReferenceEquals(MapLook.Model, Pack.MapLook))
+        {
+            MapLook = new MapLookViewModel(Pack.MapLook);
+            OnPropertyChanged(nameof(MapLook));
+        }
+        RebindGameMapButtons();
     }
 
     /// <summary>
@@ -5507,7 +6096,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         foreach (var p in Places)
             targetOpts.Add(new NavigatorTargetOption(
                 Token: $"self:{p.Key}",
-                DisplayLabel: Loc.F("target.thisPack", "name", p.DisplayName, "id", p.Key)));
+                DisplayLabel: Loc.F("target.inPack", "pack", OptionGroups.PackName, "name", p.DisplayName, "id", p.Key)));
         // In-place sync, never Clear — see SyncOptions. This reruns on every
         // place add/remove/rename while navigator-button target combos are
         // bound to it, so a Clear would blank their authored targets.
@@ -5673,6 +6262,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         TranslationSummaries.Forget();
         Pack = PackRepository.CreateEmpty("Untitled");
         PackRoot = null;
+        PackRepository.ActivePack = Pack;
+        PackRepository.ActivePackRoot = null;
         _untitledOpen = true;
         OnPropertyChanged(nameof(IsPackOpen));
         NewerForgeVersion = null;
@@ -5698,6 +6289,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         RebindMusic();
         RebindSfx();
         RebindIntegrationRules();
+        RebindActionSets();
         RebindQuests();
         RebuildOptionsAfterRebind();
     }
@@ -6213,9 +6805,6 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // Fold the current tree back into the model (catches a dialogue key
         // rename that happened without a tree mutation, so folder membership
         // — keyed by dialogue key — stays correct across a reload).
-        SyncFoldersToModel();
-        SyncVariableFoldersToModel();
-        SyncIntegrationFoldersToModel();
         SyncUnitFoldersToModel();
         // No root yet → Save-as. It sets PackRoot then re-enters this method,
         // so a non-null root afterwards means the save went through; a
@@ -6243,12 +6832,15 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
             // In its own words, whatever is on screen. Saving while the Spanish
             // is up must not put the Spanish into the pack.
-            using (OwnWords()) PackRepository.Save(Pack, PackRoot);
+            string written;
+            using (OwnWords()) written = PackRepository.Save(Pack, PackRoot);
             NewerForgeVersion = null;   // the pack is this version's now
             ClearSoundsNoLongerMade(savedBefore);
             WriteEditingLanguage();
-            Validate();
-            MarkSaved();
+            // The text just written is the pack as the checks read it and as "unsaved" compares against: nothing
+            // above changes the pack, so it is not written out again for each (2.0.0).
+            Validate(written);
+            MarkSavedAs(written);
             foreach (var ext in VanillaExtensions) ext.RefreshChangeIndicator();
             Saved?.Invoke(this, EventArgs.Empty);
             return true;
@@ -6479,10 +7071,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     private void SavePackAs()
     {
-        SyncFoldersToModel();   // keep folder membership current (see SavePack)
-        SyncVariableFoldersToModel();
-        SyncIntegrationFoldersToModel();
-        SyncUnitFoldersToModel();
+        SyncUnitFoldersToModel();   // keep folder membership current (see SavePack)
         // No file picker under the test harness: answered as a cancel (CLAUDE.md).
         if (Services.TestMode.Active) return;
         var dialog = new SaveFileDialog
@@ -6751,8 +7340,10 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         if (PackRoot == null) return;
         if (!EnsureSavedForExport()) return;
 
-        // 1. Nothing broken ships without the author being told.
-        Validate();
+        // 1. Nothing broken ships without the author being told. The save just
+        // above checked the pack (SavePack validates whenever it writes), and
+        // nothing has changed it since: checking again here took a large pack's
+        // check a second time (2.0.0).
         int errors = Issues.Count(i => i.Severity == Validation.Severity.Error);
         if (errors > 0)
         {
@@ -6809,16 +7400,20 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
         try
         {
-            PackRepository.Save(Pack, PackRoot);
-            MarkSaved();
+            // In its own words, as every save is: without this, publishing with a translation up wrote that
+            // language into modpack.json and into the archive players download (found 2026-12-09).
+            string saved;
+            using (OwnWords()) saved = PackRepository.Save(Pack, PackRoot);
+            MarkSavedAs(saved);
             RefreshPackVersionDisplay();
 
             var made = Model.PackPublisher.Publish(PackRoot, outputZip, Pack.PackId);
 
             // Only now, and only on success. A failed publish that moved the
             // record would make the NEXT release under-report what changed,
-            // by comparing against a release nobody ever got.
-            Model.PublishRecord.Write(PackRoot, OwnWordsSaved());
+            // by comparing against a release nobody ever got. The pack as it was
+            // just written: nothing has changed it since.
+            Model.PublishRecord.Write(PackRoot, saved);
 
             Tell(Loc.F("publish.done", "pack", Pack.PackId, "version", version, "path", made.OutputPath,
                        "size", (made.Bytes / 1024.0 / 1024.0).ToString("N1"), "entry", made.EntryPath),
@@ -7047,17 +7642,16 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         SelectedPlace?.AddNavigatorButton();
     }
 
-    private void AddVanillaExtension()
+    // Beach is the sensible common case, but only while it is still free.
+    // Two extensions of the same place are two sets of instructions for one
+    // level, and which of them wins is not something an author can see or
+    // control - so the default steps along to the next unused place rather
+    // than handing out a conflict on the second click.
+    private void AddVanillaExtension() => AddVanillaExtension($"vanilla:{FirstFreeVanillaPlace().GoName}");
+
+    private void AddVanillaExtension(string source)
     {
-        // Beach is the sensible common case, but only while it is still free.
-        // Two extensions of the same place are two sets of instructions for one
-        // level, and which of them wins is not something an author can see or
-        // control - so the default steps along to the next unused place rather
-        // than handing out a conflict on the second click.
-        var def = new VanillaPlaceExtensionDef
-        {
-            Source = $"vanilla:{FirstFreeVanillaPlace().GoName}",
-        };
+        var def = new VanillaPlaceExtensionDef { Source = source };
         Pack.VanillaExtensions.Add(def);
         var vm = new VanillaPlaceExtensionViewModel(def);
         VanillaExtensions.Add(vm);
@@ -7122,6 +7716,23 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         SelectedMapButton = vm;
     }
 
+    /// <summary>The game's screen that holds the map's districts and rings of buttons.</summary>
+    internal const string MapButtonsScreen = VanillaUiCatalog.TokenPrefix + "World_Map/Canvas/Core";
+
+    private void RestyleMapButtons()
+    {
+        var ui = Uis.FirstOrDefault(u => string.Equals(u.Source, MapButtonsScreen, StringComparison.OrdinalIgnoreCase));
+        if (ui == null)
+        {
+            ui = AddUi(new UiDef());
+            ui.WantsVanilla = true;
+            ui.Source = MapButtonsScreen;
+            OnPropertyChanged(nameof(AvailableUiScreens)); OnPropertyChanged(nameof(AvailableUiScreensGrouped));
+        }
+        SelectedUi = ui;
+        SelectedTabIndex = MainTab.Ui;
+    }
+
     private void RemoveMapButton()
     {
         if (SelectedMapButton is null) return;
@@ -7160,10 +7771,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     // A parallel view over the flat Dialogues list: folders (nestable) hold
     // dialogue leaves; ungrouped dialogues sit at the root. Persisted into the
     // editor-only Pack.DialogueFolders key. The tree drives SelectedDialogue
-    // when a leaf is picked; drag-drop + the toolbar mutate it, then
-    // SyncFoldersToModel writes it back.
+    // when a leaf is picked; it is every list's folder tree (UnitTreeController).
 
-    public ObservableCollection<DialogueTreeItem> DialogueTree { get; } = new();
+    public UnitTreeController DialogueTree { get; }
 
     /// <summary>
     /// Changes to the game's own conversations, listed apart from the pack's.
@@ -7211,13 +7821,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     /// <summary>Release the Dialogues tree's highlighted row, leaving the
     /// detail pane on whatever the vanilla list picked.</summary>
-    private void DeselectDialogueTree()
-    {
-        if (_selectedDialogueTreeItem == null) return;
-        _selectedDialogueTreeItem.IsSelected = false;
-        _selectedDialogueTreeItem = null;
-        OnPropertyChanged(nameof(SelectedDialogueTreeItem));
-    }
+    private void DeselectDialogueTree() => DialogueTree.Deselect();
 
     /// <summary>
     /// Whether there is a dialogue that can actually hold what a control would
@@ -7228,8 +7832,6 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     private DialogueViewModel? _selectedVanillaDialogue;
 
-    /// <summary>Backs the Dialogues sidebar search box.</summary>
-    public TreeFilterViewModel DialogueTreeFilter { get; }
 
     /// <summary>Backs the Busts sidebar search box. That tree binds straight to
     /// the character VMs rather than tree-node wrappers, so the roots are the
@@ -7245,84 +7847,25 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// </summary>
     public event Action<object>? RecordMade;
 
-    private DialogueTreeItem? _selectedDialogueTreeItem;
-    public DialogueTreeItem? SelectedDialogueTreeItem
+    /// <summary>A dialogue picked by its row: the page follows it, and the game conversations' list lets go.</summary>
+    private void DialoguePickedInTree(DialogueViewModel d)
     {
-        get => _selectedDialogueTreeItem;
-        set
+        // Not again when it is the one picked: the control answering FollowInDialogueLists's highlight
+        // would let go of the line picked in it.
+        if (!ReferenceEquals(SelectedDialogue, d)) SelectedDialogue = d;
+
+        // And the vanilla list lets go. It clears its own highlight
+        // through the two-way binding; this is what stops the pane
+        // from following a row nobody is pointing at any more.
+        if (_selectedVanillaDialogue != null)
         {
-            if (_selectedDialogueTreeItem != null
-                && !ReferenceEquals(_selectedDialogueTreeItem, value))
-                _selectedDialogueTreeItem.IsSelected = false;
-
-            _selectedDialogueTreeItem = value;
-            if (value != null) value.IsSelected = true;
-            OnPropertyChanged();
-
-            if (value is DialogueLeafNode leaf)
-            {
-                // Not again when it is the one picked: the control answering FollowInDialogueLists's highlight
-                // would let go of the line picked in it.
-                if (!ReferenceEquals(SelectedDialogue, leaf.Dialogue)) SelectedDialogue = leaf.Dialogue;
-
-                // And the vanilla list lets go. It clears its own highlight
-                // through the two-way binding; this is what stops the pane
-                // from following a row nobody is pointing at any more.
-                if (_selectedVanillaDialogue != null)
-                {
-                    _selectedVanillaDialogue = null;
-                    OnPropertyChanged(nameof(SelectedVanillaDialogue));
-                }
-            }
+            _selectedVanillaDialogue = null;
+            OnPropertyChanged(nameof(SelectedVanillaDialogue));
         }
     }
 
-    public void BuildDialogueTree()
-    {
-        // What is picked, by where it is: every node is about to be another (see TreePlace).
-        var picked = _selectedDialogueTreeItem;
-        static IEnumerable<DialogueTreeItem>? Inside(DialogueTreeItem n) => (n as DialogueFolderNode)?.Children;
-        static string? FolderName(DialogueTreeItem n) => (n as DialogueFolderNode)?.Name;
-        var pickedFolder = picked is DialogueFolderNode ? TreePlace.FoldersTo<DialogueTreeItem>(DialogueTree, picked, Inside, FolderName) : null;
-        string? pickedKey = (picked as DialogueLeafNode)?.Dialogue.Key;
-
-        DialogueTree.Clear();
-        var placed = new HashSet<string>();
-        foreach (var f in Pack.DialogueFolders)
-            DialogueTree.Add(BuildFolderNode(f, placed));
-        foreach (var d in Dialogues)
-            if (!placed.Contains(d.Key) && !d.IsVanillaBased && !d.WantsVanilla)
-                DialogueTree.Add(new DialogueLeafNode(d, SyncFoldersToModel));
-        SortTree(DialogueTree);
-        // A rebuild replaces every node, so re-apply any live search.
-        DialogueTreeFilter.Reapply();
-
-        if (picked != null)
-        {
-            var again = pickedFolder != null ? TreePlace.FolderAt<DialogueTreeItem>(DialogueTree, pickedFolder, Inside, FolderName)
-                : pickedKey != null ? TreePlace.First<DialogueTreeItem>(DialogueTree, Inside, n => n is DialogueLeafNode l && l.Dialogue.Key == pickedKey)
-                : null;
-            // The highlight only: which dialogue the tab shows is the tab's to pick.
-            _selectedDialogueTreeItem = again;
-            if (again != null) again.IsSelected = true;
-            OnPropertyChanged(nameof(SelectedDialogueTreeItem));
-        }
-    }
-
-
-    /// <summary>Sort a tree level alphabetically — folders first, then dialogue leaves — recursively.</summary>
-    private static void SortTree(ObservableCollection<DialogueTreeItem> level)
-    {
-        var sorted = level
-            .OrderBy(i => i is DialogueFolderNode ? 0 : 1)
-            .ThenBy(i => i is DialogueFolderNode f ? f.Name : ((DialogueLeafNode)i).Dialogue.Display,
-                    System.StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        level.Clear();
-        foreach (var i in sorted) level.Add(i);
-        foreach (var i in sorted)
-            if (i is DialogueFolderNode fn) SortTree(fn.Children);
-    }
+    /// <summary>The pack's own dialogues, in their folders: the game's conversations are listed apart.</summary>
+    public void BuildDialogueTree() => DialogueTree.Build(Dialogues.Where(d => !d.IsVanillaBased && !d.WantsVanilla).ToList());
 
     /// <summary>Keep a list's UI (its default view) alphabetical by <paramref name="property"/>.</summary>
     private static void SortView(System.Collections.IEnumerable collection, string property)
@@ -7334,242 +7877,17 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             property, System.ComponentModel.ListSortDirection.Ascending));
     }
 
-    private DialogueFolderNode BuildFolderNode(DialogueFolderDef f, HashSet<string> placed)
-    {
-        var node = new DialogueFolderNode(f.Name);
-        foreach (var sub in f.Folders)
-            node.Children.Add(BuildFolderNode(sub, placed));
-        foreach (var key in f.Dialogues)
-        {
-            var d = Dialogues.FirstOrDefault(x => x.Key == key);
-            if (d != null && placed.Add(key))
-                node.Children.Add(new DialogueLeafNode(d, SyncFoldersToModel));
-        }
-        return node;
-    }
+    private void AddDialogueFolder() => DialogueTree.AddFolder();
 
-    /// <summary>Persist the current tree into the editor-only dialogueFolders key. Root leaves stay implicit.</summary>
-    public void SyncFoldersToModel()
-    {
-        Pack.DialogueFolders.Clear();
-        foreach (var item in DialogueTree)
-            if (item is DialogueFolderNode fn)
-                Pack.DialogueFolders.Add(FolderNodeToDef(fn));
-    }
-
-    private static DialogueFolderDef FolderNodeToDef(DialogueFolderNode fn)
-    {
-        var def = new DialogueFolderDef { Name = fn.Name };
-        foreach (var c in fn.Children)
-        {
-            if (c is DialogueFolderNode sub) def.Folders.Add(FolderNodeToDef(sub));
-            else if (c is DialogueLeafNode leaf) def.Dialogues.Add(leaf.Dialogue.Key);
-        }
-        return def;
-    }
-
-    private void AddDialogueFolder()
-    {
-        var folder = new DialogueFolderNode(NewName("common.newFolder"));
-        if (SelectedDialogueTreeItem is DialogueFolderNode target)
-        {
-            target.Children.Insert(0, folder);
-            target.IsExpanded = true;
-        }
-        else DialogueTree.Add(folder);
-        SortTree(DialogueTree);
-        SyncFoldersToModel();
-        SelectedDialogueTreeItem = folder;
-    }
-
-    // ── Variables folder tree (cosmetic; mirrors the Dialogues tree) ─────
+    // ── Variables folder tree (cosmetic) ─────────────────────────────────
     // Persisted under the editor-only Pack.VariableFolders key. The tree
-    // drives SelectedVariable (via SelectedVariableTreeItem);
-    // SyncVariableFoldersToModel writes membership back.
+    // drives SelectedVariable; it is every list's folder tree (UnitTreeController).
 
-    public ObservableCollection<VariableTreeItem> VariableTree { get; } = new();
+    public UnitTreeController VariableTree { get; }
 
-    /// <summary>Backs the Variables sidebar search box.</summary>
-    public TreeFilterViewModel VariableTreeFilter { get; }
+    public void BuildVariableTree() => VariableTree.Build(Variables.ToList());
 
-    private VariableTreeItem? _selectedVariableTreeItem;
-    public VariableTreeItem? SelectedVariableTreeItem
-    {
-        get => _selectedVariableTreeItem;
-        set
-        {
-            _selectedVariableTreeItem = value;
-            OnPropertyChanged();
-            if (value is VariableLeafNode leaf) SelectedVariable = leaf.Variable;
-        }
-    }
-
-    public void BuildVariableTree()
-    {
-        // What is picked, by where it is: every node is about to be another (see TreePlace).
-        var picked = _selectedVariableTreeItem;
-        static IEnumerable<VariableTreeItem>? Inside(VariableTreeItem n) => (n as VariableFolderNode)?.Children;
-        static string? FolderName(VariableTreeItem n) => (n as VariableFolderNode)?.Name;
-        var pickedFolder = picked is VariableFolderNode ? TreePlace.FoldersTo<VariableTreeItem>(VariableTree, picked, Inside, FolderName) : null;
-        string? pickedName = (picked as VariableLeafNode)?.Variable.Name;
-
-        VariableTree.Clear();
-        var placed = new HashSet<string>();
-        foreach (var f in Pack.VariableFolders)
-            VariableTree.Add(BuildVariableFolderNode(f, placed));
-        foreach (var v in Variables)
-            if (!placed.Contains(v.Name))
-                VariableTree.Add(new VariableLeafNode(v));
-        SortVariableTree(VariableTree);
-        // A rebuild replaces every node, so re-apply any live search.
-        VariableTreeFilter.Reapply();
-
-        if (picked != null)
-        {
-            _selectedVariableTreeItem = pickedFolder != null ? TreePlace.FolderAt<VariableTreeItem>(VariableTree, pickedFolder, Inside, FolderName)
-                : pickedName != null ? TreePlace.First<VariableTreeItem>(VariableTree, Inside, n => n is VariableLeafNode l && l.Variable.Name == pickedName)
-                : null;
-            OnPropertyChanged(nameof(SelectedVariableTreeItem));
-        }
-    }
-
-
-    private static void SortVariableTree(ObservableCollection<VariableTreeItem> level)
-    {
-        var sorted = level
-            .OrderBy(i => i is VariableFolderNode ? 0 : 1)
-            .ThenBy(i => i is VariableFolderNode f ? f.Name : ((VariableLeafNode)i).Variable.Name,
-                    System.StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        level.Clear();
-        foreach (var i in sorted) level.Add(i);
-        foreach (var i in sorted)
-            if (i is VariableFolderNode fn) SortVariableTree(fn.Children);
-    }
-
-    private VariableFolderNode BuildVariableFolderNode(VariableFolderDef f, HashSet<string> placed)
-    {
-        var node = new VariableFolderNode(f.Name);
-        foreach (var sub in f.Folders)
-            node.Children.Add(BuildVariableFolderNode(sub, placed));
-        foreach (var name in f.Variables)
-        {
-            var v = Variables.FirstOrDefault(x => x.Name == name);
-            if (v != null && placed.Add(name))
-                node.Children.Add(new VariableLeafNode(v));
-        }
-        return node;
-    }
-
-    /// <summary>Persist the current tree into the editor-only variableFolders key. Root leaves stay implicit.</summary>
-    public void SyncVariableFoldersToModel()
-    {
-        Pack.VariableFolders.Clear();
-        foreach (var item in VariableTree)
-            if (item is VariableFolderNode fn)
-                Pack.VariableFolders.Add(VariableFolderNodeToDef(fn));
-    }
-
-    private static VariableFolderDef VariableFolderNodeToDef(VariableFolderNode fn)
-    {
-        var def = new VariableFolderDef { Name = fn.Name };
-        foreach (var c in fn.Children)
-        {
-            if (c is VariableFolderNode sub) def.Folders.Add(VariableFolderNodeToDef(sub));
-            else if (c is VariableLeafNode leaf) def.Variables.Add(leaf.Variable.Name);
-        }
-        return def;
-    }
-
-    private void AddVariableFolder()
-    {
-        var folder = new VariableFolderNode(NewName("common.newFolder"));
-        if (SelectedVariableTreeItem is VariableFolderNode target)
-        {
-            target.Children.Insert(0, folder);
-            target.IsExpanded = true;
-        }
-        else VariableTree.Add(folder);
-        SortVariableTree(VariableTree);
-        SyncVariableFoldersToModel();
-        SelectedVariableTreeItem = folder;
-    }
-
-    public ObservableCollection<VariableTreeItem>? FindVariableParentChildren(VariableTreeItem item)
-        => VariableTree.Contains(item) ? VariableTree : FindVariableParentIn(VariableTree, item);
-
-    private static ObservableCollection<VariableTreeItem>? FindVariableParentIn(
-        ObservableCollection<VariableTreeItem> coll, VariableTreeItem item)
-    {
-        foreach (var c in coll)
-            if (c is VariableFolderNode fn)
-            {
-                if (fn.Children.Contains(item)) return fn.Children;
-                var found = FindVariableParentIn(fn.Children, item);
-                if (found != null) return found;
-            }
-        return null;
-    }
-
-    private static bool IsVariableDescendant(VariableFolderNode folder, VariableTreeItem? maybe)
-    {
-        if (maybe == null) return false;
-        foreach (var c in folder.Children)
-        {
-            if (c == maybe) return true;
-            if (c is VariableFolderNode sub && IsVariableDescendant(sub, maybe)) return true;
-        }
-        return false;
-    }
-
-    /// <summary>Move a dragged variable-tree item onto a drop target (into a folder,
-    /// beside a leaf, or to root when the target is null). A folder can't drop into
-    /// itself or a descendant.</summary>
-    public void MoveVariableTreeItem(VariableTreeItem dragged, VariableTreeItem? target)
-    {
-        if (dragged == null || dragged == target) return;
-
-        ObservableCollection<VariableTreeItem> dest;
-        VariableFolderNode? destFolder = null;
-        if (target is VariableFolderNode f) { dest = f.Children; destFolder = f; }
-        else if (target is VariableLeafNode leaf) dest = FindVariableParentChildren(leaf) ?? VariableTree;
-        else dest = VariableTree;
-
-        if (dragged is VariableFolderNode df &&
-            (df == destFolder || IsVariableDescendant(df, destFolder) || IsVariableDescendant(df, target)))
-            return;
-
-        var from = FindVariableParentChildren(dragged);
-        if (from == null || from == dest) return;
-
-        Undo.Checkpoint();
-        from.Remove(dragged);
-        dest.Add(dragged);
-        if (destFolder != null) destFolder.IsExpanded = true;
-        SortVariableTree(VariableTree);
-        SyncVariableFoldersToModel();
-    }
-
-    private VariableLeafNode? FindVariableLeaf(PackVariableViewModel v) => FindVariableLeafIn(VariableTree, v);
-    private static VariableLeafNode? FindVariableLeafIn(ObservableCollection<VariableTreeItem> coll, PackVariableViewModel v)
-    {
-        foreach (var c in coll)
-        {
-            if (c is VariableLeafNode l && l.Variable == v) return l;
-            if (c is VariableFolderNode fn) { var found = FindVariableLeafIn(fn.Children, v); if (found != null) return found; }
-        }
-        return null;
-    }
-
-    private void RemoveVariableLeaf(VariableLeafNode leaf)
-    {
-        FindVariableParentChildren(leaf)?.Remove(leaf);
-        Pack.Variables.Remove(leaf.Variable.Model);
-        Variables.Remove(leaf.Variable);
-        SyncVariableFoldersToModel();
-        SelectedVariableTreeItem = null;
-        SelectedVariable = Variables.FirstOrDefault();
-    }
+    private void AddVariableFolder() => VariableTree.AddFolder();
 
     // ── Copy / Paste / Duplicate for left-bar list items ─────────────────
     //
@@ -7613,7 +7931,45 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                   RebuildExpressionChoices(force: true);
               }
               // What uses the variable may have changed on another tab.
-              if (value == MainTab.Variables) RefreshVariableUses(); }
+              if (value == MainTab.Variables) RefreshVariableUses();
+              // And what switches to the track.
+              if (value == MainTab.Music) { RefreshMusicUses(); GameTracks.Refresh(); }
+              // And what uses the record picked, on the tabs that list it.
+              RefreshRecordUses();
+              OnPropertyChanged(nameof(ShowsMiniPlayer)); }
+    }
+
+    // ── Where it's used, at the foot of a tab's record (Arco's visual round 2) ──
+
+    public RecordUsesBox CharacterUses { get; } = new(RefKind.Character);
+    public RecordUsesBox NpcUses { get; } = new(RefKind.Npc);
+    public RecordUsesBox PlaceUses { get; } = new(RefKind.Place);
+    public RecordUsesBox DialogueUses { get; } = new(RefKind.Dialogue);
+    public RecordUsesBox SceneUses { get; } = new(RefKind.Scene);
+    public RecordUsesBox SfxUses { get; } = new(RefKind.Sfx);
+    public RecordUsesBox EffectUses { get; } = new(RefKind.Effect);
+    public RecordUsesBox QuestUses { get; } = new(RefKind.Quest);
+    public RecordUsesBox ActionSetUses { get; } = new(RefKind.ActionSet);
+    public RecordUsesBox WallpaperUses { get; } = new(RefKind.Wallpaper);
+
+    /// <summary>The open tab's list of where its record is used, read again: only the open tab's, so a pick made
+    /// elsewhere (a link, an undo) costs no walk of the pack until its tab is opened.</summary>
+    public void RefreshRecordUses()
+    {
+        switch (SelectedTabIndex)
+        {
+            case MainTab.Characters: CharacterUses.Refresh(Pack, SelectedCharacter?.Key); break;
+            case MainTab.Npcs: NpcUses.Refresh(Pack, SelectedNpc?.Key); GamePeople.Refresh(); break;
+            case MainTab.Places: PlaceUses.Refresh(Pack, SelectedPlace?.Key); break;
+            case MainTab.Dialogues: DialogueUses.Refresh(Pack, SelectedDialogue?.Key); break;
+            case MainTab.Scenes: SceneUses.Refresh(Pack, SelectedScene?.Key); break;
+            case MainTab.Sfx: SfxUses.Refresh(Pack, SelectedSfx?.Key); GameSounds.Refresh(); break;
+            case MainTab.MapButtons: GameMap.Refresh(); break;
+            case MainTab.Wallpapers: GameWallpapers.Refresh(); WallpaperUses.Refresh(Pack, SelectedWallpaper?.Key); break;
+            case MainTab.Fx: GameEffects.Refresh(); EffectUses.Refresh(Pack, SelectedEffect?.Key); break;
+            case MainTab.Quests: QuestUses.Refresh(Pack, SelectedQuest?.Key); break;
+            case MainTab.Integration: ActionSetUses.Refresh(Pack, SelectedActionSet?.Key); break;
+        }
     }
 
     // ── Shared unit folder trees (one per remaining tab) ─────────────────
@@ -7627,10 +7983,20 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public UnitTreeController SfxTree { get; }
     public UnitTreeController QuestTree { get; }
 
-    /// <summary>Write every unit tree's folder structure to the pack model —
-    /// the save-time counterpart of the hand-rolled trees' Sync* calls.</summary>
+    /// <summary>Every list's folder tree.</summary>
+    internal UnitTreeController[] AllTrees => new[]
+    {
+        ActorTree, PlaceTree, SceneTree, NpcTree, WallpaperTree, EffectTree, MusicTree, SfxTree, QuestTree,
+        DialogueTree, VariableTree, IntegrationTree, ActionSetTree,
+    };
+
+    /// <summary>Write every tree's folder structure to the pack model: at a save, and after a folder's rename.</summary>
     public void SyncUnitFoldersToModel()
     {
+        DialogueTree.SyncToModel();
+        VariableTree.SyncToModel();
+        IntegrationTree.SyncToModel();
+        ActionSetTree.SyncToModel();
         ActorTree.SyncToModel();
         PlaceTree.SyncToModel();
         SceneTree.SyncToModel();
@@ -7995,6 +8361,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     private void DuplicateActiveItem()
     {
+        // Beside the original, in its folder (2.0.0): what the author is copying is where they are working.
+        var tree = TreeOfTab(SelectedTabIndex);
+        using var beside = tree?.Beside((tree.Selected as UnitLeafNode)?.Item);
         switch (SelectedTabIndex)
         {
             case TabBusts: DuplicateOutfit(EditorClipboard.CloneOne(SelectedOutfit?.Model)); break;
@@ -8004,11 +8373,12 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             case TabScenes: DuplicateFlat(SelectedScene?.Model, Pack.Scenes, Scenes, s => s.Key, (s, k) => s.Key = k, d => new SceneViewModel(d), PlaceNewScene); break;
             case TabNpcs: DuplicateFlat(SelectedNpc?.Model, Pack.Npcs, Npcs, n => n.Key, (n, k) => n.Key = k, d => new NpcViewModel(d), vm => { NpcTree.PlaceNew(vm); RebuildNpcOptions(); }); break;
             case TabVariables: DuplicateFlat(SelectedVariable?.Model, Pack.Variables, Variables, v => v.Name, (v, k) => v.Name = k, d => new PackVariableViewModel(d), vm => PlaceNewVariableInTree(vm)); break;
-            case TabWallpapers: DuplicateFlat(SelectedWallpaper?.Model, Pack.Wallpapers, Wallpapers, w => w.Key, (w, k) => w.Key = k, d => new WallpaperViewModel(d), vm => WallpaperTree.PlaceNew(vm)); break;
-            case TabFx: DuplicateFlat(SelectedEffect?.Model, Pack.Effects, Effects, x => x.Key, (x, k) => x.Key = k, d => new EffectViewModel(d), vm => { EffectTree.PlaceNew(vm); OnPropertyChanged(nameof(EffectKeyOptions)); }); break;
-            case TabMusic: DuplicateFlat(SelectedMusic?.Model, Pack.Music, Music, m => m.Key, (m, k) => m.Key = k, d => new MusicViewModel(d), vm => { MusicTree.PlaceNew(vm); RebuildMusicKeyOptions(); }); break;
-            case TabSfx: DuplicateFlat(SelectedSfx?.Model, Pack.Sfx, Sfx, s => s.Key, (s, k) => s.Key = k, MakeSfxVm, vm => { SfxTree.PlaceNew(vm); RebuildSfxKeyOptions(); }); break;
+            case TabWallpapers: DuplicateFlat(SelectedWallpaper?.Model, Pack.Wallpapers, Wallpapers, w => w.Key, (w, k) => w.Key = k, d => new WallpaperViewModel(d), PlaceNewWallpaper); break;
+            case TabFx: DuplicateFlat(SelectedEffect?.Model, Pack.Effects, Effects, x => x.Key, (x, k) => x.Key = k, d => new EffectViewModel(d), vm => { vm.Together = null; EffectTree.PlaceNew(vm); EffectListChanged(); }); break;
+            case TabMusic: DuplicateFlat(SelectedMusic?.Model, Pack.Music, Music, m => m.Key, (m, k) => m.Key = k, d => new MusicViewModel(d), PlaceNewMusic); break;
+            case TabSfx: DuplicateFlat(SelectedSfx?.Model, Pack.Sfx, Sfx, s => s.Key, (s, k) => s.Key = k, MakeSfxVm, PlaceNewSfx); break;
             case TabQuests: DuplicateFlat(SelectedQuest?.Model, Pack.Quests, Quests, q => q.Key, (q, k) => q.Key = k, MakeQuestVm, ShowNewQuest); break;
+            case TabIntegration when _setsInFront: DuplicateFlat(SelectedActionSet?.Model, Pack.ActionSets, ActionSets, s => s.Key, (s, k) => s.Key = k, d => new ActionSetViewModel(d), PlaceNewActionSet); break;
             case TabIntegration: DuplicateFlat(SelectedIntegrationRule?.Model, Pack.IntegrationRules, IntegrationRules, r => r.Key, (r, k) => r.Key = k, d => new UpdateRuleViewModel(d), vm => PlaceNewIntegrationRuleInTree(vm)); break;
         }
     }
@@ -8029,6 +8399,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             case TabMusic: if (SelectedMusic != null) EditorClipboard.SetItem(SelectedMusic.Model); break;
             case TabSfx: if (SelectedSfx != null) EditorClipboard.SetItem(SelectedSfx.Model); break;
             case TabQuests: if (SelectedQuest != null) EditorClipboard.SetItem(SelectedQuest.Model); break;
+            case TabIntegration when _setsInFront: if (SelectedActionSet != null) EditorClipboard.SetItem(SelectedActionSet.Model); break;
             case TabIntegration: if (SelectedIntegrationRule != null) EditorClipboard.SetItem(SelectedIntegrationRule.Model); break;
         }
     }
@@ -8044,11 +8415,13 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             case TabScenes: PasteFlat(Pack.Scenes, Scenes, s => s.Key, (s, k) => s.Key = k, d => new SceneViewModel(d), PlaceNewScene); break;
             case TabNpcs: PasteFlat(Pack.Npcs, Npcs, n => n.Key, (n, k) => n.Key = k, d => new NpcViewModel(d), vm => { NpcTree.PlaceNew(vm); RebuildNpcOptions(); }); break;
             case TabVariables: PasteFlat(Pack.Variables, Variables, v => v.Name, (v, k) => v.Name = k, d => new PackVariableViewModel(d), vm => PlaceNewVariableInTree(vm)); break;
-            case TabWallpapers: PasteFlat(Pack.Wallpapers, Wallpapers, w => w.Key, (w, k) => w.Key = k, d => new WallpaperViewModel(d), vm => WallpaperTree.PlaceNew(vm)); break;
-            case TabFx: PasteFlat(Pack.Effects, Effects, x => x.Key, (x, k) => x.Key = k, d => new EffectViewModel(d), vm => { EffectTree.PlaceNew(vm); OnPropertyChanged(nameof(EffectKeyOptions)); }); break;
-            case TabMusic: PasteFlat(Pack.Music, Music, m => m.Key, (m, k) => m.Key = k, d => new MusicViewModel(d), vm => { MusicTree.PlaceNew(vm); RebuildMusicKeyOptions(); }); break;
-            case TabSfx: PasteFlat(Pack.Sfx, Sfx, s => s.Key, (s, k) => s.Key = k, MakeSfxVm, vm => { SfxTree.PlaceNew(vm); RebuildSfxKeyOptions(); }); break;
+            case TabWallpapers: PasteFlat(Pack.Wallpapers, Wallpapers, w => w.Key, (w, k) => w.Key = k, d => new WallpaperViewModel(d), PlaceNewWallpaper); break;
+            case TabFx: PasteFlat(Pack.Effects, Effects, x => x.Key, (x, k) => x.Key = k, d => new EffectViewModel(d), vm => { vm.Together = null; EffectTree.PlaceNew(vm); EffectListChanged(); }); break;
+            case TabMusic: PasteFlat(Pack.Music, Music, m => m.Key, (m, k) => m.Key = k, d => new MusicViewModel(d), PlaceNewMusic); break;
+            case TabSfx: PasteFlat(Pack.Sfx, Sfx, s => s.Key, (s, k) => s.Key = k, MakeSfxVm, PlaceNewSfx); break;
             case TabQuests: PasteFlat(Pack.Quests, Quests, q => q.Key, (q, k) => q.Key = k, MakeQuestVm, ShowNewQuest); break;
+            // What was copied says which list it goes to.
+            case TabIntegration when EditorClipboard.Has<ActionSetDef>(): PasteFlat(Pack.ActionSets, ActionSets, s => s.Key, (s, k) => s.Key = k, d => new ActionSetViewModel(d), PlaceNewActionSet); break;
             case TabIntegration: PasteFlat(Pack.IntegrationRules, IntegrationRules, r => r.Key, (r, k) => r.Key = k, d => new UpdateRuleViewModel(d), vm => PlaceNewIntegrationRuleInTree(vm)); break;
         }
     }
@@ -8071,7 +8444,10 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 else Run(RemoveCharacterCommand);
                 break;
             case TabPlaces: Run(RemovePlaceCommand); break;
-            case TabMapButtons: Run(RemoveMapButtonCommand); break;
+            case TabMapButtons:
+                if (SelectedGameMapButton != null) Run(SelectedGameMapButton.RemoveCommand);
+                else Run(RemoveMapButtonCommand);
+                break;
             case TabDialogues: Run(RemoveDialogueCommand); break;
             case TabScenes: Run(RemoveSceneCommand); break;
             case TabNpcs: Run(RemoveNpcCommand); break;
@@ -8081,7 +8457,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             case TabMusic: Run(RemoveMusicCommand); break;
             case TabSfx: Run(RemoveSfxCommand); break;
             case TabQuests: Run(RemoveQuestCommand); break;
-            case TabIntegration: Run(RemoveIntegrationRuleCommand); break;
+            case TabIntegration: Run(_setsInFront ? RemoveActionSetCommand : RemoveIntegrationRuleCommand); break;
         }
     }
 
@@ -8130,7 +8506,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 break;
             case TabFx when SelectedEffect != null:
                 RenameDisplayName("rename.effect", SelectedEffect, v => v.DisplayName, (v, n) => v.DisplayName = n, v => v.Key,
-                                  () => { EffectTree.Sort(); EffectTree.SyncToModel(); OnPropertyChanged(nameof(EffectKeyOptions)); });
+                                  () => { EffectTree.Sort(); EffectTree.SyncToModel(); EffectListChanged(); });
                 break;
             case TabMusic when SelectedMusic != null:
                 RenameDisplayName("rename.music", SelectedMusic, v => v.DisplayName, (v, n) => v.DisplayName = n, v => v.Key,
@@ -8144,9 +8520,13 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 RenameDisplayName("rename.quest", SelectedQuest, v => v.Title, (v, n) => v.Title = n, v => v.Key,
                                   () => { QuestTree.Sort(); QuestTree.SyncToModel(); });
                 break;
+            case TabIntegration when _setsInFront && SelectedActionSet != null:
+                RenameDisplayName("rename.actionSet", SelectedActionSet, v => v.DisplayName, (v, n) => v.DisplayName = n, v => v.Key,
+                                  () => { ActionSetTree.Sort(); ActionSetTree.SyncToModel(); OnPropertyChanged(nameof(ActionSetKeyOptions)); });
+                break;
             case TabIntegration when SelectedIntegrationRule != null:
                 RenameDisplayName("rename.rule", SelectedIntegrationRule, v => v.DisplayName, (v, n) => v.DisplayName = n, v => v.Key,
-                                  () => { SortIntegrationTree(IntegrationTree); SyncIntegrationFoldersToModel(); });
+                                  () => { IntegrationTree.Sort(); IntegrationTree.SyncToModel(); });
                 break;
             default:
                 RenameRuntimeName();
@@ -8227,7 +8607,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             case TabVariables:
                 if (SelectedVariable != null)
                     RenameKey("rename.variable", SelectedVariable, v => v.Name,
-                              (v, k) => { v.Name = k; RebuildVariableNameOptions(); },
+                              (v, k) => { v.Name = k; RebuildVariableNameOptions(); VariableTree.Sort(); VariableTree.SyncToModel(); },
                               Variables.Where(x => x != SelectedVariable).Select(x => x.Name));
                 break;
             case TabWallpapers:
@@ -8237,7 +8617,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 break;
             case TabFx:
                 if (SelectedEffect != null)
-                    RenameKey("rename.effect", SelectedEffect, v => v.Key, (v, k) => { v.Key = k; EffectTree.Sort(); EffectTree.SyncToModel(); OnPropertyChanged(nameof(EffectKeyOptions)); },
+                    RenameKey("rename.effect", SelectedEffect, v => v.Key, (v, k) => { v.Key = k; EffectTree.Sort(); EffectTree.SyncToModel(); EffectListChanged(); },
                               Effects.Where(x => x != SelectedEffect).Select(x => x.Key));
                 break;
             case TabMusic:
@@ -8259,13 +8639,19 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                               (v, k) => { v.Key = k; QuestTree.Sort(); QuestTree.SyncToModel(); },
                               Quests.Where(x => x != SelectedQuest).Select(x => x.Key));
                 break;
+            case TabIntegration when _setsInFront:
+                if (SelectedActionSet != null)
+                    RenameKey("rename.actionSet", SelectedActionSet, v => v.Key,
+                              (v, k) => { v.Key = k; ActionSetTree.Sort(); ActionSetTree.SyncToModel(); OnPropertyChanged(nameof(ActionSetKeyOptions)); },
+                              ActionSets.Where(x => x != SelectedActionSet).Select(x => x.Key));
+                break;
             case TabIntegration:
                 if (SelectedIntegrationRule != null)
                     // Folder membership is stored BY KEY, so a rename has to be
                     // written back or the rule would fall out of its folder on
                     // the next load.
                     RenameKey("rename.rule", SelectedIntegrationRule, v => v.Key,
-                              (v, k) => { v.Key = k; SortIntegrationTree(IntegrationTree); SyncIntegrationFoldersToModel(); },
+                              (v, k) => { v.Key = k; IntegrationTree.Sort(); IntegrationTree.SyncToModel(); },
                               IntegrationRules.Where(x => x != SelectedIntegrationRule).Select(x => x.Key));
                 break;
         }
@@ -8277,7 +8663,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         TabBusts => (object?)SelectedOutfit ?? SelectedCharacter,
         TabNpcs => SelectedNpc,
         TabPlaces => SelectedPlace,
-        TabMapButtons => SelectedMapButton,
+        TabMapButtons => (object?)SelectedGameMapButton ?? SelectedMapButton,
         TabDialogues => SelectedDialogue,
         TabScenes => SelectedScene,
         TabMusic => SelectedMusic,
@@ -8285,27 +8671,30 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         TabWallpapers => SelectedWallpaper,
         TabFx => SelectedEffect,
         TabVariables => SelectedVariable,
-        TabIntegration => SelectedIntegrationRule,
+        TabIntegration => (object?)SelectedActionSet ?? SelectedIntegrationRule,
         TabQuests => SelectedQuest,
         _ => null,
     };
 
     /// <summary>The folder selected in the active tab's sidebar, or null when
     /// what is selected there is a record (or nothing).</summary>
-    private IRenamableFolder? SelectedFolderOfActiveTab() => SelectedTabIndex switch
+    private IRenamableFolder? SelectedFolderOfActiveTab() => TreeOfTab(SelectedTabIndex)?.Selected as IRenamableFolder;
+
+    /// <summary>The folder tree of a tab's list, or null for a tab whose list has no folders.</summary>
+    internal UnitTreeController? TreeOfTab(int tab) => tab switch
     {
-        TabBusts => ActorTree.Selected as IRenamableFolder,
-        TabPlaces => PlaceTree.Selected as IRenamableFolder,
-        TabNpcs => NpcTree.Selected as IRenamableFolder,
-        TabDialogues => SelectedDialogueTreeItem as IRenamableFolder,
-        TabScenes => SceneTree.Selected as IRenamableFolder,
-        TabMusic => MusicTree.Selected as IRenamableFolder,
-        TabSfx => SfxTree.Selected as IRenamableFolder,
-        TabWallpapers => WallpaperTree.Selected as IRenamableFolder,
-        TabFx => EffectTree.Selected as IRenamableFolder,
-        TabVariables => SelectedVariableTreeItem as IRenamableFolder,
-        TabIntegration => SelectedIntegrationTreeItem as IRenamableFolder,
-        TabQuests => QuestTree.Selected as IRenamableFolder,
+        TabBusts => ActorTree,
+        TabPlaces => PlaceTree,
+        TabNpcs => NpcTree,
+        TabDialogues => DialogueTree,
+        TabScenes => SceneTree,
+        TabMusic => MusicTree,
+        TabSfx => SfxTree,
+        TabWallpapers => WallpaperTree,
+        TabFx => EffectTree,
+        TabVariables => VariableTree,
+        TabIntegration => _setsInFront ? ActionSetTree : IntegrationTree,
+        TabQuests => QuestTree,
         _ => null,
     };
 
@@ -8321,9 +8710,6 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         if (name.Length == 0 || name == folder.Name) return;
         Undo.Checkpoint();
         folder.Name = name;
-        SyncFoldersToModel();
-        SyncVariableFoldersToModel();
-        SyncIntegrationFoldersToModel();
         SyncUnitFoldersToModel();
     }
 
@@ -8335,6 +8721,22 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         get => _lastRenameSummary;
         private set { _lastRenameSummary = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>What the last move in a place's hierarchy updated (e.g. "Moved 'Kid' and updated 2 rows..."), told
+    /// to the author as a rename's is: null until a move rewrote a row.</summary>
+    public string? LastMoveSummary { get; private set; }
+
+    /// <summary>A move in a place's hierarchy (the drag, after 1.10.1): the rows aimed at the object keep finding it,
+    /// and the author is told how many were updated, as after a rename.</summary>
+    public int Moved(object holder, string name, Action move)
+    {
+        int refs = Services.ReferenceRenamer.KeepLevelTargets(Pack, holder, move);
+        if (refs == 0) return 0;
+        RefreshConditionAndActionRows();
+        LastMoveSummary = Loc.P("preview.place.move.followed", refs, "name", name);
+        Notify(LastMoveSummary);
+        return refs;
     }
 
     /// <summary>
@@ -8364,6 +8766,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 foreach (var a in b.Actions) RefreshAction(a);
             }
         }
+        foreach (var set in ActionSets)
+            foreach (var a in set.Actions.Items) RefreshAction(a);
         foreach (var p in Places)
         {
             foreach (var h in p.OnEnterHooks.Concat(p.OnExitHooks))
@@ -8375,6 +8779,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                 foreach (var c in b.Conditions) RefreshCondition(c);
         }
         foreach (var b in MapButtons)
+            foreach (var c in b.Conditions) RefreshCondition(c);
+        foreach (var b in GameMapChanges)
             foreach (var c in b.Conditions) RefreshCondition(c);
         foreach (var q in Quests)
         {
@@ -8402,6 +8808,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         foreach (var row in a.ParamRows) row.Refresh();
         if (a.IsQuestFamily) a.QuestPicker.RaiseAll();
+        if (a.OnlyIf is { } onlyIf) foreach (var c in onlyIf.Items) RefreshCondition(c);
         foreach (var b in a.DiceBranches) RefreshAction(b.Action);
     }
 
@@ -8455,126 +8862,15 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         var vm = HookDebugTracking(new DialogueViewModel(clone));
         vm.DeriveKeyFromDisplayName(() => Dialogues);
         Dialogues.Add(vm);
-        var leaf = new DialogueLeafNode(vm, SyncFoldersToModel);
-        DialogueDropTarget().Add(leaf);
-        SyncFoldersToModel();
-        SelectedDialogueTreeItem = leaf;
-        RecordMade?.Invoke(vm);
+        DialogueTree.PlaceNew(vm);
     }
 
-    /// <summary>
-    /// Where a newly added / pasted dialogue should land, based on the tree
-    /// selection: into a selected folder, into the folder holding a selected
-    /// dialogue, else the root. Single resolver so Add, Duplicate and Paste
-    /// can't drift apart — they previously each handled only half the cases
-    /// (Add ignored a selected leaf, Duplicate ignored a selected folder).
-    /// </summary>
-    private ObservableCollection<DialogueTreeItem> DialogueDropTarget()
-    {
-        switch (SelectedDialogueTreeItem)
-        {
-            case DialogueFolderNode f:
-                f.IsExpanded = true;          // so the new item is visible where it landed
-                return f.Children;
-            case DialogueLeafNode l:
-                return FindParentChildren(l) ?? DialogueTree;
-            default:
-                return DialogueTree;
-        }
-    }
-
-    /// <summary>
-    /// Insert a just-added (duplicated / pasted) variable into the tree at the
-    /// selection, then select it. Deliberately NOT a BuildVariableTree() call:
-    /// that rebuilds from the model's folder defs, which the new variable
-    /// isn't in yet — so it would always reappear at the root and lose the
-    /// folder the user was working in. The tree is the source of truth here
-    /// (SyncVariableFoldersToModel writes it back on save).
-    /// </summary>
     private void PlaceNewVariableInTree(PackVariableViewModel vm)
     {
-        var leaf = new VariableLeafNode(vm);
-        VariableDropTarget().Add(leaf);
-        SortVariableTree(VariableTree);
-        SelectedVariable = vm;
-        SelectedVariableTreeItem = leaf;
+        VariableTree.PlaceNew(vm);
         RebuildVariableNameOptions();
-        RecordMade?.Invoke(vm);
     }
 
-    /// <summary>Variable-tree counterpart of <see cref="DialogueDropTarget"/>.</summary>
-    private ObservableCollection<VariableTreeItem> VariableDropTarget()
-    {
-        switch (SelectedVariableTreeItem)
-        {
-            case VariableFolderNode f:
-                f.IsExpanded = true;
-                return f.Children;
-            case VariableLeafNode l:
-                return FindVariableParentChildren(l) ?? VariableTree;
-            default:
-                return VariableTree;
-        }
-    }
-
-    /// <summary>The collection that directly contains <paramref name="item"/> (its parent's Children, or the root).</summary>
-    public ObservableCollection<DialogueTreeItem>? FindParentChildren(DialogueTreeItem item)
-        => DialogueTree.Contains(item) ? DialogueTree : FindParentIn(DialogueTree, item);
-
-    private static ObservableCollection<DialogueTreeItem>? FindParentIn(
-        ObservableCollection<DialogueTreeItem> coll, DialogueTreeItem item)
-    {
-        foreach (var c in coll)
-            if (c is DialogueFolderNode fn)
-            {
-                if (fn.Children.Contains(item)) return fn.Children;
-                var found = FindParentIn(fn.Children, item);
-                if (found != null) return found;
-            }
-        return null;
-    }
-
-    private static bool IsDescendant(DialogueFolderNode folder, DialogueTreeItem? maybe)
-    {
-        if (maybe == null) return false;
-        foreach (var c in folder.Children)
-        {
-            if (c == maybe) return true;
-            if (c is DialogueFolderNode sub && IsDescendant(sub, maybe)) return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Move a dragged tree item onto a drop target: into a folder, beside a
-    /// leaf (into the leaf's containing folder), or to the root when the target
-    /// is null (empty space). A folder can't be dropped into itself or one of
-    /// its own descendants.
-    /// </summary>
-    public void MoveTreeItem(DialogueTreeItem dragged, DialogueTreeItem? target)
-    {
-        if (dragged == null || dragged == target) return;
-
-        ObservableCollection<DialogueTreeItem> dest;
-        DialogueFolderNode? destFolder = null;
-        if (target is DialogueFolderNode f) { dest = f.Children; destFolder = f; }
-        else if (target is DialogueLeafNode leaf) dest = FindParentChildren(leaf) ?? DialogueTree;
-        else dest = DialogueTree;
-
-        if (dragged is DialogueFolderNode df &&
-            (df == destFolder || IsDescendant(df, destFolder) || IsDescendant(df, target)))
-            return;
-
-        var from = FindParentChildren(dragged);
-        if (from == null || from == dest) return;
-
-        Undo.Checkpoint();
-        from.Remove(dragged);
-        dest.Add(dragged);
-        if (destFolder != null) destFolder.IsExpanded = true;
-        SortTree(DialogueTree);
-        SyncFoldersToModel();
-    }
 
     /// <summary>
     /// Rebuild the roomtalk picker the dialogue editor uses. Includes every
@@ -8660,11 +8956,11 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         foreach (var p in Places)
             roomTalkOpts.Add(new NavigatorTargetOption(
                 Token: $"place:{p.Key}",
-                DisplayLabel: Loc.F("target.thisPack", "name", p.DisplayName, "id", "place:" + p.Key)));
+                DisplayLabel: Loc.F("target.inPack", "pack", OptionGroups.PackName, "name", p.DisplayName, "id", "place:" + p.Key)));
         foreach (var name in Pack.CustomRoomTalks)
             roomTalkOpts.Add(new NavigatorTargetOption(
                 Token: $"vanilla:{name}",
-                DisplayLabel: Loc.F("target.customRoomTalk", "name", name)));
+                DisplayLabel: Loc.F("target.customRoomTalk.inPack", "pack", OptionGroups.PackName, "name", name)));
         // In-place sync, never Clear — see SyncOptions. A Clear here nulled the
         // Roomtalk combo's selection and wrote the empty value back, which is
         // why a dialogue's roomtalk kept vanishing on reload.
@@ -8701,11 +8997,13 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         foreach (var v in VanillaPlaces.All)
             levelOpts.Add(new NavigatorTargetOption(
                 Token: $"vanilla:{v.GoName}",
-                DisplayLabel: Loc.F("target.vanilla", "name", v.DisplayName, "id", v.GoName)));
+                DisplayLabel: Loc.F("target.vanilla", "name", v.DisplayName, "id", v.GoName),
+                Name: v.DisplayName));
         foreach (var p in Places)
             levelOpts.Add(new NavigatorTargetOption(
                 Token: $"place:{p.Key}",
-                DisplayLabel: Loc.F("target.thisPack", "name", p.DisplayName, "id", "place:" + p.Key)));
+                DisplayLabel: Loc.F("target.inPack", "pack", OptionGroups.PackName, "name", p.DisplayName, "id", "place:" + p.Key),
+                Name: string.IsNullOrWhiteSpace(p.DisplayName) ? p.Key : p.DisplayName));
         // In-place sync, never Clear — see SyncOptions.
         SyncOptions(LevelOptions,
             levelOpts.OrderBy(l => l.DisplayLabel, System.StringComparer.OrdinalIgnoreCase).ToList());
@@ -8728,15 +9026,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // moment the author edits the key themselves.
         vm.DeriveKeyFromDisplayName(() => Dialogues);
         Dialogues.Add(vm);
-        // Place the new dialogue where the selection points — selected folder,
-        // the folder holding the selected dialogue, else root.
-        var leaf = new DialogueLeafNode(vm, SyncFoldersToModel);
-        DialogueDropTarget().Add(leaf);
-        SortTree(DialogueTree);
-        SyncFoldersToModel();
-        SelectedDialogueTreeItem = leaf;
-        SelectedDialogue = vm;
-        RecordMade?.Invoke(vm);
+        DialogueTree.PlaceNew(vm);
     }
 
     /// <summary>
@@ -8797,42 +9087,14 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     private void RemoveDialogue()
     {
-        var sel = SelectedDialogueTreeItem;
-        if (sel is DialogueFolderNode folder)
-        {
-            // Delete the folder; its children move up to where the folder was.
-            var parent = FindParentChildren(folder) ?? DialogueTree;
-            int idx = parent.IndexOf(folder);
-            parent.Remove(folder);
-            foreach (var c in folder.Children.ToList()) parent.Insert(idx++, c);
-            SortTree(DialogueTree);
-            SyncFoldersToModel();
-            SelectedDialogueTreeItem = null;
-            return;
-        }
-        var leaf = sel as DialogueLeafNode ?? (SelectedDialogue != null ? FindLeaf(SelectedDialogue) : null);
-        if (leaf != null) RemoveLeaf(leaf);
-    }
-
-    private void RemoveLeaf(DialogueLeafNode leaf)
-    {
-        FindParentChildren(leaf)?.Remove(leaf);
-        Pack.Dialogues.Remove(leaf.Dialogue.Model);
-        Dialogues.Remove(leaf.Dialogue);
-        SyncFoldersToModel();
-        SelectedDialogueTreeItem = null;
+        // A folder goes and its contents move up to where it was; never the dialogues in it.
+        if (DialogueTree.RemoveSelectedFolderLiftChildren()) return;
+        var d = (DialogueTree.Selected as UnitLeafNode)?.Item as DialogueViewModel ?? SelectedDialogue;
+        if (d == null || DialogueTree.FindLeaf(d) == null) return;
+        DialogueTree.RemoveLeafFor(d);
+        Pack.Dialogues.Remove(d.Model);
+        Dialogues.Remove(d);
         SelectedDialogue = Dialogues.FirstOrDefault();
-    }
-
-    private DialogueLeafNode? FindLeaf(DialogueViewModel d) => FindLeafIn(DialogueTree, d);
-    private static DialogueLeafNode? FindLeafIn(ObservableCollection<DialogueTreeItem> coll, DialogueViewModel d)
-    {
-        foreach (var c in coll)
-        {
-            if (c is DialogueLeafNode l && l.Dialogue == d) return l;
-            if (c is DialogueFolderNode fn) { var found = FindLeafIn(fn.Children, d); if (found != null) return found; }
-        }
-        return null;
     }
 
     /// <summary>
@@ -9302,7 +9564,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public void RebuildMusicKeyOptions()
     {
         // In-place sync, never Clear — see SyncOptions.
-        var keys = Music.OrderBy(m => m.Key, System.StringComparer.OrdinalIgnoreCase)
+        var keys = Music.Where(m => !m.ChangesGame).OrderBy(m => m.Key, System.StringComparer.OrdinalIgnoreCase)
                         .Select(m => m.Key).ToList();
 
         // The pack's own tracks, then the game's. Every one of these fields
@@ -9321,7 +9583,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     /// <summary>
     /// <see cref="MusicKeyOptions"/> under "This pack" / "The game's own"
-    /// headings, for the SwitchMusic picker.
+    /// headings, for the Music action's picker.
     /// </summary>
     /// <remarks>
     /// Built once and held. The view sits on top of the live collection, so the
@@ -9384,7 +9646,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         CuesChanged();
         // In-place sync, never Clear — see SyncOptions.
-        var keys = Sfx.OrderBy(s => s.Key, System.StringComparer.OrdinalIgnoreCase)
+        var keys = Sfx.Where(s => !s.ChangesGame).OrderBy(s => s.Key, System.StringComparer.OrdinalIgnoreCase)
                       .Select(s => s.Key).ToList();
         SyncOptions(SfxKeyOptions, keys);
 
@@ -9393,6 +9655,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             if (!both.Contains(name, System.StringComparer.OrdinalIgnoreCase)) both.Add(name);
         SyncOptions(ButtonSoundOptions, both);
         RegroupOptions();
+        RebuildSceneShowOptions();
     }
 
     /// <summary>
@@ -9428,35 +9691,21 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         Pack.Variables.Add(def);
         var vm = new PackVariableViewModel(def);
         Variables.Add(vm);
-        // Place the new variable where the selection points — selected folder,
-        // the folder holding the selected variable, else root.
-        var leaf = new VariableLeafNode(vm);
-        VariableDropTarget().Add(leaf);
-        SortVariableTree(VariableTree);
-        SyncVariableFoldersToModel();
-        SelectedVariableTreeItem = leaf;
-        SelectedVariable = vm;
-        RebuildVariableNameOptions();
-        RecordMade?.Invoke(vm);
+        PlaceNewVariableInTree(vm);
     }
 
     private void RemoveVariable()
     {
-        var sel = SelectedVariableTreeItem;
-        if (sel is VariableFolderNode folder)
+        // A folder goes and its contents move up to where it was; never the variables in it.
+        if (VariableTree.RemoveSelectedFolderLiftChildren()) return;
+        var v = (VariableTree.Selected as UnitLeafNode)?.Item as PackVariableViewModel ?? SelectedVariable;
+        if (v != null && VariableTree.FindLeaf(v) != null)
         {
-            // Delete the folder; its children move up to where the folder was.
-            var parent = FindVariableParentChildren(folder) ?? VariableTree;
-            int idx = parent.IndexOf(folder);
-            parent.Remove(folder);
-            foreach (var c in folder.Children.ToList()) parent.Insert(idx++, c);
-            SortVariableTree(VariableTree);
-            SyncVariableFoldersToModel();
-            SelectedVariableTreeItem = null;
-            return;
+            VariableTree.RemoveLeafFor(v);
+            Pack.Variables.Remove(v.Model);
+            Variables.Remove(v);
+            SelectedVariable = Variables.FirstOrDefault();
         }
-        var leaf = sel as VariableLeafNode ?? (SelectedVariable != null ? FindVariableLeaf(SelectedVariable) : null);
-        if (leaf != null) RemoveVariableLeaf(leaf);
         RebuildVariableNameOptions();
     }
 
@@ -9914,14 +10163,17 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         Reshow(Wallpapers, Pack.Wallpapers, w => w.Model, w => new WallpaperViewModel(w), made: w => w.WatchDisplayName(() => Wallpapers.Select(x => x.Key)));
         WallpaperTree.Build(Wallpapers);
-        if (SelectedWallpaper == null || !Wallpapers.Contains(SelectedWallpaper)) SelectedWallpaper = Wallpapers.FirstOrDefault();
+        if (SelectedWallpaper == null ? !GameWallpapers.ShowsCard : !Wallpapers.Contains(SelectedWallpaper)) SelectedWallpaper = Wallpapers.FirstOrDefault();
+        RebuildWallpaperOptions();   // a pack with none has the game's
+        ShowGameWallpapers();
     }
 
     private void RebindNpcs()
     {
         Reshow(Npcs, Pack.Npcs, n => n.Model, n => new NpcViewModel(n), made: n => n.WatchDisplayName(() => Npcs.Select(x => x.Key)));
         NpcTree.Build(Npcs);
-        if (SelectedNpc == null || !Npcs.Contains(SelectedNpc)) SelectedNpc = Npcs.FirstOrDefault();
+        if (SelectedNpc == null ? !GamePeople.ShowsCard : !Npcs.Contains(SelectedNpc)) SelectedNpc = Npcs.FirstOrDefault();
+        if (SelectedTabIndex == MainTab.Npcs || GamePeople.Rows.Count > 0) GamePeople.Refresh();
     }
 
     // ── Effects (the FX tab, 1.10.0) ──────────────────────────────────
@@ -9930,8 +10182,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     {
         Reshow(Effects, Pack.Effects, x => x.Model, x => new EffectViewModel(x), made: x => x.WatchDisplayName(() => Effects.Select(e => e.Key)));
         EffectTree.Build(Effects);
-        if (SelectedEffect == null || !Effects.Contains(SelectedEffect)) SelectedEffect = Effects.FirstOrDefault();
-        OnPropertyChanged(nameof(EffectKeyOptions));
+        if (SelectedEffect == null ? !GameEffects.ShowsCard : !Effects.Contains(SelectedEffect)) SelectedEffect = Effects.FirstOrDefault();
+        EffectListChanged();
     }
 
     private void AddEffect()
@@ -9941,12 +10193,18 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             Key = $"effect{Pack.Effects.Count + 1}",
             DisplayName = Loc.T("fx.newEffect"),
         };
+        AddEffectOf(def);
+    }
+
+    private void AddEffectOf(EffectDef def, string? named = null)
+    {
         Pack.Effects.Add(def);
         var vm = new EffectViewModel(def);
         Effects.Add(vm);
         vm.DeriveKeyFromDisplayName(() => Effects.Select(x => x.Key));
+        if (named != null) vm.DisplayName = named;   // its runtime name follows
         EffectTree.PlaceNew(vm);
-        OnPropertyChanged(nameof(EffectKeyOptions));
+        EffectListChanged();
     }
 
     private void RemoveEffect()
@@ -9954,11 +10212,12 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         if (EffectTree.RemoveSelectedFolderLiftChildren()) return;
         if (SelectedEffect is null) return;
         var vm = SelectedEffect;
+        EffectPartners.Part(Effects, vm);
         Pack.Effects.Remove(vm.Model);
         Effects.Remove(vm);
         EffectTree.RemoveLeafFor(vm);
         SelectedEffect = Effects.FirstOrDefault();
-        OnPropertyChanged(nameof(EffectKeyOptions));
+        EffectListChanged();
     }
 
     private void AddWallpaper()
@@ -9968,13 +10227,19 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             Key = $"wallpaper{Pack.Wallpapers.Count + 1}",
             DisplayName = NewName("wallpapers.newName"),
         };
+        AddWallpaperOf(def);
+    }
+
+    private void AddWallpaperOf(WallpaperDef def, string? named = null)
+    {
         Pack.Wallpapers.Add(def);
         var vm = new WallpaperViewModel(def);
         Wallpapers.Add(vm);
         // A unit the author just added follows its display name until they
         // type a key of their own — see DerivedKey.
         vm.DeriveKeyFromDisplayName(() => Wallpapers.Select(x => x.Key));
-        WallpaperTree.PlaceNew(vm);
+        if (named != null) vm.DisplayName = named;   // its runtime name follows
+        PlaceNewWallpaper(vm);
     }
 
     private void RemoveWallpaper()
@@ -9986,6 +10251,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         Wallpapers.Remove(vm);
         WallpaperTree.RemoveLeafFor(vm);
         SelectedWallpaper = Wallpapers.FirstOrDefault();
+        ShowGameWallpapers();
     }
 
     private void RebindMusic()
@@ -9994,8 +10260,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                made: m => { m.PropertyChanged += OnMusicChanged; m.WatchDisplayName(() => Music.Select(x => x.Key)); },
                dropped: m => m.PropertyChanged -= OnMusicChanged);
         MusicTree.Build(Music);
-        if (SelectedMusic == null || !Music.Contains(SelectedMusic)) SelectedMusic = Music.FirstOrDefault();
+        if (SelectedMusic == null ? !GameTracks.ShowsCard : !Music.Contains(SelectedMusic)) SelectedMusic = Music.FirstOrDefault();
         RebuildMusicKeyOptions();
+        ShowGameTracks();
     }
 
     /// <summary>
@@ -10009,19 +10276,195 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// </summary>
     private void OnMusicChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MusicViewModel.Key)) RebuildMusicKeyOptions();
+        if (e.PropertyName == nameof(MusicViewModel.Key))
+        {
+            RebuildMusicKeyOptions();
+            if (ReferenceEquals(sender, SelectedMusic)) RefreshMusicUses();
+        }
         // A different recording picked: the strip reads it.
         if (e.PropertyName == nameof(MusicViewModel.AudioPath) && ReferenceEquals(sender, SelectedMusic))
             MusicEditor?.Reload();
+        // Looping or not: the strip's loop marks show or go.
+        if (e.PropertyName is nameof(MusicViewModel.Loops) or nameof(MusicViewModel.LoopText)
+            && ReferenceEquals(sender, SelectedMusic))
+            MusicEditor?.LoopChanged();
+        if (e.PropertyName == nameof(MusicViewModel.Speed) && ReferenceEquals(sender, SelectedMusic)) MusicEditor?.SpeedChanged();
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(MusicViewModel.Replaces) or nameof(MusicViewModel.Display))
+            ShowGameTracks();
+    }
+
+    // ── The Music tab's game tracks and uses (2026-12-08) ─────────────
+
+    /// <summary>The game's own tracks, under the pack's (2.0.0): what each plays, and which the pack changes or replaces.</summary>
+    public GameTrackList GameTracks { get; }
+
+    private void ShowGameTracks()
+    {
+        if (SelectedTabIndex == MainTab.Music || GameTracks.Rows.Count > 0) GameTracks.Refresh();
+    }
+
+    /// <summary>A record of the pack's that changes one of the game's tracks, as the card's button makes it.</summary>
+    internal void ChangeGameTrack(GameTrackRow row)
+        => AddMusicOf(new MusicDef { Key = $"music{Pack.Music.Count + 1}", Changes = row.Id }, row.Name);
+
+    /// <summary>A track of the pack's that plays in one's place, its recording still to be picked.</summary>
+    internal void ReplaceGameTrack(GameTrackRow row)
+        => AddMusicOf(new MusicDef { Key = $"music{Pack.Music.Count + 1}", DisplayName = NewName("music.newName"), Replaces = row.Id });
+
+    /// <summary>A copy of one that changes the game's, in a pack that changes that one already: a track of its own.</summary>
+    private void PlaceNewMusic(MusicViewModel vm)
+    {
+        if (vm.Model.Changes is { } changes && Pack.Music.Any(m => m != vm.Model && m.Changes == changes)) vm.LetGoOfTheGames();
+        MusicTree.PlaceNew(vm);
+        RebuildMusicKeyOptions();
+        ShowGameTracks();
+    }
+
+    private RelayCommand? _hearGameTrack, _stopGameTrack;
+
+    /// <summary>
+    /// The track playing from the Music tab - a pack's, from its row, its record or its editor, or one of the game's -
+    /// and what it is: its name, and its recording with how long it lasts. Null while nothing is, or while what plays
+    /// is a sound. Shown at the window's top once the Music tab is left with it still playing, with a Stop (Arco's
+    /// visual round 2: "If we move out of the Music tab while a song is still being previewed, I wanted it to keep
+    /// playing but also make a small player with info on the music and a stop button to appear on the top").
+    /// </summary>
+    public (string Name, string Detail)? NowPlaying
+    {
+        get => _nowPlaying;
+        private set
+        {
+            if (_nowPlaying == value) return;
+            _nowPlaying = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(NowPlayingName));
+            OnPropertyChanged(nameof(NowPlayingDetail));
+            OnPropertyChanged(nameof(ShowsMiniPlayer));
+        }
+    }
+    private (string Name, string Detail)? _nowPlaying;
+
+    public string NowPlayingName => _nowPlaying?.Name ?? "";
+    public string NowPlayingDetail => _nowPlaying?.Detail ?? "";
+
+    /// <summary>The small player is up: a track plays and the Music tab, which has its own Stop, is not the one open.</summary>
+    public bool ShowsMiniPlayer => _nowPlaying != null && SelectedTabIndex != MainTab.Music;
+
+    /// <summary>What the next thing to start playing is, said by what asks for it; taken when it starts.</summary>
+    private (string Name, string File)? _startingTrack;
+
+    private void PreviewPlayingChanged()
+    {
+        if (!_sfxPreview.IsPlaying)
+        {
+            NowPlaying = null;
+            GameTrackPlaying = null;
+            return;
+        }
+        // Said by what played it, or the track open on the Music tab when its editor plays it.
+        var track = _startingTrack;
+        _startingTrack = null;
+        if (track == null && SelectedTabIndex == MainTab.Music && SelectedMusic is { } open)
+            track = (TrackName(open), FileOf(open));
+        if (track is not { } t) { NowPlaying = null; return; }
+        string file = Path.GetFileName(t.File ?? "");
+        string detail = _sfxPreview.Length is { } length
+            ? Loc.F("miniPlayer.detail", "file", file, "length", length.ToString(length.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss"))
+            : file;
+        NowPlaying = (t.Name, detail);
+    }
+
+    private static string TrackName(MusicViewModel music)
+        => string.IsNullOrWhiteSpace(music.DisplayName) ? music.Key : music.DisplayName;
+
+    /// <summary>What a track plays, for the small player: the game's recording where the pack changes a track of the game's.</summary>
+    private static string FileOf(MusicViewModel music)
+        => music.ChangesGame ? VanillaMusic.RecordingOf(music.Model.Changes) ?? "" : music.AudioPath;
+
+    /// <summary>The record's button beside its own Play (2.0.0): the track as the game has it, to hear the change against.</summary>
+    public RelayCommand HearGameTrackCommand => _hearGameTrack ??= new RelayCommand(
+        _ => PlayGameTrack(SelectedMusic?.Model.Changes), _ => GameTrackRow.HasCopy(SelectedMusic?.Model.Changes));
+
+    /// <summary>Stops it.</summary>
+    public RelayCommand StopGameTrackCommand => _stopGameTrack ??= new RelayCommand(_ =>
+    {
+        _sfxPreview.Stop();
+        GameTrackPlaying = null;
+    });
+
+    /// <summary>Which of the game's songs was played last, and for which track; null when none is.</summary>
+    public string? GameTrackPlaying
+    {
+        get => _gameTrackPlaying;
+        private set { if (_gameTrackPlaying == value) return; _gameTrackPlaying = value; OnPropertyChanged(); }
+    }
+    private string? _gameTrackPlaying;
+
+    /// <summary>How many times each track with songs to pick from was played: the next press plays the next song.</summary>
+    private readonly Dictionary<string, int> _gameSongTurns = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// One of the game's tracks, from the editor's copy of what it plays (<see cref="VanillaMusic.PreviewOf"/>), as
+    /// loud as the game plays it: its AudioSource's volume through the game's mixer, as a pack's track is played.
+    /// The game's own Music picks one of six songs each time it starts: here each press plays the next, so all six
+    /// can be heard, and the line under the list says which. Once, as a pack's track is played.
+    /// </summary>
+    /// <param name="times">How many times as loud, and <paramref name="speed"/> as fast, where a pack changes it.</param>
+    internal void PlayGameTrack(string? track, float? times = null, double speed = 1)
+    {
+        var songs = VanillaMusic.SongsOf(track).Where(s => VanillaMusic.PreviewOf(s) != null).ToList();
+        if (track == null || songs.Count == 0) return;
+        _gameSongTurns.TryGetValue(track, out int turn);
+        int at = turn % songs.Count;
+        _gameSongTurns[track] = turn + 1;
+        _startingTrack = (track, songs[at]);
+        string copy = VanillaMusic.PreviewOf(songs[at])!;
+        float gain = GameLoudness.GameTrack(track, times);
+        if (speed == 1) _sfxPreview.Play(copy, gain);
+        else
+        {
+            var sound = Services.Audio.AudioData.Load(copy);
+            _sfxPreview.Play(new Services.Audio.AudioData(sound.Channels.Select(c => Shared.SoundChange.Make(c, 1, 1f, (float)speed)).ToArray(), sound.SampleRate), gain);
+        }
+        _startingTrack = null;
+        GameTrackPlaying = songs.Count > 1
+            ? Loc.F("music.game.playingOf", "track", track, "song", songs[at], "at", at + 1, "count", songs.Count)
+            : Loc.F("music.game.playing", "track", track, "song", songs[at]);
+    }
+
+    /// <summary>What the Music tab's preview was last asked to play, for tests.</summary>
+    internal Services.SfxPreviewPlayer MusicPreviewPlayer => _sfxPreview;
+
+    private IReadOnlyList<GameTrackOption>? _replaceOptions;
+
+    /// <summary>None, then the game's tracks with what each plays.</summary>
+    public IReadOnlyList<GameTrackOption> ReplaceOptions => _replaceOptions ??=
+        new[] { new GameTrackOption("", Loc.T("music.replaces.none")) }
+            .Concat(VanillaMusic.All.Select(n => new GameTrackOption(n,
+                VanillaMusic.SongLine(n) is { } song ? Loc.F("music.replaces.option", "track", n, "song", song) : n)))
+            .ToList();
+
+    /// <summary>Where the selected track plays: each line, rule, place and button that switches to it, a click
+    /// away (2026-12-08). Read again when a track is picked, when the tab is opened and when its name changes,
+    /// so it is never more than one tab change behind the pack.</summary>
+    public IReadOnlyList<MusicUseRow> SelectedMusicUses { get; private set; } = Array.Empty<MusicUseRow>();
+
+    public string SelectedMusicUsesHeading => Loc.P("music.uses.heading", SelectedMusicUses.Count);
+
+    public void RefreshMusicUses()
+    {
+        SelectedMusicUses = SelectedMusic == null
+            ? Array.Empty<MusicUseRow>()
+            : Services.MusicUses.Of(Pack, SelectedMusic.Model.Changes ?? SelectedMusic.Key).Select(u => new MusicUseRow(u)).ToList();
+        OnPropertyChanged(nameof(SelectedMusicUses));
+        OnPropertyChanged(nameof(SelectedMusicUsesHeading));
     }
 
     private void AddMusic()
+        => AddMusicOf(new MusicDef { Key = $"music{Pack.Music.Count + 1}", DisplayName = NewName("music.newName") });
+
+    private void AddMusicOf(MusicDef def, string? named = null)
     {
-        var def = new MusicDef
-        {
-            Key = $"music{Pack.Music.Count + 1}",
-            DisplayName = NewName("music.newName"),
-        };
         Pack.Music.Add(def);
         var vm = new MusicViewModel(def);
         vm.PropertyChanged += OnMusicChanged;
@@ -10029,8 +10472,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // A unit the author just added follows its display name until they
         // type a key of their own — see DerivedKey.
         vm.DeriveKeyFromDisplayName(() => Music.Select(x => x.Key));
-        MusicTree.PlaceNew(vm);
-        RebuildMusicKeyOptions();
+        if (named != null) vm.DisplayName = named;   // its runtime name follows
+        PlaceNewMusic(vm);
     }
 
     private void RemoveMusic()
@@ -10043,6 +10486,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         MusicTree.RemoveLeafFor(vm);
         SelectedMusic = Music.FirstOrDefault();
         RebuildMusicKeyOptions();
+        ShowGameTracks();
     }
 
     /// <summary>
@@ -10311,8 +10755,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                made: s => { s.PropertyChanged += OnSfxChanged; s.WatchDisplayName(() => Sfx.Select(x => x.Key)); },
                dropped: s => s.PropertyChanged -= OnSfxChanged);
         SfxTree.Build(Sfx);
-        if (SelectedSfx == null || !Sfx.Contains(SelectedSfx)) SelectedSfx = Sfx.FirstOrDefault();
+        if (SelectedSfx == null ? !GameSounds.ShowsCard : !Sfx.Contains(SelectedSfx)) SelectedSfx = Sfx.FirstOrDefault();
         RebuildSfxKeyOptions();
+        ShowGameSounds();
     }
 
     /// <summary>Keep the PlaySFX <c>clip</c> dropdown current when an SFX's key
@@ -10419,6 +10864,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     private void OnSfxChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(SfxViewModel.Key)) RebuildSfxKeyOptions();
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(SfxViewModel.Display)) ShowGameSounds();
         if (e.PropertyName == nameof(SfxViewModel.TextPatternsCsv)) CuesChanged();
         // A different recording picked: the strip reads it.
         if (e.PropertyName == nameof(SfxViewModel.AudioPath) && ReferenceEquals(sender, SelectedSfx))
@@ -10456,17 +10902,15 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     private void RebuildMusicEditor()
     {
         _sfxPreview.Stop();
-        MusicEditor = SelectedMusic == null ? null
+        MusicEditor = SelectedMusic == null || SelectedMusic.SaysNoLoopPart ? null
             : new SfxEditorViewModel(EditableSound.Of(SelectedMusic.Model), () => PackRoot, () => Undo.Checkpoint(), _sfxPreview);
     }
 
     private void AddSfx()
+        => AddSfxOf(new SfxDef { Key = $"sfx{Pack.Sfx.Count + 1}", DisplayName = NewName("sfx.newName") });
+
+    private void AddSfxOf(SfxDef def, string? named = null)
     {
-        var def = new SfxDef
-        {
-            Key = $"sfx{Pack.Sfx.Count + 1}",
-            DisplayName = NewName("sfx.newName"),
-        };
         Pack.Sfx.Add(def);
         var vm = new SfxViewModel(def);
         vm.PropertyChanged += OnSfxChanged;
@@ -10474,8 +10918,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // A unit the author just added follows its display name until they
         // type a key of their own — see DerivedKey.
         vm.DeriveKeyFromDisplayName(() => Sfx.Select(x => x.Key));
-        SfxTree.PlaceNew(vm);
-        RebuildSfxKeyOptions();
+        if (named != null) vm.DisplayName = named;   // its runtime name follows
+        PlaceNewSfx(vm);
     }
 
     private void RemoveSfx()
@@ -10489,6 +10933,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         SfxTree.RemoveLeafFor(vm);
         SelectedSfx = Sfx.FirstOrDefault();
         RebuildSfxKeyOptions();
+        ShowGameSounds();
     }
 
     private readonly Services.SfxPreviewPlayer _sfxPreview = new();
@@ -10558,7 +11003,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     private SfxEditorViewModel? _elsewhereEditor;
 
     private bool CanPlaySfx(SfxViewModel? sfx)
-        => sfx != null && !string.IsNullOrWhiteSpace(sfx.AudioPath) && !string.IsNullOrEmpty(PackRoot);
+        => sfx is { KeepsGames: true } ? VanillaSounds.PreviewOf(sfx.Model.Changes) != null
+         : sfx != null && !string.IsNullOrWhiteSpace(sfx.AudioPath) && !string.IsNullOrEmpty(PackRoot);
 
     /// <summary>Which of a sound's files its Play button plays next, kept for
     /// as long as the sound is.</summary>
@@ -10601,8 +11047,10 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     private void PlaySfx(SfxViewModel? sfx)
     {
         if (!CanPlaySfx(sfx)) return;
+        if (sfx!.KeepsGames) { PlayGameSound(sfx.Model.Changes, sfx.Model.DefaultVolume, sfx.Model.Pitch); return; }
+        _startingTrack = null;
         // As loud as the game plays it, mixer and all - see GameLoudness.
-        float volume = GameLoudness.Sfx(sfx!.Model.DefaultVolume);
+        float volume = GameLoudness.Sfx(sfx.Model.DefaultVolume);
         // An edited sound is heard as edited, from its start: what the game
         // will play once the pack is saved. The strip shows the variant
         // being played, so the line moving along it is the one heard.
@@ -10629,7 +11077,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         }
         // The recording wherever it is: kept aside while an edit that has
         // since been reset still stands in its place, until the next save.
-        var files = Services.Audio.SfxEdits.Files(PackRoot!, sfx.AudioPath);
+        // One in place of the game's is one recording: no variants are picked among for it.
+        var files = sfx.ChangesGame ? new List<string>() : Services.Audio.SfxEdits.Files(PackRoot!, sfx.AudioPath);
         int at = NextVariantOf(sfx.Model, files.Count);
         string rel = files.Count > 0 ? files[at] : sfx.AudioPath;
         SayVariant(Path.GetFileName(rel), at, files.Count);
@@ -10650,7 +11099,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     }
 
     private bool CanPlayMusic(MusicViewModel? music)
-        => music != null && !string.IsNullOrWhiteSpace(music.AudioPath) && !string.IsNullOrEmpty(PackRoot);
+        => music is { ChangesGame: true } ? GameTrackRow.HasCopy(music.Model.Changes)
+         : music != null && !string.IsNullOrWhiteSpace(music.AudioPath) && !string.IsNullOrEmpty(PackRoot);
 
     /// <summary>
     /// Preview a music track through the editor's audio output. Same
@@ -10658,21 +11108,29 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     /// must be saved), as loud as the game plays it: a track with no volume
     /// of its own at the volume of the game's track it is copied from, and
     /// through the game's mixer - see <see cref="GameLoudness"/>.
-    /// The preview does NOT loop — hearing the track once is what the button
-    /// is for; loop is a runtime behavior.
+    /// The preview does NOT loop a track that loops whole — hearing the track
+    /// once is what the button is for. A track with an intro and a part that
+    /// loops (2026-12-08) does loop that part: the join is what there is to hear.
     /// </summary>
     private void PlayMusic(MusicViewModel? music)
     {
         if (!CanPlayMusic(music)) return;
-        // An edited track is heard as edited, from its start.
-        if (music!.Model.Edit != null && ReferenceEquals(music, SelectedMusic) && MusicEditor != null)
+        _startingTrack = (TrackName(music!), FileOf(music!));
+        try
         {
-            MusicEditor.PlayFromStart();
-            return;
+            // An edited track is heard as edited, from its start; one with a part that loops, looping it.
+            if ((music!.Model.Edit != null || music.Model.LoopFrom != null || music.Model.LoopTo != null || music.Model.Speed != null)
+                && ReferenceEquals(music, SelectedMusic) && MusicEditor != null)
+            {
+                MusicEditor.PlayFromStart();
+                return;
+            }
+            if (music.ChangesGame) { PlayGameTrack(music.Model.Changes, music.Model.Volume, music.Speed); return; }
+            string abs = Services.Audio.SfxEdits.RecordingAbs(PackRoot!, music.AudioPath);
+            float volume = GameLoudness.Music(music.Model.Volume);
+            _sfxPreview.Play(abs, volume);
         }
-        string abs = Services.Audio.SfxEdits.RecordingAbs(PackRoot!, music.AudioPath);
-        float volume = GameLoudness.Music(music.Model.Volume);
-        _sfxPreview.Play(abs, volume);
+        finally { _startingTrack = null; }
     }
 
     // ── Integration rules ─────────────────────────────────────────────
@@ -10690,12 +11148,8 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
                made: r => r.WatchDisplayName(() => IntegrationRules.Select(x => x.Key)));
         RefreshDebuggedRules();
         BuildIntegrationTree();
-        if (SelectedIntegrationRule == null || !IntegrationRules.Contains(SelectedIntegrationRule))
-        {
+        if (SelectedIntegrationRule == null ? SelectedActionSet == null : !IntegrationRules.Contains(SelectedIntegrationRule))
             SelectedIntegrationRule = IntegrationRules.FirstOrDefault();
-            SelectedIntegrationTreeItem = SelectedIntegrationRule != null
-                ? FindIntegrationLeaf(SelectedIntegrationRule) : null;
-        }
     }
 
     private void AddIntegrationRule()
@@ -10716,252 +11170,81 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     private void RemoveIntegrationRule()
     {
-        var sel = SelectedIntegrationTreeItem;
-        if (sel is IntegrationFolderNode folder)
-        {
-            // Delete the folder; its children move up to where the folder was.
-            // Deleting a folder must never delete the rules inside it.
-            var parent = FindIntegrationParentChildren(folder) ?? IntegrationTree;
-            int idx = parent.IndexOf(folder);
-            parent.Remove(folder);
-            foreach (var c in folder.Children.ToList()) parent.Insert(idx++, c);
-            SortIntegrationTree(IntegrationTree);
-            SyncIntegrationFoldersToModel();
-            SelectedIntegrationTreeItem = null;
-            return;
-        }
-        // Route through the tree remover so the leaf goes too — otherwise the
-        // rule would vanish from the model but linger in its folder.
-        var leaf = sel as IntegrationLeafNode
-                   ?? (SelectedIntegrationRule != null ? FindIntegrationLeaf(SelectedIntegrationRule) : null);
-        if (leaf != null) { RemoveIntegrationLeaf(leaf); return; }
-        if (SelectedIntegrationRule is null) return;
-        Pack.IntegrationRules.Remove(SelectedIntegrationRule.Model);
-        IntegrationRules.Remove(SelectedIntegrationRule);
+        // A folder goes and its contents move up to where it was: deleting a folder must never delete the rules inside it.
+        if (IntegrationTree.RemoveSelectedFolderLiftChildren()) return;
+        var r = (IntegrationTree.Selected as UnitLeafNode)?.Item as UpdateRuleViewModel ?? SelectedIntegrationRule;
+        if (r == null) return;
+        IntegrationTree.RemoveLeafFor(r);
+        Pack.IntegrationRules.Remove(r.Model);
+        IntegrationRules.Remove(r);
         SelectedIntegrationRule = IntegrationRules.FirstOrDefault();
+    }
+
+    // ── Sets of actions (2.0.0) ───────────────────────────────────────────
+
+    private bool _setsInFront;
+
+    public UnitTreeController ActionSetTree { get; }
+
+    private void RebindActionSets()
+    {
+        Reshow(ActionSets, Pack.ActionSets, s => s.Model, s => new ActionSetViewModel(s),
+               made: s => s.WatchDisplayName(() => ActionSets.Select(x => x.Key)));
+        ActionSetTree.Build(ActionSets.ToList());
+        if (SelectedActionSet != null && !ActionSets.Contains(SelectedActionSet))
+        {
+            SelectedActionSet = null;
+            SelectedIntegrationRule ??= IntegrationRules.FirstOrDefault();
+        }
+        OnPropertyChanged(nameof(ActionSetKeyOptions));
+    }
+
+    private void AddActionSet()
+    {
+        var def = new ActionSetDef
+        {
+            Key = UniqueKey("set1", Pack.ActionSets.Select(s => s.Key)),
+            DisplayName = NewName("actionSets.newName"),
+        };
+        Pack.ActionSets.Add(def);
+        var vm = new ActionSetViewModel(def);
+        ActionSets.Add(vm);
+        vm.DeriveKeyFromDisplayName(() => ActionSets.Select(x => x.Key));
+        PlaceNewActionSet(vm);
+    }
+
+    private void PlaceNewActionSet(ActionSetViewModel vm)
+    {
+        ActionSetTree.PlaceNew(vm);
+        OnPropertyChanged(nameof(ActionSetKeyOptions));
+    }
+
+    private void RemoveActionSet()
+    {
+        if (ActionSetTree.RemoveSelectedFolderLiftChildren()) return;
+        var set = (ActionSetTree.Selected as UnitLeafNode)?.Item as ActionSetViewModel ?? SelectedActionSet;
+        if (set == null) return;
+        ActionSetTree.RemoveLeafFor(set);
+        Pack.ActionSets.Remove(set.Model);
+        ActionSets.Remove(set);
+        SelectedActionSet = ActionSets.FirstOrDefault();
+        if (SelectedActionSet == null) SelectedIntegrationRule = IntegrationRules.FirstOrDefault();
+        OnPropertyChanged(nameof(ActionSetKeyOptions));
     }
 
     // ── Integration folder tree ───────────────────────────────────────────
-    // Cosmetic grouping over the flat IntegrationRules list, mirroring the
-    // Variables tab exactly: the TREE is the source of truth while the editor
-    // is open, and SyncIntegrationFoldersToModel writes it back to the
-    // editor-only integrationFolders key on save. Rules not in any folder live
-    // at the root.
 
-    public ObservableCollection<IntegrationTreeItem> IntegrationTree { get; } = new();
+    public UnitTreeController IntegrationTree { get; }
 
-    /// <summary>Backs the Integration sidebar search box.</summary>
-    public TreeFilterViewModel IntegrationTreeFilter { get; }
+    public void BuildIntegrationTree() => IntegrationTree.Build(IntegrationRules.ToList());
 
-    private IntegrationTreeItem? _selectedIntegrationTreeItem;
-    public IntegrationTreeItem? SelectedIntegrationTreeItem
-    {
-        get => _selectedIntegrationTreeItem;
-        set
-        {
-            _selectedIntegrationTreeItem = value;
-            OnPropertyChanged();
-            if (value is IntegrationLeafNode leaf) SelectedIntegrationRule = leaf.Rule;
-        }
-    }
+    private void AddIntegrationFolder() => IntegrationTree.AddFolder();
 
-    public void BuildIntegrationTree()
-    {
-        // What is picked, by where it is: every node is about to be another (see TreePlace).
-        var picked = _selectedIntegrationTreeItem;
-        static IEnumerable<IntegrationTreeItem>? Inside(IntegrationTreeItem n) => (n as IntegrationFolderNode)?.Children;
-        static string? FolderName(IntegrationTreeItem n) => (n as IntegrationFolderNode)?.Name;
-        var pickedFolder = picked is IntegrationFolderNode ? TreePlace.FoldersTo<IntegrationTreeItem>(IntegrationTree, picked, Inside, FolderName) : null;
-        string? pickedKey = (picked as IntegrationLeafNode)?.Rule.Key;
+    private void PlaceNewIntegrationRuleInTree(UpdateRuleViewModel vm) => IntegrationTree.PlaceNew(vm);
 
-        IntegrationTree.Clear();
-        var placed = new HashSet<string>();
-        foreach (var f in Pack.IntegrationFolders)
-            IntegrationTree.Add(BuildIntegrationFolderNode(f, placed));
-        foreach (var r in IntegrationRules)
-            if (!placed.Contains(r.Key))
-                IntegrationTree.Add(new IntegrationLeafNode(r, SyncIntegrationFoldersToModel));
-        SortIntegrationTree(IntegrationTree);
-        // A rebuild replaces every node, so re-apply any live search.
-        IntegrationTreeFilter.Reapply();
-
-        if (picked != null)
-        {
-            _selectedIntegrationTreeItem = pickedFolder != null ? TreePlace.FolderAt<IntegrationTreeItem>(IntegrationTree, pickedFolder, Inside, FolderName)
-                : pickedKey != null ? TreePlace.First<IntegrationTreeItem>(IntegrationTree, Inside, n => n is IntegrationLeafNode l && l.Rule.Key == pickedKey)
-                : null;
-            OnPropertyChanged(nameof(SelectedIntegrationTreeItem));
-        }
-    }
-
-
-    private IntegrationFolderNode BuildIntegrationFolderNode(IntegrationFolderDef f, HashSet<string> placed)
-    {
-        var node = new IntegrationFolderNode(f.Name);
-        foreach (var sub in f.Folders)
-            node.Children.Add(BuildIntegrationFolderNode(sub, placed));
-        foreach (var key in f.Rules)
-        {
-            var r = IntegrationRules.FirstOrDefault(x => x.Key == key);
-            if (r != null && placed.Add(key))
-                node.Children.Add(new IntegrationLeafNode(r, SyncIntegrationFoldersToModel));
-        }
-        return node;
-    }
-
-    private static void SortIntegrationTree(ObservableCollection<IntegrationTreeItem> level)
-    {
-        var sorted = level
-            .OrderBy(i => i is IntegrationFolderNode ? 0 : 1)   // folders first
-            .ThenBy(i => i is IntegrationFolderNode f ? f.Name : ((IntegrationLeafNode)i).Rule.Display,
-                    System.StringComparer.OrdinalIgnoreCase)
-            .ToList();
-        level.Clear();
-        foreach (var i in sorted) level.Add(i);
-        foreach (var i in sorted)
-            if (i is IntegrationFolderNode fn) SortIntegrationTree(fn.Children);
-    }
-
-    /// <summary>Persist the current tree into the editor-only integrationFolders key. Root leaves stay implicit.</summary>
-    public void SyncIntegrationFoldersToModel()
-    {
-        Pack.IntegrationFolders.Clear();
-        foreach (var item in IntegrationTree)
-            if (item is IntegrationFolderNode fn)
-                Pack.IntegrationFolders.Add(IntegrationFolderNodeToDef(fn));
-    }
-
-    private static IntegrationFolderDef IntegrationFolderNodeToDef(IntegrationFolderNode fn)
-    {
-        var def = new IntegrationFolderDef { Name = fn.Name };
-        foreach (var c in fn.Children)
-        {
-            if (c is IntegrationFolderNode sub) def.Folders.Add(IntegrationFolderNodeToDef(sub));
-            else if (c is IntegrationLeafNode leaf) def.Rules.Add(leaf.Rule.Key);
-        }
-        return def;
-    }
-
-    private void AddIntegrationFolder()
-    {
-        var folder = new IntegrationFolderNode(NewName("common.newFolder"));
-        if (SelectedIntegrationTreeItem is IntegrationFolderNode target)
-        {
-            target.Children.Insert(0, folder);
-            target.IsExpanded = true;
-        }
-        else IntegrationTree.Add(folder);
-        SortIntegrationTree(IntegrationTree);
-        SyncIntegrationFoldersToModel();
-        SelectedIntegrationTreeItem = folder;
-    }
-
-    /// <summary>Where a new / pasted rule lands — mirrors <see cref="DialogueDropTarget"/>.</summary>
-    private ObservableCollection<IntegrationTreeItem> IntegrationDropTarget()
-    {
-        switch (SelectedIntegrationTreeItem)
-        {
-            case IntegrationFolderNode f:
-                f.IsExpanded = true;
-                return f.Children;
-            case IntegrationLeafNode l:
-                return FindIntegrationParentChildren(l) ?? IntegrationTree;
-            default:
-                return IntegrationTree;
-        }
-    }
-
-    /// <summary>Insert a just-added / pasted rule at the selection and select it.
-    /// Not a BuildIntegrationTree() call — that rebuilds from the model's folder
-    /// defs, which the new rule isn't in yet, so it would always reappear at root.</summary>
-    private void PlaceNewIntegrationRuleInTree(UpdateRuleViewModel vm)
-    {
-        var leaf = new IntegrationLeafNode(vm, SyncIntegrationFoldersToModel);
-        IntegrationDropTarget().Add(leaf);
-        SortIntegrationTree(IntegrationTree);
-        SyncIntegrationFoldersToModel();
-        SelectedIntegrationRule = vm;
-        SelectedIntegrationTreeItem = leaf;
-        RecordMade?.Invoke(vm);
-    }
-
-    public ObservableCollection<IntegrationTreeItem>? FindIntegrationParentChildren(IntegrationTreeItem item)
-        => IntegrationTree.Contains(item) ? IntegrationTree : FindIntegrationParentIn(IntegrationTree, item);
-
-    private static ObservableCollection<IntegrationTreeItem>? FindIntegrationParentIn(
-        ObservableCollection<IntegrationTreeItem> coll, IntegrationTreeItem item)
-    {
-        foreach (var c in coll)
-            if (c is IntegrationFolderNode fn)
-            {
-                if (fn.Children.Contains(item)) return fn.Children;
-                var found = FindIntegrationParentIn(fn.Children, item);
-                if (found != null) return found;
-            }
-        return null;
-    }
-
-    private static bool IsIntegrationDescendant(IntegrationFolderNode folder, IntegrationTreeItem? maybe)
-    {
-        if (maybe == null) return false;
-        foreach (var c in folder.Children)
-        {
-            if (c == maybe) return true;
-            if (c is IntegrationFolderNode sub && IsIntegrationDescendant(sub, maybe)) return true;
-        }
-        return false;
-    }
-
-    /// <summary>Move a dragged rule-tree item onto a drop target (into a folder,
-    /// beside a leaf, or to root when the target is null). A folder can't drop
-    /// into itself or a descendant.</summary>
-    public void MoveIntegrationTreeItem(IntegrationTreeItem dragged, IntegrationTreeItem? target)
-    {
-        if (dragged == null || dragged == target) return;
-
-        ObservableCollection<IntegrationTreeItem> dest;
-        IntegrationFolderNode? destFolder = null;
-        if (target is IntegrationFolderNode f) { dest = f.Children; destFolder = f; }
-        else if (target is IntegrationLeafNode leaf) dest = FindIntegrationParentChildren(leaf) ?? IntegrationTree;
-        else dest = IntegrationTree;
-
-        if (dragged is IntegrationFolderNode df &&
-            (df == destFolder || IsIntegrationDescendant(df, destFolder) || IsIntegrationDescendant(df, target)))
-            return;
-
-        var from = FindIntegrationParentChildren(dragged);
-        if (from == null || from == dest) return;
-
-        Undo.Checkpoint();
-        from.Remove(dragged);
-        dest.Add(dragged);
-        if (destFolder != null) destFolder.IsExpanded = true;
-        SortIntegrationTree(IntegrationTree);
-        SyncIntegrationFoldersToModel();
-    }
-
-    private IntegrationLeafNode? FindIntegrationLeaf(UpdateRuleViewModel r) => FindIntegrationLeafIn(IntegrationTree, r);
-    private static IntegrationLeafNode? FindIntegrationLeafIn(ObservableCollection<IntegrationTreeItem> coll, UpdateRuleViewModel r)
-    {
-        foreach (var c in coll)
-        {
-            if (c is IntegrationLeafNode l && l.Rule == r) return l;
-            if (c is IntegrationFolderNode fn) { var found = FindIntegrationLeafIn(fn.Children, r); if (found != null) return found; }
-        }
-        return null;
-    }
-
-    private void RemoveIntegrationLeaf(IntegrationLeafNode leaf)
-    {
-        FindIntegrationParentChildren(leaf)?.Remove(leaf);
-        Pack.IntegrationRules.Remove(leaf.Rule.Model);
-        IntegrationRules.Remove(leaf.Rule);
-        SyncIntegrationFoldersToModel();
-        SelectedIntegrationTreeItem = null;
-        SelectedIntegrationRule = IntegrationRules.FirstOrDefault();
-    }
-
-    private void Validate()
+    /// <param name="saved">The pack as just written, when the caller has it (a save), so the checks that read the
+    /// pack as saved do not write it out again.</param>
+    private void Validate(string? saved = null)
     {
         Issues.Clear();
         if (PackRoot is null) return;
@@ -10969,7 +11252,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // the issues are the pack's, and a line typed only in a translation is
         // one of them precisely because the pack's own words for it are empty.
         List<ValidationIssue> found;
-        using (OwnWords()) found = PackValidator.Validate(Pack, PackRoot, ShowIgnoredIssues);
+        using (OwnWords()) found = PackValidator.Validate(Pack, PackRoot, ShowIgnoredIssues, saved);
         foreach (var issue in found)
             Issues.Add(issue with { Place = IssuePlace.Describe(issue.Where, Pack) });
         OnPropertyChanged(nameof(IssuesSummary));

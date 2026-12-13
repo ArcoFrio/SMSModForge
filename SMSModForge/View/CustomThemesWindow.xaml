@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="clr-namespace:SMSModForge.Localization"
         xmlns:conv="clr-namespace:SMSModForge.View.Converters"
-        Title="{l:T theme.custom.title}" Width="680" Height="520" MinWidth="560" MinHeight="420"
+        Title="{l:T theme.custom.title}" Width="680" Height="700" MinWidth="560" MinHeight="420"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{DynamicResource Theme.Window}"
         Foreground="{DynamicResource Theme.Text}">
@@ -53,7 +53,8 @@
                        Foreground="{DynamicResource Theme.TextMuted}"
                        Visibility="{Binding HasSelection, Converter={StaticResource InverseBoolToVisibility}}"/>
 
-            <Grid x:Name="ThemeFields" Grid.Column="2" Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid x:Name="ThemeFields" Visibility="{Binding HasSelection, Converter={StaticResource BoolToVisibility}}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
@@ -62,6 +63,14 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="12"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
@@ -123,10 +132,41 @@
                     <Button Style="{StaticResource Swatch}" CommandParameter="AccentColour" Background="{Binding AccentColour, Converter={x:Static conv:HexBrushConverter.Instance}}"/>
                     <TextBox x:Name="AccentColourBox" Style="{StaticResource Hex}" Text="{Binding AccentColour, UpdateSourceTrigger=LostFocus}"/>
                 </StackPanel>
-                <TextBlock x:Name="UnreadableNote" Grid.Row="10" Grid.ColumnSpan="2" Margin="0,10,0,0" TextWrapping="Wrap"
+                <!-- What it is made of (2.0.0): what a built-in theme of its look sets besides its colours. -->
+                <TextBlock Grid.Row="10" Grid.ColumnSpan="2" Margin="0,14,0,4" FontWeight="SemiBold"
+                           Foreground="{DynamicResource Theme.Heading}" Text="{l:T theme.custom.material}"/>
+                <TextBlock Grid.Row="11" Text="{l:T theme.custom.edgePrint}" ToolTip="{l:T theme.custom.edgePrint.tip}"/>
+                <StackPanel Grid.Row="11" Grid.Column="1" Orientation="Horizontal">
+                    <Button Style="{StaticResource Swatch}" CommandParameter="EdgePrintColour" Background="{Binding EdgePrintColour, Converter={x:Static conv:HexBrushConverter.Instance}}"/>
+                    <TextBox x:Name="EdgePrintColourBox" Style="{StaticResource Hex}" Text="{Binding EdgePrintColour, UpdateSourceTrigger=LostFocus}"/>
+                </StackPanel>
+                <TextBlock Grid.Row="12" Text="{l:T theme.custom.rebate}" ToolTip="{l:T theme.custom.rebate.tip}"/>
+                <StackPanel Grid.Row="12" Grid.Column="1" Orientation="Horizontal">
+                    <Button Style="{StaticResource Swatch}" CommandParameter="RebateColour" Background="{Binding RebateColour, Converter={x:Static conv:HexBrushConverter.Instance}}"/>
+                    <TextBox x:Name="RebateColourBox" Style="{StaticResource Hex}" Text="{Binding RebateColour, UpdateSourceTrigger=LostFocus}"/>
+                </StackPanel>
+                <!-- Amounts: drawn as the slider is let go of, or a moment after a key moves it. -->
+                <TextBlock Grid.Row="13" Text="{l:T theme.custom.corner}" ToolTip="{l:T theme.custom.corner.tip}"/>
+                <Slider x:Name="CornerSlider" Grid.Row="13" Grid.Column="1" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Minimum="0" Maximum="{Binding MaxCorner, Mode=OneWay}" SmallChange="1" LargeChange="2" IsSnapToTickEnabled="True" TickFrequency="1"
+                        Value="{Binding Corner, Delay=150}" ToolTip="{l:T theme.custom.corner.tip}"/>
+                <TextBlock Grid.Row="14" Text="{l:T theme.custom.light}" ToolTip="{l:T theme.custom.light.tip}"/>
+                <Slider x:Name="LightSlider" Grid.Row="14" Grid.Column="1" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                        Value="{Binding Light, Delay=150}" ToolTip="{l:T theme.custom.light.tip}"/>
+                <TextBlock Grid.Row="15" Text="{l:T theme.custom.grain}" ToolTip="{l:T theme.custom.grain.tip}"/>
+                <Slider x:Name="GrainSlider" Grid.Row="15" Grid.Column="1" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                        Value="{Binding Grain, Delay=150}" ToolTip="{l:T theme.custom.grain.tip}"/>
+                <TextBlock Grid.Row="16" Text="{l:T theme.custom.rules}" ToolTip="{l:T theme.custom.rules.tip}"/>
+                <Slider x:Name="RulesSlider" Grid.Row="16" Grid.Column="1" Width="220" HorizontalAlignment="Left" VerticalAlignment="Center"
+                        Minimum="0" Maximum="1" SmallChange="0.05" LargeChange="0.2"
+                        Value="{Binding Rules, Delay=150}" ToolTip="{l:T theme.custom.rules.tip}"/>
+                <TextBlock x:Name="UnreadableNote" Grid.Row="17" Grid.ColumnSpan="2" Margin="0,10,0,0" TextWrapping="Wrap"
                            Text="{l:T theme.custom.unreadable}" Foreground="{DynamicResource Theme.Warning}"
                            Visibility="{Binding HasUnreadable, Converter={StaticResource BoolToVisibility}}"/>
             </Grid>
+            </ScrollViewer>
         </Grid>
     </DockPanel>
 </Window>

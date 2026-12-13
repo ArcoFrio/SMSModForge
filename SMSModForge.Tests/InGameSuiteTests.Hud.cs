@@ -37,9 +37,16 @@ public sealed partial class InGameSuiteTests
         string token = "pack:" + InGameSuitePacks.Looks.Id + "." + InGameSuitePacks.Looks.HudPlaceKey;
         var hidden = new List<string>();
         string on, off;
+        string? xpWas = null;
         try
         {
             Travel(game, token, "_" + InGameSuitePacks.Looks.HudPlaceObject);
+            // The navigator's photo-XP bar as the preview draws it, empty (GameHud): the checks before this one earn the
+            // test save photo XP, and the full run of 2026-12-12 found the bar a third pink - 2858 pixels off, all of
+            // them the bar, where this check alone passed. This is the interface, not the player's XP.
+            xpWas = System.Text.RegularExpressions.Regex.Match(game.Ask("stat PhotoXPCurrent"), @"\bValue=(-?[\d.]+)").Groups[1].Value;
+            _out.WriteLine("photo XP before: " + xpWas);
+            game.Ask("stat PhotoXPCurrent 0");
             game.Ask("wait 2", 10);
             hidden.AddRange(OnBusts(game));
             foreach (var h in hidden) game.Ask("set-active " + h + " false");
@@ -55,6 +62,7 @@ public sealed partial class InGameSuiteTests
             game.Ask("set-active 9_MainCanvas true");
             game.Ask("freeze off");
             foreach (var h in hidden) game.Ask("set-active " + h + " true");
+            if (!string.IsNullOrEmpty(xpWas)) game.Ask("stat PhotoXPCurrent " + xpWas);
             Travel(game, "vanilla:5_MyRoom", "5_MyRoom");
         }
         string keep = Path.Combine(Path.GetDirectoryName(_s.Report)!, "hud");

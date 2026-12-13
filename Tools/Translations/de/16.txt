@@ -114,7 +114,6 @@ validation.param.actorMissing = Der Parameter 'actor' ist erforderlich
 validation.action.unknownActor = Der Akteur „{actor}“ ist in diesem Paket nicht definiert
 validation.param.activeMissing = Der Parameter 'active' (true/false) ist erforderlich
 validation.param.signalMissing = Der Parameter 'signal' ist erforderlich
-validation.param.musicMissing = Der Parameter 'music' ist erforderlich
 validation.action.secondsNotNumber = Der Parameter 'seconds' muss ein nicht negativer Float sein
 validation.nav.targetMalformed = Das Navigator-Ziel „{target}“ ist fehlerhaft (erwartet: 'vanilla:<goName>', 'pack:<packId>.<key>' oder 'self:<key>')
 validation.nav.crossPackTarget = Ziel in einem anderen Paket „{target}“ – setzt voraus, dass das andere Paket installiert ist

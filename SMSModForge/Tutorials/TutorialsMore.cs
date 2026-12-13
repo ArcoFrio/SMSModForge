@@ -15,7 +15,7 @@ namespace SMSModForge.Tutorials;
 /// (try not to make it too invasive with the vanilla changes)"). Same story, Dummy Days, after everything before
 /// them; each is listed under the tutorial it goes deeper into.
 /// </summary>
-internal static class TutorialsMore
+internal static partial class TutorialsMore
 {
     private const int TabDialogues = MainTab.Dialogues;
     private const int TabVariables = MainTab.Variables;
@@ -573,6 +573,8 @@ internal static class TutorialsMore
             Makes = "tutorial.deeperGently.makes",
             ParentId = "rules",
             Level = 28,
+            // 2 (2.0.0): a new name on the game's own map.
+            Revision = 2,
             Leaves = vm => vm.Dialogues.Any(d => IsBeachRain(d) && d.Nodes.Any(n => n.Text.Contains("gallery downtown"))),   // English on purpose: the story pack's words.
             Steps = new[]
             {
@@ -815,6 +817,18 @@ internal static class TutorialsMore
                 },
                 new TutorialStep
                 {
+                    Title = "tutorial.deeperGently.map.title",
+                    Body = "tutorial.deeperGently.map.body",
+                    More = "tutorial.deeperGently.map.more",
+                    Kind = StepKind.Do,
+                    Tab = MainTab.MapButtons,
+                    Anchor = "panel:gameMapButtons",
+                    IsDone = (vm, s) => vm.Pack.GameMapButtons.Any(b => b.Source == GameMapButtonDef.Districts + Downtown && b.Label.Trim().Length > 0),
+                    Solve = (vm, s) => vm.ChangeGameMapButton(GameMapButtonDef.Districts + Downtown).Label = DowntownName,
+                    Hint = "tutorial.deeperGently.map.hint",
+                },
+                new TutorialStep
+                {
                     Title = "tutorial.deeperGently.wrap.title",
                     Body = "tutorial.deeperGently.wrap.body",
                     More = "tutorial.deeperGently.wrap.more",
@@ -873,12 +887,12 @@ internal static class TutorialsMore
                     },
                     Hint = "tutorial.deeperMoves.line.hint",
                 },
-                MoveStep(new[] { "tutorial.deeperMoves.move.title", "tutorial.deeperMoves.move.body", "tutorial.deeperMoves.move.more", "tutorial.deeperMoves.move.hint" }, vm => (NodeActionTypes.MoveGameObject, TutorialsDeep.PosterName),
-                         (a, vm) => { Set(a, "relative", "true"); Set(a, "y", "0.3"); Set(a, "seconds", "1"); }),
-                MoveStep(new[] { "tutorial.deeperMoves.spin.title", "tutorial.deeperMoves.spin.body", "tutorial.deeperMoves.spin.more", "tutorial.deeperMoves.spin.hint" }, vm => (NodeActionTypes.SpinGameObject, StoryPack.VaseName),
-                         (a, vm) => { Set(a, "enable", "true"); Set(a, "speed", "45"); }),
-                MoveStep(new[] { "tutorial.deeperMoves.fadeOut.title", "tutorial.deeperMoves.fadeOut.body", "tutorial.deeperMoves.fadeOut.more", "tutorial.deeperMoves.fadeOut.hint" }, vm => (NodeActionTypes.FadeSprite, TutorialsDeep.PosterName),
-                         (a, vm) => { Set(a, "to", "0"); Set(a, "seconds", "0.5"); }),
+                MoveStep(new[] { "tutorial.deeperMoves.move.title", "tutorial.deeperMoves.move.body", "tutorial.deeperMoves.move.more", "tutorial.deeperMoves.move.hint" }, Shared.ObjectMoves.Move, TutorialsDeep.PosterName,
+                         a => { Set(a, "relative", "true"); Set(a, "y", "0.3"); Set(a, "seconds", "1"); }),
+                MoveStep(new[] { "tutorial.deeperMoves.spin.title", "tutorial.deeperMoves.spin.body", "tutorial.deeperMoves.spin.more", "tutorial.deeperMoves.spin.hint" }, Shared.ObjectMoves.Turn, StoryPack.VaseName,
+                         a => Set(a, "round", "8")),
+                MoveStep(new[] { "tutorial.deeperMoves.fadeOut.title", "tutorial.deeperMoves.fadeOut.body", "tutorial.deeperMoves.fadeOut.more", "tutorial.deeperMoves.fadeOut.hint" }, Shared.ObjectMoves.Fade, TutorialsDeep.PosterName,
+                         a => { Set(a, "to", "0"); Set(a, "seconds", "0.5"); }),
                 new TutorialStep
                 {
                     Title = "tutorial.deeperMoves.wait.title",
@@ -924,11 +938,10 @@ internal static class TutorialsMore
                     },
                     Hint = "tutorial.deeperMoves.swap.hint",
                 },
-                MoveStep(new[] { "tutorial.deeperMoves.fadeIn.title", "tutorial.deeperMoves.fadeIn.body", "tutorial.deeperMoves.fadeIn.more", "tutorial.deeperMoves.fadeIn.hint" }, vm => (NodeActionTypes.FadeSprite, TutorialsDeep.PosterName),
-                         (a, vm) => { Set(a, "to", "1"); Set(a, "seconds", "0.5"); },
-                         done: n => n.Model.ActionsOnFinish.Count(a => a.Type == NodeActionTypes.FadeSprite) >= 2),
-                MoveStep(new[] { "tutorial.deeperMoves.zoom.title", "tutorial.deeperMoves.zoom.body", "tutorial.deeperMoves.zoom.more", "tutorial.deeperMoves.zoom.hint" }, vm => (NodeActionTypes.TransformGameObject, TutorialsDeep.PosterName),
-                         (a, vm) => { Set(a, "scale", "1.2"); Set(a, "seconds", "1"); }),
+                MoveStep(new[] { "tutorial.deeperMoves.fadeIn.title", "tutorial.deeperMoves.fadeIn.body", "tutorial.deeperMoves.fadeIn.more", "tutorial.deeperMoves.fadeIn.hint" }, Shared.ObjectMoves.Fade, TutorialsDeep.PosterName,
+                         a => { Set(a, "to", "1"); Set(a, "seconds", "0.5"); }, times: 2),
+                MoveStep(new[] { "tutorial.deeperMoves.zoom.title", "tutorial.deeperMoves.zoom.body", "tutorial.deeperMoves.zoom.more", "tutorial.deeperMoves.zoom.hint" }, Shared.ObjectMoves.Place, TutorialsDeep.PosterName,
+                         a => { Set(a, "scale", "1.2"); Set(a, "seconds", "1"); }),
                 new TutorialStep
                 {
                     Title = "tutorial.deeperMoves.tidy.title",
@@ -1767,16 +1780,16 @@ internal static class TutorialsMore
                     More = "tutorial.deeperSparkle.games.more",
                     Kind = StepKind.Do,
                     Tab = MainTab.Fx,
-                    Anchor = "btn:addEffect",
-                    AlsoAllow = new[] { "panel:effectDetail" },
-                    IsDone = (vm, s) => vm.Effects.Any(e => e.ChangesGame),
+                    Anchor = "panel:gameEffects",
+                    AlsoAllow = new[] { "panel:gameEffectCard", "panel:effectDetail" },
+                    IsDone = (vm, s) => vm.Effects.Any(e => e.ChangesGame && !string.IsNullOrEmpty(e.Color)),
                     Solve = (vm, s) =>
                     {
-                        vm.AddEffectCommand.Execute(null);
+                        vm.GameEffects.Refresh();
+                        vm.GameEffects.Selected = vm.GameEffects.Rows.First(r => r.TemplateId == Shared.Effects.FollowerPoints);
+                        vm.GameEffects.ChangeCommand.Execute(null);
                         var e = vm.SelectedEffect!;
                         e.DisplayName = "Gold followers";   // English on purpose: the story pack's words.
-                        e.TemplateOption = EffectViewModel.TemplateOptions.First(o => o.Id == Shared.Effects.FollowerPoints);
-                        e.ChangesGame = true;
                         e.Color = "#FFC94A";
                     },
                     Hint = "tutorial.deeperSparkle.games.hint",
@@ -1790,13 +1803,16 @@ internal static class TutorialsMore
                     Tab = MainTab.Scenes,
                     Anchor = "panel:gameScenes",
                     AlsoAllow = new[] { "panel:sceneDetail" },
-                    IsDone = (vm, s) => vm.Scenes.Any(sc => sc.IsGameScene && !string.IsNullOrEmpty(sc.Model.Source) && sc.Sound == SceneSoundMode.Flash),
+                    // Hearts, not the camera's flash: most of the game's photos flash already (2.0.0 chose the sound and
+                    // the effect apart), so asking for the flash changed nothing on them.
+                    IsDone = (vm, s) => vm.Scenes.Any(sc => sc.IsGameScene && !string.IsNullOrEmpty(sc.Model.Source)
+                                                            && sc.Model.Effect == SparklePhotoEffect),
                     Solve = (vm, s) =>
                     {
                         vm.AddGameSceneCommand.Execute(null);
                         var sc = vm.SelectedGameScene!;
                         sc.GameSource = VanillaScenes.All.First(x => x.Photo);
-                        sc.Sound = SceneSoundMode.Flash;
+                        sc.EffectToken = SparklePhotoEffect;
                     },
                     Hint = "tutorial.deeperSparkle.scene.hint",
                 },
@@ -1811,7 +1827,13 @@ internal static class TutorialsMore
                 },
             },
         },
+
+        // ═══ Encore: TutorialsMore.Encore.cs ═════════════════════════════════════
+        Encore(),
     };
+
+    /// <summary>The effect "More of effects" puts on one of the game's photos: Heart shower.</summary>
+    private const string SparklePhotoEffect = SMSModForge.Shared.Effects.VanillaPrefix + "heartShower";
 
     // ── More voices ────────────────────────────────────────────────────────────
 
@@ -1925,6 +1947,8 @@ internal static class TutorialsMore
 
     // English on purpose: the story pack's words.
     private const string BoldPoseRule = "Her bold pose";
+    // English on purpose: the game's own name for the district, and the story pack's for it.
+    private const string Downtown = "Downtown", DowntownName = "Downtown & the Gallery";
     // English on purpose: the story pack's words.
     internal const string WalkHomeName = "Walk me home";
     // English on purpose: the story pack's words.
@@ -1979,9 +2003,7 @@ internal static class TutorialsMore
     private static void ShowWatchLine(MainViewModel vm) => ShowLine(vm, WatchLine);
 
     /// <summary>A step adding one object-moving action to her "Watch the poster." line.</summary>
-    private static TutorialStep MoveStep(string[] keys, Func<MainViewModel, (string Type, string Target)> what,
-                                         Action<NodeActionViewModel, MainViewModel> set,
-                                         Func<DialogueNodeViewModel, bool>? done = null)
+    private static TutorialStep MoveStep(string[] keys, string animation, string target, Action<NodeActionViewModel> set, int times = 1)
         => new()
         {
             Title = keys[0],
@@ -1992,17 +2014,19 @@ internal static class TutorialsMore
             Anchor = "panel:actionsOnFinishBox",
             AlsoAllow = new[] { "panel:dialogueNodes", "panel:nodeEditor", "panel:dialogueList" },
             OnShown = vm => ShowWatchLine(vm),
-            IsDone = (vm, s) => ShowLineOf(vm) is { } n && (done?.Invoke(n) ?? n.Model.ActionsOnFinish.Any(a => a.Type == what(vm).Type)),
+            IsDone = (vm, s) => ShowLineOf(vm) is { } n && n.Model.ActionsOnFinish.Count(a => a.Type == NodeActionTypes.Animate && P(a, Shared.ObjectMoves.MoveParam) == animation
+                                                                                                                    && P(a, Shared.ObjectMoves.OnceParam) == "false") >= times,
             Solve = (vm, s) =>
             {
                 ShowWatchLine(vm);
-                var (type, target) = what(vm);
                 var a = vm.SelectedNode!.AddActionOnFinish();
-                a.DisplayType = type;
+                a.DisplayType = NodeActionTypes.Animate;
                 a.GoCategory = NodeActionViewModel.CatOverlay;
                 a.GoOverlayLevel = GalleryToken(vm);
                 a.GoTarget = target;
-                set(a, vm);
+                Set(a, Shared.ObjectMoves.MoveParam, animation);
+                set(a);
+                Set(a, Shared.ObjectMoves.OnceParam, "false");
             },
             Hint = keys[3],
         };

@@ -263,4 +263,146 @@ public sealed class UndoKeepsTheViewTests : IDisposable
             Assert.Contains(box, window.LastMarked);
         });
     }
+
+    /// <summary>
+    /// An effect told to play together with another, near the foot of its record (Arco's visual round 2): taken back
+    /// and brought back, the list it was picked in stays where it is drawn, and its box is what is marked. Found by the
+    /// walk over every control: the tick that comes up under the preview ("show them together", the editor's own) was
+    /// taken for what the step changed, and the page went up to it. The control: the same step with the box out of
+    /// sight is brought into view.
+    /// </summary>
+    [Fact]
+    public void AnEffectGivenAPartnerNearTheFoot_UndoAndRedoStay()
+    {
+        var pack = UndoCrawlPack.Make(_dir);
+        pack.Effects.Clear();
+        pack.Effects.Add(new EffectDef { Key = "fire", DisplayName = "Fire", Template = Shared.Effects.ForgePrefix + "rising" });
+        pack.Effects.Add(new EffectDef { Key = "sparks", DisplayName = "Sparks", Template = Shared.Effects.ForgePrefix + "drifting" });
+        pack.Effects.Add(new EffectDef { Key = "snow", DisplayName = "Snow", Template = Shared.Effects.ForgePrefix + "falling" });
+        PackRepository.Save(pack, _dir);
+        WindowHarness.Run(window =>
+        {
+            window.Width = 1700;
+            window.Height = 1000;
+            var vm = (MainViewModel)window.DataContext;
+            try
+            {
+                vm.OpenPackFromPath(_dir);
+                vm.SelectedTabIndex = MainTab.Fx;
+                vm.SelectedEffect = vm.Effects.Single(e => e.Key == "fire");
+                Settle(window);
+                var add = (ComboBox)window.FindName("EffectTogetherAdd");
+                var page = ScrollerOf(add);
+                Assert.True(page.ScrollableHeight > 100, $"the effect's page does not scroll ({page.ScrollableHeight:0}): nothing to measure");
+                page.ScrollToVerticalOffset(page.ScrollableHeight - 20);
+                Settle(window);
+                Assert.True(window.InView(add), "the list is not in sight near the page's foot");
+                var moves = new List<string>();
+                page.ScrollChanged += (_, e) =>
+                {
+                    if (ReferenceEquals(e.OriginalSource, page)) moves.Add($"{e.VerticalOffset:0}/{e.ExtentHeight - e.ViewportHeight:0}");
+                };
+                double Drawn() => add.TranslatePoint(new Point(0, 0), window).Y;
+                vm.Undo.Checkpoint();
+                int depth = vm.Undo.Depth;
+                add.Focus();
+                Keyboard.Focus(add);
+                WindowHarness.Pump();
+                double before = Drawn();
+                add.SetCurrentValue(Selector.SelectedIndexProperty, 0);
+                Settle(window);
+                vm.Undo.Checkpoint();
+                Assert.Equal(depth + 1, vm.Undo.Depth);
+                double once = Drawn();
+                moves.Add("| undo");
+                RealKeys.Press(window, Key.Z, ModifierKeys.Control);
+                Settle(window);
+                Assert.Equal(depth, vm.Undo.Depth);
+                double undone = Drawn();
+                moves.Add("| redo");
+                RealKeys.Press(window, Key.Y, ModifierKeys.Control);
+                Settle(window);
+                Assert.Equal(depth + 1, vm.Undo.Depth);
+                double redone = Drawn();
+                _out.WriteLine($"drawn at {before:0} before, {once:0} once picked, {undone:0} undone, {redone:0} redone; the page: {string.Join(" ", moves)}");
+                Assert.Equal(before, undone, 1.0);
+                Assert.Equal(once, redone, 1.0);
+                Assert.True(window.InView(add));
+                var box = (GroupBox)window.FindName("EffectTogetherBox");
+                Assert.Equal(new FrameworkElement[] { box }, window.LastMarked);
+
+                // Out of sight, the box is gone to, and marked.
+                foreach (var (key, what) in new[] { (Key.Z, "undone"), (Key.Y, "redone") })
+                {
+                    page.ScrollToVerticalOffset(0);
+                    Settle(window);
+                    Assert.False(window.InView(box), "the box is in sight with the page at its top: nothing to bring into view");
+                    RealKeys.Press(window, key, ModifierKeys.Control);
+                    Settle(window);
+                    Assert.True(window.InView(box), what + " out of sight, the box was not brought into view");
+                    Assert.Equal(new FrameworkElement[] { box }, window.LastMarked);
+                }
+            }
+            finally { typeof(MainViewModel).GetMethod("MarkSaved", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm, null); }
+        });
+    }
+
+    /// <summary>
+    /// The game levels an extension may be based on are the ones no other extension has taken, also after an extension
+    /// is taken back or brought back while another is picked. The list was made again only when an extension was picked:
+    /// with another one picked, an added extension taken back left its level missing from the list. Found by the walk
+    /// over every control.
+    /// </summary>
+    [Fact]
+    public void TheLevelsAnExtensionIsOffered_FollowAnExtensionTakenBackAndBroughtBack()
+    {
+        PackRepository.Save(UndoCrawlPack.Make(_dir), _dir);
+        WindowHarness.Run(window =>
+        {
+            window.Width = 1700;
+            window.Height = 1000;
+            var vm = (MainViewModel)window.DataContext;
+            try
+            {
+                vm.OpenPackFromPath(_dir);
+                vm.SelectedTabIndex = MainTab.Places;
+                vm.SelectedVanillaExtension = vm.VanillaExtensions[0];
+                Settle(window);
+                string own = vm.SelectedVanillaExtension!.Source;
+                string[] Offered() => vm.VanillaSourceOptions.Select(o => o.Token).ToArray();
+                var before = Offered();
+                vm.Undo.Checkpoint();
+                int depth = vm.Undo.Depth, count = vm.VanillaExtensions.Count;
+
+                vm.AddVanillaExtensionCommand.Execute(null);
+                Settle(window);
+                vm.Undo.Checkpoint();
+                Assert.Equal(depth + 1, vm.Undo.Depth);
+                string added = vm.SelectedVanillaExtension!.Source;
+                Assert.Contains(added, before);
+                vm.SelectedVanillaExtension = vm.VanillaExtensions[0];
+                Settle(window);
+                Assert.DoesNotContain(added, Offered());   // the control: the list does leave out a level another has
+
+                foreach (var (key, there) in new[] { (Key.Z, false), (Key.Y, true), (Key.Z, false) })
+                {
+                    // With the first one picked again: the step itself may go to the one it adds.
+                    if (!ReferenceEquals(vm.SelectedVanillaExtension, vm.VanillaExtensions[0])) vm.SelectedVanillaExtension = vm.VanillaExtensions[0];
+                    Settle(window);
+                    RealKeys.Press(window, key, ModifierKeys.Control);
+                    Settle(window);
+                    Assert.Equal(count + (there ? 1 : 0), vm.VanillaExtensions.Count);
+                    _out.WriteLine($"{key}: {vm.VanillaExtensions.Count} extensions, {vm.SelectedVanillaExtension?.Source} picked, {Offered().Length} offered, {added} among them: {Offered().Contains(added)} ({vm.LastRestore})");
+                    string picked = vm.SelectedVanillaExtension!.Source;
+                    Assert.Contains(picked, Offered());
+                    var taken = vm.VanillaExtensions.Select(e => e.Source).Where(s => s != picked).ToHashSet();
+                    Assert.DoesNotContain(Offered(), taken.Contains);
+                    if (!there) Assert.Equal(before, Offered());
+                    // The box under it still says the picked one's level.
+                    Assert.Equal(own, vm.VanillaExtensions[0].Source);
+                }
+            }
+            finally { typeof(MainViewModel).GetMethod("MarkSaved", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(vm, null); }
+        });
+    }
 }

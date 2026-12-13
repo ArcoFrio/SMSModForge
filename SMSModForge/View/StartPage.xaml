@@ -19,7 +19,10 @@
         </Style>
     </UserControl.Resources>
     <ScrollViewer VerticalScrollBarVisibility="Auto">
-        <StackPanel HorizontalAlignment="Center" Margin="24,48,24,24" MaxWidth="560">
+        <StackPanel HorizontalAlignment="Center" Margin="24,32,24,24" MaxWidth="560">
+            <!-- ModForge's logo (2026-12-08): the icon's mark, as on the release pictures. -->
+            <Image x:Name="StartLogo" Source="pack://application:,,,/SMSModForge;component/Resources/SMSModForge.png" Width="96" Height="96"
+                   HorizontalAlignment="Center" Margin="0,0,0,10" RenderOptions.BitmapScalingMode="HighQuality"/>
             <TextBlock Text="{l:T start.title}" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
                        Foreground="{DynamicResource Theme.Heading}"/>
             <TextBlock Text="{l:T start.subtitle}" FontSize="13" HorizontalAlignment="Center" TextWrapping="Wrap"
@@ -29,7 +32,7 @@
                 <Button x:Name="StartNewButton" view:TutorialAnchor.Id="btn:startNew" Style="{StaticResource StartTile}" Command="{Binding NewPackCommand}"
                         ToolTip="{l:T start.new.tip}" AutomationProperties.Name="{l:T start.new}">
                     <StackPanel>
-                        <TextBlock Text="＋" FontSize="30" Foreground="{DynamicResource Theme.Accent}" Margin="0,0,0,4"/>
+                        <TextBlock Text="＋" FontSize="30" Foreground="{DynamicResource Theme.AccentInk}" Margin="0,0,0,4"/>
                         <TextBlock Text="{l:T start.new}" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{l:T start.new.sub}" TextWrapping="Wrap" Margin="0,3,0,0"
                                    Foreground="{DynamicResource Theme.TextMuted}"/>
@@ -38,7 +41,7 @@
                 <Button x:Name="StartOpenButton" Style="{StaticResource StartTile}" Command="{Binding OpenPackCommand}"
                         ToolTip="{l:T start.open.tip}" AutomationProperties.Name="{l:T start.open}">
                     <StackPanel>
-                        <TextBlock Text="⤓" FontSize="30" Foreground="{DynamicResource Theme.Accent}" Margin="0,0,0,4"/>
+                        <TextBlock Text="⤓" FontSize="30" Foreground="{DynamicResource Theme.AccentInk}" Margin="0,0,0,4"/>
                         <TextBlock Text="{l:T start.open}" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{l:T start.open.sub}" TextWrapping="Wrap" Margin="0,3,0,0"
                                    Foreground="{DynamicResource Theme.TextMuted}"/>
@@ -48,7 +51,7 @@
                 <Button x:Name="StartLearnButton" Style="{StaticResource StartTile}" Command="{Binding StartFirstTutorialCommand}"
                         ToolTip="{l:T start.learn.tip}" AutomationProperties.Name="{l:T start.learn}">
                     <StackPanel>
-                        <TextBlock Text="?" FontSize="30" Foreground="{DynamicResource Theme.Accent}" Margin="0,0,0,4"/>
+                        <TextBlock Text="?" FontSize="30" Foreground="{DynamicResource Theme.AccentInk}" Margin="0,0,0,4"/>
                         <TextBlock Text="{l:T start.learn}" FontSize="16" FontWeight="SemiBold"/>
                         <TextBlock Text="{l:T start.learn.sub}" TextWrapping="Wrap" Margin="0,3,0,0"
                                    Foreground="{DynamicResource Theme.TextMuted}"/>

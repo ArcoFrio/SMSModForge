@@ -30,31 +30,74 @@ namespace SMSModForge.PackPlugin
         /// one holds the list - a Wait, or a transition until the screen is
         /// covered - when the rest is handed to <see cref="ActionSequence"/> to
         /// run when the time comes (1.7.0).
+        /// <para/>
+        /// An action that runs a set (2.0.0) puts the set's list in this one's place, with this one's rest kept in
+        /// <paramref name="after"/>: what follows it runs when the set is through, waits in the set included.
         /// </summary>
-        internal static bool ExecuteFrom(JArray actions, int from, PackContext ctx)
+        internal static bool ExecuteFrom(JArray actions, int from, PackContext ctx, ActionSequence.Rest after = null)
         {
-            if (actions == null) return false;
             bool dirty = false;
+            while (actions != null)
+            {
+                string set;
+                if (Run(actions, from, ctx, after, ref dirty, out int next, out set)) return dirty;
+                if (set != null)
+                {
+                    after = new ActionSequence.Rest { Actions = actions, From = next, Set = set, Next = after };
+                    ctx.ActionSets.TryGetValue(set, out actions);
+                    from = 0;
+                    continue;
+                }
+                if (after == null) break;
+                actions = after.Actions;
+                from = after.From;
+                after = after.Next;
+            }
+            return dirty;
+        }
+
+        /// <summary>One list, until it ends, something in it holds it (true: the rest is waiting), or it runs a set.</summary>
+        private static bool Run(JArray actions, int from, PackContext ctx, ActionSequence.Rest after, ref bool dirty,
+                                out int next, out string set)
+        {
+            set = null;
+            next = actions.Count;
             for (int i = from; i < actions.Count; i++)
             {
                 var a = actions[i] as JObject;
                 if (a == null) continue;
                 _hold = 0f;
+                _set = null;
                 try { if (ExecuteOne(a, ctx)) dirty = true; }
                 catch (System.Exception ex)
                 {
                     ctx.Log?.LogError("[SMSModForge.PackPlugin] Action " +
                         (string)a["type"] + " threw: " + ex.Message);
                 }
-                if (_hold > 0f && i + 1 < actions.Count)
+                if (_set != null)
+                {
+                    string called = _set;
+                    _set = null;
+                    if (!ctx.ActionSets.ContainsKey(called))
+                        ctx.Log?.LogWarning("[SMSModForge.PackPlugin] There is no set of actions '" + called + "'.");
+                    else if (ActionSequence.Rest.Runs(after, called))
+                        ctx.Log?.LogWarning("[SMSModForge.PackPlugin] The set of actions '" + called + "' runs itself - skipped.");
+                    else
+                    {
+                        set = called;
+                        next = i + 1;
+                        return false;
+                    }
+                }
+                if (_hold > 0f && (i + 1 < actions.Count || after != null))
                 {
                     float wait = _hold;
                     _hold = 0f;
-                    ActionSequence.Resume(actions, i + 1, ctx, wait);
-                    break;
+                    ActionSequence.Resume(actions, i + 1, ctx, wait, after);
+                    return true;
                 }
             }
-            return dirty;
+            return false;
         }
 
         /// <summary>Set by an action that holds the rest of its list, for that
@@ -63,9 +106,15 @@ namespace SMSModForge.PackPlugin
         /// dice branch holds the list the dice roll is in.</summary>
         private static float _hold;
 
+        /// <summary>The set the action just run asks for (2.0.0), read the same way: so a dice branch can run one too.</summary>
+        private static string _set;
+
         private static bool ExecuteOne(JObject a, PackContext ctx)
         {
             string type = (string)a["type"];
+            // "Only if" (2.0.0): asked as the action's turn comes, so what the actions above it just did counts.
+            if (a["onlyIf"] is JArray onlyIf && onlyIf.Count > 0
+                && !ConditionEvaluator.All(onlyIf, ctx.Vars, ctx.Log, ctx.PackId)) return false;
             var p = a["params"] as JObject ?? new JObject();
 
             switch (type)
@@ -95,6 +144,35 @@ namespace SMSModForge.PackPlugin
                             return false;
                         }
                         return ctx.Vars.Increment(name, delta);
+                    }
+
+                case SMSModForge.Shared.ActionSets.ActionType:
+                    _set = ((string)p[SMSModForge.Shared.ActionSets.SetParam] ?? "").Trim();
+                    if (_set.Length == 0) _set = null;
+                    return false;
+
+                case SMSModForge.Shared.VarChange.ActionType:
+                    {
+                        // Multiply, a random number, keep within limits, add to a text (2.0.0).
+                        string name = (string)p["name"];
+                        string how = (string)p[SMSModForge.Shared.VarChange.OperationParam] ?? "";
+                        string value = DerefParam(p, SMSModForge.Shared.VarChange.ValueParam, ctx);
+                        string valueTo = DerefParam(p, SMSModForge.Shared.VarChange.ToParam, ctx);
+                        if (string.IsNullOrEmpty(name)) return false;
+                        if (!IsVanilla(p)) return ctx.Vars.Change(name, how, value, valueTo);
+
+                        if (how == SMSModForge.Shared.VarChange.AddText)
+                        {
+                            GameVariableBridge.Set(name, SMSModForge.Shared.VarCompare.Text(GameVariableBridge.Get(name)) + value);
+                            return false;
+                        }
+                        double? to = SMSModForge.Shared.VarChange.Number(how, GameVariableBridge.GetNumber(name), value, valueTo,
+                                                                         UnityEngine.Random.value);
+                        if (to == null)
+                            ctx.Log?.LogWarning("[SMSModForge.PackPlugin] Variable change '" + how + "' on the game's '" + name +
+                                                "': '" + value + "' to '" + valueTo + "' is no number.");
+                        else GameVariableBridge.SetDouble(name, to.Value);
+                        return false;
                     }
 
                 case "CharacterFocus":
@@ -669,56 +747,48 @@ namespace SMSModForge.PackPlugin
                         // the dialogue doesn't block).
                         string clipName = (string)p["clip"];
                         if (string.IsNullOrEmpty(clipName)) return false;
-                        var entry = ctx.Sfx?.Get(clipName);
-                        if (entry == null)
-                        {
-                            // Not one of the pack's own: try the game's, so a
-                            // pack can use a sound the player already has rather
-                            // than shipping a copy of it.
-                            var vanillaClip = UiAssets.Sound(clipName);
-                            if (vanillaClip != null)
-                            {
-                                float vanillaVolume = 1f;
-                                if (p["volume"] != null)
-                                    float.TryParse((string)p["volume"], NumberStyles.Float,
-                                                    CultureInfo.InvariantCulture, out vanillaVolume);
-                                TryPlayOneShot(vanillaClip, vanillaVolume, ctx);
-                                return false;
-                            }
-
-                            ctx.Log?.LogWarning("[SMSModForge.PackPlugin] PlaySFX: " +
-                                "clip '" + clipName + "' is neither one of pack '" + ctx.PackId +
-                                "'s own sounds nor one of the game's.");
-                            return false;
-                        }
-                        float volume = entry.DefaultVolume;
+                        float? volume = null;
                         if (p["volume"] != null)
-                            float.TryParse((string)p["volume"], NumberStyles.Float,
-                                            CultureInfo.InvariantCulture, out volume);
+                        {
+                            float v;
+                            if (float.TryParse((string)p["volume"], NumberStyles.Float, CultureInfo.InvariantCulture, out v)) volume = v;
+                            else volume = 0f;   // as before: a volume that does not read is silence
+                        }
                         float delay = 0f;
                         if (p["delay"] != null)
                             float.TryParse((string)p["delay"], NumberStyles.Float,
                                             CultureInfo.InvariantCulture, out delay);
-
-                        var clip = ctx.Sfx.PickRandomClip(entry);
-                        if (delay > 0f && ctx.Plugin != null)
-                            ctx.Plugin.StartCoroutine(PlayOneShotAfter(delay, clip, volume, ctx));
-                        else
-                            TryPlayOneShot(clip, volume, ctx);
+                        PlaySound(clipName, volume, delay, ctx, "PlaySFX");
                         return false;
                     }
 
-                case "SwitchMusic":
+                case SMSModForge.Shared.MusicDo.ActionType:
+                    MusicSwitch.Do(p, ctx);
+                    return false;
+
+                case SMSModForge.Shared.ObjectMoves.ActionType:
                     {
-                        string music = (string)p["music"];
-                        var audioPlayer = GameObject.Find("12_AudioPlayer");
-                        if (audioPlayer != null)
+                        var go = ResolveByKind(p, ctx);
+                        if (go == null)
                         {
-                            foreach (Transform child in audioPlayer.transform)
-                                child.gameObject.SetActive(false);
-                            var t = audioPlayer.transform.Find(music);
-                            if (t != null) t.gameObject.SetActive(true);
+                            ctx.Log?.LogWarning("[SMSModForge.PackPlugin] Animate: target '" + (string)p["target"] + "' not found.");
+                            return false;
                         }
+                        ObjectAnimations.AnimateObject(p, go, ctx);
+                        return false;
+                    }
+
+                case SMSModForge.Shared.CameraMoves.ActionType:
+                    CameraControls.MoveCamera(p, ctx);
+                    return false;
+
+                case SMSModForge.Shared.PcWallpaper.ActionType:
+                    WallpaperMemory.SelectFor(p, ctx);
+                    return false;
+
+                case "SwitchMusic":   // until 2.0.0, in packs not saved since
+                    {
+                        MusicSwitch.To((string)p["music"]);
                         return false;
                     }
 
@@ -974,6 +1044,38 @@ namespace SMSModForge.PackPlugin
         {
             if (seconds > 0f) yield return new WaitForSeconds(seconds);
             EmitGc2Signal(signalName, ctx);
+        }
+
+        /// <summary>
+        /// A sound by name, as Play SFX plays it: one of the pack's own (a random one of its clips, at its volume),
+        /// else one of the game's, so a pack can use a sound the player already has rather than shipping a copy -
+        /// at <paramref name="volume"/> when given, after <paramref name="delay"/> seconds. Also what a scene's
+        /// sound plays (SceneShowing). False when it is neither.
+        /// </summary>
+        internal static bool PlaySound(string clipName, float? volume, float delay, PackContext ctx, string who)
+        {
+            if (string.IsNullOrEmpty(clipName)) return false;
+            var entry = ctx.Sfx?.Get(clipName);
+            if (entry == null)
+            {
+                var vanillaClip = UiAssets.Sound(clipName);
+                if (vanillaClip != null)
+                {
+                    TryPlayOneShot(vanillaClip, volume ?? 1f, ctx);
+                    return true;
+                }
+                ctx.Log?.LogWarning("[SMSModForge.PackPlugin] " + who + ": " +
+                    "clip '" + clipName + "' is neither one of pack '" + ctx.PackId +
+                    "'s own sounds nor one of the game's.");
+                return false;
+            }
+            var clip = ctx.Sfx.PickRandomClip(entry);
+            float v = volume ?? entry.DefaultVolume;
+            if (delay > 0f && ctx.Plugin != null)
+                ctx.Plugin.StartCoroutine(PlayOneShotAfter(delay, clip, v, ctx));
+            else
+                TryPlayOneShot(clip, v, ctx);
+            return true;
         }
 
         /// <summary>
@@ -1505,6 +1607,11 @@ namespace SMSModForge.PackPlugin
                 }
                 case "UI":
                     return ResolveUiTarget(target);
+                case "Scene":
+                    return ResolveSceneGo(target, ctx);
+                case SMSModForge.Shared.ObjectMoves.CharacterKind:
+                    // Whichever outfit the character is on the screen in.
+                    return ctx.Actors?.GetCurrentBustGo(target);
                 default:
                     return ResolveActionTarget(target, ctx);
             }
@@ -1614,6 +1721,8 @@ namespace SMSModForge.PackPlugin
                 // Only emit the activation sound when turning the scene ON.
                 if (active && !string.IsNullOrEmpty(entry.ActivationSignal))
                     EmitGc2Signal(entry.ActivationSignal, ctx);
+                else if (active && entry.Show != null)
+                    SceneShowing.Play(entry.Show, ctx, "Scene '" + sceneKey + "'");
 
                 // ...and the same rule for a scene the pack marks as a photo:
                 // showing it is taking it, hiding it is not un-taking it.
@@ -1691,6 +1800,11 @@ namespace SMSModForge.PackPlugin
         public UpdateRulesRegistry UpdateRules;
         /// <summary>The pack's effects (the FX tab, 1.10.0).</summary>
         internal EffectsRegistry Effects;
+
+        /// <summary>The pack's sets of actions, by key (2.0.0).</summary>
+        internal Dictionary<string, JArray> ActionSets
+            => _actionSets ?? (_actionSets = SMSModForge.Shared.ActionSets.Read(Pack == null ? null : Pack.Root));
+        private Dictionary<string, JArray> _actionSets;
 
         /// <summary>GameObjects whose active state is driven by authored
         /// <c>activeConditions</c>. Populated by <see cref="PlaceFactory"/>.</summary>

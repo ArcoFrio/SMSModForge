@@ -71,6 +71,9 @@ public partial class MainWindow
         preview.OverlayExtras = options;
         FullScreenSpot.Children.Add(preview);
         FullScreenHost.Visibility = Visibility.Visible;
+        // The way back over the picture's top, kept as a picture of itself as the panels are (PlacePreview.KeepAsPictures);
+        // drawn at 85% its words are grey-smoothed already, so no ClearType is lost.
+        PlacePreview.KeepAsPicture(LeaveFullScreenButton, PlacePreview.AtFullSize(this), clearType: false);
 
         // The window over its monitor: no frame (set before the size, or the taskbar stays over it).
         _fullScreenWas = (WindowStyle, WindowState, ResizeMode, true);
@@ -90,6 +93,7 @@ public partial class MainWindow
         MainTabs.SelectionChanged -= LeaveOnAnotherTab;
         FullScreenSpot.Children.Remove(preview);
         FullScreenHost.Visibility = Visibility.Collapsed;
+        PlacePreview.KeepAsPicture(LeaveFullScreenButton, false, clearType: false);
         // The tick boxes and quality back on the page, each where it was.
         if (preview.OverlayExtras is Panel options) options.Children.Clear();
         preview.OverlayExtras = null;

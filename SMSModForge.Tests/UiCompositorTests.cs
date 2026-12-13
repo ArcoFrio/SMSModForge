@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using SMSModForge.Model;
 using SMSModForge.Rendering;
 using Xunit;
 using Xunit.Abstractions;
@@ -238,6 +239,45 @@ public class UiCompositorTests
         // With every offset zero, all three land on the same pixels and the
         // graphic - drawn last - is what is seen.
         Assert.Equal<(byte, byte, byte, byte)>((255, 255, 255, 255), At(target, 30, 15, 15));
+    }
+
+    /// <summary>An object with both has its shadow outlined as well: the second effect copies what the first one made. Against
+    /// the game by InGameSuiteTests.E2, on the icons of its PC's desktop.</summary>
+    [Fact]
+    public void With_both_the_outline_goes_round_the_shadow_too()
+    {
+        var graphic = Solid(10, 10, 255, 255, 255, 255);
+        (byte b, byte g, byte r, byte a) Drawn(UiEffect? shadow, UiEffect? outline, int x, int y)
+        {
+            var target = UiCompositor.NewLayer(60, 60);
+            UiEffects.Draw(target, 60, 60, graphic, 10, 10, left: 10, top: 10, shadow, outline);
+            return At(target, 60, x, y);
+        }
+        var shadow = new UiEffect(new UiColor(0, 0, 0, 128), 20, -20);
+        var outline = new UiEffect(new UiColor(0, 0, 0, 128), 2, -2);
+
+        // The shadow is at 30..39. One pixel outside it, its outline: half of a half, from one copy of the four. Outlined or not.
+        Assert.Equal(64, Drawn(shadow, outline, 29, 29).a);
+        Assert.Equal(0, Drawn(shadow, null, 29, 29).a);       // control
+        Assert.Equal(0, Drawn(null, outline, 29, 29).a);      // control
+        // In its middle: the shadow's half, and four quarters under it.
+        Assert.InRange(Drawn(shadow, outline, 35, 35).a, 210, 219);
+        Assert.Equal(128, Drawn(shadow, null, 35, 35).a);
+    }
+
+    [Fact]
+    public void The_games_desktop_icons_have_both()
+    {
+        if (!VanillaUiLibrary.IsAvailable) return;
+        VanillaUiSurface.Node Under(VanillaUiSurface.Node node, string name) => node.Children.First(c => c.Name == name);
+        var canvas = VanillaUiLibrary.Surface("9_MainCanvas")!.Root;
+        var icon = Under(Under(Under(Under(canvas, "Desktop"), "Buttons"), "Star"), "Image");
+        Assert.NotNull(icon.Shadow);
+        Assert.NotNull(icon.Outline);
+        // Control: one the game has switched off is not there (a lock on the navigator's map).
+        var locked = Under(Under(Under(Under(canvas, "Navigator"), "MapButtons"), "22_car"), "lock");
+        Assert.NotNull(locked.Shadow);
+        Assert.Null(locked.Outline);
     }
 
     [Fact]

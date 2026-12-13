@@ -132,7 +132,10 @@ public sealed class OptionGroupsTests : IDisposable
         Show(vm.ActionTypesGrouped);
         // Every offered type is in the grouped list, once.
         Assert.Equal(vm.ActionTypes.OrderBy(t => t), groups.SelectMany(g => g.Items).OrderBy(t => t));
-        Assert.Equal(SMSModForge.Localization.Loc.T("typeGroup.characters"), groups[0].Heading);
+        // Multiple Actions on a line of its own above every topic (2.0.0), then the characters.
+        Assert.Equal(OptionGroups.PinnedHeading, groups[0].Heading);
+        Assert.Equal(new[] { NodeActionTypes.RunActionSet }, groups[0].Items);
+        Assert.Equal(SMSModForge.Localization.Loc.T("typeGroup.characters"), groups[1].Heading);
         Assert.Contains(groups, g => g.Heading == SMSModForge.Localization.Loc.T("typeGroup.screen")
                                      && g.Items.Contains(NodeActionTypes.Transitions));
     }

@@ -36,7 +36,7 @@ internal static partial class GamePost
     private static Target Fit(Target? t, int w, int h) => t != null && t.W == w && t.H == h ? t : new Target(w, h);
 
     /// <summary><see cref="BloomAndFlares"/>, fast; <paramref name="work"/> keeps its buffers.</summary>
-    internal static Target BloomAndFlaresFast(Target frame, Settings s, bool flares, Work work)
+    internal static Target BloomAndFlaresFast(Target frame, Settings s, bool flares, Work work, Target? flaresLayer = null)
     {
         int levels = s.Iterations;
         float aspect = (float)frame.H / frame.W;
@@ -80,7 +80,7 @@ internal static partial class GamePost
         var fdown = work.FDown; var fup = work.FUp; var ftemp = work.FTemp;
         // BlurOne blurs into a new target that takes the old one's place: here
         // the two of a level swap.
-        FlaresLuminancePass(ftemp[0], frame, s);
+        FlaresLuminancePass(ftemp[0], frame, s, flaresLayer != null && s.FlaresLeaveOutLayer ? flaresLayer : null);
         BlurPass(fdown[0], ftemp[0], s.FlaresVertical);
         for (int n = 0; n < levels; n++)
         {
@@ -122,7 +122,7 @@ internal static partial class GamePost
     internal static void LookOverView(byte[]? screenPbgra, Target frame, byte[] viewPbgra, int vw, int vh, float ax, float bx, float ay, float by,
                                       Settings s, float[] table, float[] decode, BackdropRender.PostParts parts, Work work, byte[] output,
                                       PlaceLights? lights = null, byte[]? screenLit = null, byte[]? viewLit = null,
-                                      WetDrops.Over? drops = null)
+                                      WetDrops.Over? drops = null, Target? flaresLayer = null)
     {
         Target? bloom = null;
         if (parts.Bloom && screenPbgra != null)
@@ -147,7 +147,7 @@ internal static partial class GamePost
                     drops?.Screen(ref frame.Px[o], ref frame.Px[o + 1], ref frame.Px[o + 2], x, y, w, h);
                 }
             });
-            bloom = BloomAndFlaresFast(frame, s, parts.Flares, work);
+            bloom = BloomAndFlaresFast(frame, s, parts.Flares, work, flaresLayer);
         }
         var cb = s.ComposeCb ??= ComposeCb(s);
         Parallel.For(0, vh, PostThreads, y =>
@@ -163,10 +163,10 @@ internal static partial class GamePost
                 drops?.View(ref r, ref g, ref b, u, v, ax * drops.CanvasW);
                 if (parts.Colour)
                 {
-                    var tex = new ViewTextures { R = r, G = g, B = b, Bloom = bloom ?? NoBloom };
+                    var tex = new ViewTextures { R = r, G = g, B = b, Bloom = bloom ?? NoBloom, Settings = s };
                     var inputs = new GameInputs { v1x = u, v1y = v };
                     var reg = new GameRegisters();
-                    GamePostProgram.Compose(ref reg, cb, NoCb1, ref tex, in inputs);
+                    RunCompose(s, ref reg, cb, ref tex, in inputs);
                     (r, g, b) = Grade(Small(reg.o0x, 6), Small(reg.o0y, 6), Small(reg.o0z, 5), s, table);
                 }
                 else if (bloom != null)
@@ -180,14 +180,16 @@ internal static partial class GamePost
     }
 
     /// <summary>The compose's reads at a pixel of a view: the picture there (its
-    /// own colour, wherever the program asks), the bloom at the screen's uv.</summary>
+    /// own colour, wherever the program asks), the bloom at the screen's uv, and
+    /// under a weather's Volume Beautify's LUT.</summary>
     private struct ViewTextures : IGameTextures
     {
         public float R, G, B;
         public Target Bloom;
+        public Settings Settings;
         public (float, float, float, float) S0(float u, float v) => (R, G, B, 1f);
         public (float, float, float, float) S1(float u, float v) => GameSampling.Bilinear(Bloom.Px, Bloom.W, Bloom.H, u, v);
-        public (float, float, float, float) S2(float u, float v) => (0f, 0f, 0f, 0f);
+        public (float, float, float, float) S2(float u, float v) => LutAt(Settings, u, v);
         public (float, float, float, float) S3(float u, float v) => (0f, 0f, 0f, 0f);
     }
 
@@ -286,9 +288,41 @@ internal static partial class GamePost
     }
 
 
-    /// <summary>p3_ps_20567: the bloom's threshold, at the pixel's centre.</summary>
+    /// <summary>p3_ps_20567: the bloom's threshold, at the pixel's centre - or, under the outside weathers'
+    /// Volumes (BEAUTIFY_BLOOM_PROP_THRESHOLDING), p3_ps_20568's soft one.</summary>
     private static void BloomLuminancePass(Target dest, Target src, Settings s)
-        => Parallel.For(0, dest.H, PostThreads, y => BloomLuminanceRow(dest, src, s, y));
+    {
+        if (s.BloomConservative) Parallel.For(0, dest.H, PostThreads, y => BloomLuminanceConservativeRow(dest, src, s, y));
+        else Parallel.For(0, dest.H, PostThreads, y => BloomLuminanceRow(dest, src, s, y));
+    }
+
+    /// <summary>p3_ps_20568, written out: the flares' soft threshold (below) on the bloom's tinted colour.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void BloomLuminanceConservativeRow(Target dest, Target src, Settings s, int y)
+    {
+        float max = s.BloomMaxBrightness, thr = s.BloomThreshold;
+        var (tr, tg, tb, ta) = s.BloomTint;
+        float tiny = BitConverter.Int32BitsToSingle(0x38d1b717);
+        float v = (y + 0.5f) / dest.H;
+        for (int x = 0; x < dest.W; x++)
+        {
+            float u = (x + 0.5f) / dest.W;
+            float below = thr + tiny;
+            Read(src, u, v, out float r, out float g, out float b, out _);
+            r = MathF.Min(MathF.Max(r, 0f), max); g = MathF.Min(MathF.Max(g, 0f), max); b = MathF.Min(MathF.Max(b, 0f), max);
+            float w = MathF.Max(MathF.Max(b, g), r);
+            float k = -thr * 0.5f + w;
+            k = MathF.Min(MathF.Max(k, 0f), thr);
+            k = k * k;
+            k = k * 0.5f;
+            k = k / below;
+            k = MathF.Max(k, w + -thr);
+            float f = k / MathF.Max(w, tiny);
+            float dr = w * tr + -r, dg = w * tg + -g, db = w * tb + -b;
+            r = ta * dr + r; g = ta * dg + g; b = ta * db + b;
+            Store(dest, (y * dest.W + x) * 4, f * r, f * g, f * b, w);
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void BloomLuminanceRow(Target dest, Target src, Settings s, int y)
@@ -308,9 +342,41 @@ internal static partial class GamePost
         }
     }
 
-    /// <summary>p17_ps_20636: the flares' threshold.</summary>
-    private static void FlaresLuminancePass(Target dest, Target src, Settings s)
-        => Parallel.For(0, dest.H, PostThreads, y => FlaresLuminanceRow(dest, src, s, y));
+    /// <summary>p17_ps_20636: the flares' threshold - or, leaving out the flares' layer (<paramref name="layer"/>), p17_ps_20638.</summary>
+    private static void FlaresLuminancePass(Target dest, Target src, Settings s, Target? layer = null)
+    {
+        if (layer != null) Parallel.For(0, dest.H, PostThreads, y => FlaresLuminanceLayerRow(dest, src, layer, s, y));
+        else Parallel.For(0, dest.H, PostThreads, y => FlaresLuminanceRow(dest, src, s, y));
+    }
+
+    /// <summary>p17_ps_20638, written out: the flares' threshold, nothing of it where the flares' layer (Beautify's picture of the
+    /// Default and UI layers: the game's particles) has 0.01 or more in any channel - its colour times 1 or 0 before the rest.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static void FlaresLuminanceLayerRow(Target dest, Target src, Target layer, Settings s, int y)
+    {
+        float max = s.FlaresMaxBrightness, thr = s.FlaresThreshold;
+        float tiny = BitConverter.Int32BitsToSingle(0x38d1b717);
+        float edge = BitConverter.Int32BitsToSingle(0x3c23d70a);
+        float v = (y + 0.5f) / dest.H;
+        for (int x = 0; x < dest.W; x++)
+        {
+            float u = (x + 0.5f) / dest.W;
+            Read(layer, u, v, out float lr, out float lg, out float lb, out _);
+            float keep = MathF.Max(MathF.Max(lb, lg), lr) < edge ? 1f : 0f;
+            Read(src, u, v, out float r, out float g, out float b, out _);
+            r = MathF.Min(MathF.Max(r, 0f), max); g = MathF.Min(MathF.Max(g, 0f), max); b = MathF.Min(MathF.Max(b, 0f), max);
+            r = keep * r; g = keep * g; b = keep * b;
+            float w = MathF.Max(MathF.Max(b, g), r);
+            float k = -thr * 0.5f + w;
+            k = MathF.Min(MathF.Max(k, 0f), thr);
+            k = k * k;
+            k = k * 0.5f;
+            k = k / (thr + tiny);
+            k = MathF.Max(k, w + -thr);
+            float f = k / MathF.Max(w, tiny);
+            Store(dest, (y * dest.W + x) * 4, f * r, f * g, f * b, w);
+        }
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void FlaresLuminanceRow(Target dest, Target src, Settings s, int y)

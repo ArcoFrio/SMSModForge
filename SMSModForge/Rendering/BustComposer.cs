@@ -208,8 +208,14 @@ public static class BustComposer
     /// </param>
     public static void Composite(byte[] destPremul, byte[] overlayStraight,
                                  float offsetU = 0f, float offsetV = 0f)
+        => Composite(destPremul, JiggleShader.RenderSize, 0, overlayStraight, offsetU, offsetV);
+
+    /// <summary>As the other, into a picture <paramref name="destWidth"/> wide whose bust's square starts
+    /// <paramref name="destX"/> pixels in (after 1.10.1: the bust preview's wider frame).</summary>
+    public static void Composite(byte[] destPremul, int destWidth, int destX, byte[] overlayStraight,
+                                 float offsetU = 0f, float offsetV = 0f)
     {
-        if (destPremul.Length != JiggleShader.RenderStride * JiggleShader.RenderSize)
+        if (destPremul.Length != destWidth * 4 * JiggleShader.RenderSize || destX < 0 || destX + JiggleShader.RenderSize > destWidth)
             throw new ArgumentException("dest bad size", nameof(destPremul));
         if (overlayStraight.Length != JiggleShader.Stride * JiggleShader.Size)
             throw new ArgumentException("overlay bad size", nameof(overlayStraight));
@@ -247,7 +253,7 @@ public static class BustComposer
             // letting it fall off the canvas.
             int srcY = (int)MathF.Floor((y + shiftY) / scale);
             if (srcY < 0 || srcY >= JiggleShader.Size) continue;
-            int destRow = y * JiggleShader.RenderStride;
+            int destRow = (y * destWidth + destX) * 4;
             int srcRow = srcY * JiggleShader.Stride;
 
             for (int x = 0; x < JiggleShader.RenderSize; x++)
@@ -374,17 +380,40 @@ public static class BustComposer
     {
         int n = w * h * 4;
         if (destPremul.Length != n || overlayStraight.Length != n) return;
-        for (int i = 0; i < n; i += 4)
+        CompositeAt(destPremul, w, h, overlayStraight, w, h, 0, 0);
+    }
+
+    /// <summary>As <see cref="CompositeSame"/>, the overlay (<paramref name="ow"/> x <paramref name="oh"/>) laid with
+    /// its top-left at (<paramref name="x0"/>, <paramref name="y0"/>) of a larger picture: an NPC's blink on its art,
+    /// whose picture covers the strips past its edges too (after 1.10.1).</summary>
+    public static void CompositeAt(byte[] destPremul, int w, int h, byte[] overlayStraight, int ow, int oh, int x0, int y0)
+    {
+        if (destPremul.Length != w * h * 4 || overlayStraight.Length != ow * oh * 4) return;
+        for (int y = 0; y < oh; y++)
         {
-            float a = overlayStraight[i + 3] / 255f;
-            if (a <= 0f) continue;
+            int dy = y + y0;
+            if (dy < 0 || dy >= h) continue;
+            for (int x = 0; x < ow; x++)
+            {
+                int dx = x + x0;
+                if (dx < 0 || dx >= w) continue;
+                Over(destPremul, (dy * w + dx) * 4, overlayStraight, (y * ow + x) * 4);
+            }
+        }
+    }
+
+    private static void Over(byte[] destPremul, int i, byte[] overlayStraight, int o)
+    {
+        {
+            float a = overlayStraight[o + 3] / 255f;
+            if (a <= 0f) return;
             // Premultiply the overlay, then source-over. Everything stays in the
             // 0..1 domain and is scaled to bytes once at write time — mixing a
             // 0..1 premultiplied colour with a 0..255 dest term (the earlier
             // bug) crushed the overlay to black.
-            float ob = overlayStraight[i    ] / 255f * a;
-            float og = overlayStraight[i + 1] / 255f * a;
-            float or = overlayStraight[i + 2] / 255f * a;
+            float ob = overlayStraight[o    ] / 255f * a;
+            float og = overlayStraight[o + 1] / 255f * a;
+            float or = overlayStraight[o + 2] / 255f * a;
             float invA = 1f - a;
             destPremul[i    ] = (byte)((ob + destPremul[i    ] / 255f * invA) * 255f);
             destPremul[i + 1] = (byte)((og + destPremul[i + 1] / 255f * invA) * 255f);

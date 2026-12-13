@@ -494,7 +494,9 @@ public static class PackTranslations
             case PackTexts.Kind.NavigatorLabel:
                 return Loc.F("packText.note.navigator", "place", names.Place(site.Owner), "target", site.Detail);
             case PackTexts.Kind.MapLabel:
-                return Loc.F("packText.note.mapButton", "district", site.Owner, "target", site.Detail);
+                return site.Detail.Length == 0 && Rendering.GameMapButtons.Find(site.Owner) is { } games
+                    ? Loc.F("packText.note.gameMapButton", "name", games.Words, "district", games.Heading)
+                    : Loc.F("packText.note.mapButton", "district", site.Owner, "target", site.Detail);
             case PackTexts.Kind.UiText:
                 return Loc.F("packText.note.ui", "path", site.Detail);
             case PackTexts.Kind.TransitionText:

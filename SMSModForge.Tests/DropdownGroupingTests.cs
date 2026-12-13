@@ -146,7 +146,7 @@ public sealed class DropdownGroupingTests
 
             Assert.Equal(2, headings.Count);
             Assert.Equal(1, headings["This pack"]);
-            Assert.True(headings["The game's own"] > 100);
+            Assert.True(headings[OptionGroups.GamesOwn] > 100);
         });
     }
 }

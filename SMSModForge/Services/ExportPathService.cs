@@ -32,13 +32,31 @@ public static class ExportPathService
         try
         {
             var map = Load();
-            if (map.TryGetValue(Normalize(packRoot!), out var file) &&
-                !string.IsNullOrEmpty(Path.GetDirectoryName(file)) &&
-                Directory.Exists(Path.GetDirectoryName(file)))
+            if (!map.TryGetValue(Normalize(packRoot!), out var file)) return null;
+            // An export into the game's old packs folder goes to its Mods folder instead (after 1.10.1): the game
+            // empties the old one into Mods and removes it when it starts, so it is never made again by an export.
+            if (ModsInsteadOf(Path.GetDirectoryName(file)) is { } mods)
+            {
+                file = Path.Combine(mods, Path.GetFileName(file));
+                Set(packRoot, file);
+            }
+            if (!string.IsNullOrEmpty(Path.GetDirectoryName(file)) && Directory.Exists(Path.GetDirectoryName(file)))
                 return file;
         }
         catch { /* best-effort */ }
         return null;
+    }
+
+    /// <summary>
+    /// For a game's old packs folder (<c>BepInEx/plugins/SMSModForge/ModPacks</c>): that game's Mods folder, made
+    /// if the game is there. Null for any other folder, or a game no longer there.
+    /// </summary>
+    internal static string? ModsInsteadOf(string? folder)
+    {
+        string? mods = Shared.OldPacksFolder.ModsFor(folder!);
+        if (mods == null || !Directory.Exists(Path.GetDirectoryName(mods))) return null;
+        Directory.CreateDirectory(mods);
+        return mods;
     }
 
     /// <summary>Remember <paramref name="exportFile"/> as the export target

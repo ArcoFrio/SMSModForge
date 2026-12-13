@@ -104,7 +104,15 @@ public sealed partial class PlacePreview
         FlushRebuild();
         int at = _worldLayer.Children.IndexOf(layer);
         if (at < 0 || layer.Source == null) return null;
+        // The mask lies on the art alone: a jiggling picture's image covers its strips past the art too (after 1.10.1).
         var box = BoxOf(layer);
+        if (ShaderTargetOf(layer) is { Strips: { } strips } t)
+        {
+            var art = new Matrix((double)t.SrcW / t.FullW, 0, 0, (double)t.SrcH / t.FullH,
+                                 (double)strips.ReachX / t.FullW, (double)strips.ReachY / t.FullH);
+            art.Append(box);
+            box = art;
+        }
         var over = new List<(Matrix Inverse, byte[] Px, int W, int H, string Name)>();
         for (int i = at + 1; i < _worldLayer.Children.Count; i++)
         {

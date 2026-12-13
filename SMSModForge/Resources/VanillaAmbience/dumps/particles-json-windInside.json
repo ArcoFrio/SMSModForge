@@ -1,0 +1,1102 @@
+{
+  "path": "Weather_System_Inside/Prefab_Snowy_Day/Snow_Core/CFXR4 Wind Trails(Clone)",
+  "active": false,
+  "gravity": [
+    0.0,
+    -9.81,
+    0.0
+  ],
+  "seed": null,
+  "transform": {
+    "local": [
+      -21.9700012,
+      0.0,
+      0.0
+    ],
+    "localScale": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "localRot": [
+      0.0,
+      91.2855148,
+      0.0
+    ],
+    "lossy": [
+      0.76000005,
+      0.76,
+      0.76000005
+    ],
+    "rot": [
+      0.0,
+      91.2855148,
+      0.0
+    ],
+    "world": [
+      -16.6972,
+      -0.256939471,
+      0.0
+    ]
+  },
+  "main": {
+    "duration": 5.0,
+    "loop": true,
+    "prewarm": false,
+    "startDelay": {
+      "mode": "Constant",
+      "constant": 0.0,
+      "constantMin": 0.0,
+      "constantMax": 0.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "startLifetime": {
+      "mode": "TwoConstants",
+      "constant": 2.0,
+      "constantMin": 1.0,
+      "constantMax": 2.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "startSpeed": {
+      "mode": "Constant",
+      "constant": 20.0,
+      "constantMin": 0.0,
+      "constantMax": 20.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "startSize": {
+      "mode": "Constant",
+      "constant": 0.1,
+      "constantMin": 0.0,
+      "constantMax": 0.1,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "startSize3D": false,
+    "startRotation3D": false,
+    "startRotation": {
+      "mode": "Constant",
+      "constant": 0.0,
+      "constantMin": 0.0,
+      "constantMax": 0.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "flipRotation": 0.0,
+    "startColor": {
+      "mode": "Color",
+      "colorMin": [
+        1.0,
+        1.0,
+        1.0,
+        0.2
+      ],
+      "colorMax": [
+        1.0,
+        1.0,
+        1.0,
+        0.2
+      ]
+    },
+    "gravityModifier": {
+      "mode": "Constant",
+      "constant": 0.0,
+      "constantMin": 0.0,
+      "constantMax": 0.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "simulationSpace": "World",
+    "simulationSpeed": 1.0,
+    "useUnscaledTime": false,
+    "scalingMode": "Shape",
+    "playOnAwake": true,
+    "emitterVelocityMode": "Rigidbody",
+    "maxParticles": 10,
+    "stopAction": "None"
+  },
+  "emission": {
+    "enabled": true,
+    "rateOverTime": {
+      "mode": "Constant",
+      "constant": 1.0,
+      "constantMin": 0.0,
+      "constantMax": 1.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "rateOverDistance": {
+      "mode": "Constant",
+      "constant": 0.0,
+      "constantMin": 0.0,
+      "constantMax": 0.0,
+      "multiplier": 1.0,
+      "keys": [],
+      "keysMin": []
+    },
+    "bursts": [
+      {
+        "time": 0.0,
+        "count": {
+          "mode": "Constant",
+          "constant": 2.0,
+          "constantMin": 0.0,
+          "constantMax": 2.0,
+          "multiplier": 1.0,
+          "keys": [],
+          "keysMin": []
+        },
+        "cycleCount": 1,
+        "repeatInterval": 0.01,
+        "probability": 0.199999988
+      },
+      {
+        "time": 1.0,
+        "count": {
+          "mode": "Constant",
+          "constant": 2.0,
+          "constantMin": 0.0,
+          "constantMax": 2.0,
+          "multiplier": 1.0,
+          "keys": [],
+          "keysMin": []
+        },
+        "cycleCount": 1,
+        "repeatInterval": 0.01,
+        "probability": 0.6
+      },
+      {
+        "time": 2.0,
+        "count": {
+          "mode": "Constant",
+          "constant": 2.0,
+          "constantMin": 0.0,
+          "constantMax": 2.0,
+          "multiplier": 1.0,
+          "keys": [],
+          "keysMin": []
+        },
+        "cycleCount": 1,
+        "repeatInterval": 0.01,
+        "probability": 0.3
+      },
+      {
+        "time": 3.0,
+        "count": {
+          "mode": "Constant",
+          "constant": 2.0,
+          "constantMin": 0.0,
+          "constantMax": 2.0,
+          "multiplier": 1.0,
+          "keys": [],
+          "keysMin": []
+        },
+        "cycleCount": 1,
+        "repeatInterval": 0.01,
+        "probability": 0.100000024
+      },
+      {
+        "time": 4.0,
+        "count": {
+          "mode": "Constant",
+          "constant": 2.0,
+          "constantMin": 0.0,
+          "constantMax": 2.0,
+          "multiplier": 1.0,
+          "keys": [],
+          "keysMin": []
+        },
+        "cycleCount": 1,
+        "repeatInterval": 0.01,
+        "probability": 0.5
+      }
+    ]
+  },
+  "shape": {
+    "enabled": true,
+    "shapeType": "Box",
+    "radius": 1.13,
+    "radiusThickness": 1.0,
+    "radiusMode": "Random",
+    "radiusSpread": 0.0,
+    "angle": 80.0,
+    "arc": 360.0,
+    "arcMode": "Random",
+    "arcSpread": 0.0,
+    "length": 5.0,
+    "boxThickness": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "position": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "rotation": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "scale": [
+      4.54,
+      16.34,
+      10.0
+    ],
+    "alignToDirection": false,
+    "randomDirectionAmount": 0.0,
+    "sphericalDirectionAmount": 0.0,
+    "randomPositionAmount": 0.0,
+    "texture": null,
+    "sprite": null
+  },
+  "modules": {
+    "velocityOverLifetime": {
+      "enabled": false,
+      "x": {
+        "mode": "TwoConstants",
+        "constant": 0.0,
+        "constantMin": 4.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "y": {
+        "mode": "TwoConstants",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "z": {
+        "mode": "TwoConstants",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "space": "Local",
+      "orbitalX": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "orbitalY": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "orbitalZ": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "radial": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "speedModifier": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      }
+    },
+    "limitVelocityOverLifetime": {
+      "enabled": false,
+      "limit": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "limitX": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "limitY": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "limitZ": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "separateAxes": false,
+      "space": "Local",
+      "dampen": 0.2,
+      "drag": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "multiplyDragByParticleSize": true,
+      "multiplyDragByParticleVelocity": true
+    },
+    "forceOverLifetime": {
+      "enabled": false,
+      "x": {
+        "mode": "Constant",
+        "constant": 10.0,
+        "constantMin": 0.0,
+        "constantMax": 10.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "y": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "z": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "space": "World",
+      "randomized": false
+    },
+    "colorOverLifetime": {
+      "enabled": false,
+      "color": {
+        "mode": "Gradient",
+        "keys": {
+          "blend": "Blend",
+          "color": [
+            [
+              0.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          ],
+          "alpha": [
+            [
+              0.0,
+              0.0
+            ],
+            [
+              0.5000076,
+              1.0
+            ],
+            [
+              1.0,
+              0.0
+            ]
+          ]
+        }
+      }
+    },
+    "sizeOverLifetime": {
+      "enabled": false,
+      "size": {
+        "mode": "Curve",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            0.0,
+            -3.2715776,
+            -3.2715776
+          ]
+        ],
+        "keysMin": []
+      },
+      "separateAxes": false,
+      "x": {
+        "mode": "Curve",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [
+          [
+            0.0,
+            1.0,
+            0.0,
+            0.0
+          ],
+          [
+            1.0,
+            0.0,
+            -3.2715776,
+            -3.2715776
+          ]
+        ],
+        "keysMin": []
+      },
+      "y": {
+        "mode": "Curve",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        ],
+        "keysMin": []
+      },
+      "z": {
+        "mode": "Curve",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        ],
+        "keysMin": []
+      }
+    },
+    "rotationOverLifetime": {
+      "enabled": false,
+      "z": {
+        "mode": "Constant",
+        "constant": 0.7853982,
+        "constantMin": 0.0,
+        "constantMax": 0.7853982,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "separateAxes": false,
+      "x": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "y": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      }
+    },
+    "noise": {
+      "enabled": true,
+      "separateAxes": true,
+      "strength": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "strengthX": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "strengthY": {
+        "mode": "Constant",
+        "constant": 2.0,
+        "constantMin": 0.0,
+        "constantMax": 2.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "strengthZ": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "frequency": 0.1,
+      "damping": true,
+      "octaveCount": 1,
+      "octaveMultiplier": 0.5,
+      "octaveScale": 2.0,
+      "quality": "High",
+      "scrollSpeed": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "remapEnabled": false,
+      "remap": {
+        "mode": "Curve",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            0.0
+          ]
+        ],
+        "keysMin": []
+      },
+      "positionAmount": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "rotationAmount": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "sizeAmount": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      }
+    },
+    "textureSheetAnimation": {
+      "enabled": false,
+      "mode": "Grid",
+      "numTilesX": 4,
+      "numTilesY": 2,
+      "animation": "SingleRow",
+      "rowMode": "Random",
+      "rowIndex": 0,
+      "frameOverTime": {
+        "mode": "TwoConstants",
+        "constant": 0.9999,
+        "constantMin": 0.0,
+        "constantMax": 0.9999,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "startFrame": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "cycleCount": 1,
+      "flipU": 0.0,
+      "flipV": 0.0,
+      "sprites": []
+    },
+    "trails": {
+      "enabled": true,
+      "ratio": 1.0,
+      "lifetime": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "minVertexDistance": 0.1,
+      "worldSpace": false,
+      "dieWithParticles": false,
+      "sizeAffectsWidth": true,
+      "sizeAffectsLifetime": false,
+      "inheritParticleColor": true,
+      "colorOverLifetime": {
+        "mode": "Color",
+        "colorMin": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "colorMax": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "widthOverTrail": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "colorOverTrail": {
+        "mode": "Color",
+        "colorMin": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "colorMax": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "mode": "PerParticle",
+      "textureMode": "Stretch",
+      "textureScale": [
+        1.0,
+        1.0
+      ],
+      "ribbonCount": 1,
+      "splitSubEmitterRibbons": false,
+      "attachRibbonsToTransform": false
+    },
+    "subEmitters": {
+      "enabled": false,
+      "emitters": []
+    },
+    "collision": {
+      "enabled": false,
+      "type": "World",
+      "mode": "Collision3D",
+      "dampen": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "bounce": {
+        "mode": "Constant",
+        "constant": 0.0,
+        "constantMin": 0.0,
+        "constantMax": 0.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      },
+      "lifetimeLoss": {
+        "mode": "Constant",
+        "constant": 1.0,
+        "constantMin": 0.0,
+        "constantMax": 1.0,
+        "multiplier": 1.0,
+        "keys": [],
+        "keysMin": []
+      }
+    },
+    "lights": {
+      "enabled": false
+    },
+    "externalForces": {
+      "enabled": false,
+      "multiplier": 1.0
+    }
+  },
+  "renderer": {
+    "enabled": true,
+    "renderMode": "Billboard",
+    "alignment": "View",
+    "sortMode": "None",
+    "sortingLayer": "Default",
+    "sortingOrder": -13,
+    "sortingFudge": 0.0,
+    "minParticleSize": 0.0,
+    "maxParticleSize": 1.0,
+    "pivot": [
+      0.0,
+      2.5,
+      0.0
+    ],
+    "flip": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "lengthScale": 5.0,
+    "velocityScale": 0.01,
+    "freeformStretching": false,
+    "rotateWithStretchDirection": true,
+    "cameraVelocityScale": 0.0,
+    "normalDirection": 1.0,
+    "allowRoll": true,
+    "maskInteraction": "None",
+    "material": {
+      "name": "cfxr hidden",
+      "shader": "Cartoon FX/Remaster/Particle Ubershader",
+      "texture": null,
+      "textureSize": null,
+      "textureMipmaps": null,
+      "textureFilter": null,
+      "textureAniso": null,
+      "textureMipBias": null,
+      "textures": {},
+      "blend": "alpha",
+      "srcBlend": 5.0,
+      "dstBlend": 10.0,
+      "queue": 3000,
+      "keywords": [
+        "_ALPHABLEND_ON",
+        "_ALPHATEST_ON",
+        "_",
+        "_CFXR_DITHERED_SHADOWS_OFF",
+        "_CFXR_OVERLAYBLEND_RGBA",
+        "_CFXR_OVERLAYTEX_OFF"
+      ],
+      "floats": {
+        "_ZWrite": 0.0,
+        "_Cutoff": 1.0
+      },
+      "tiling": [
+        1.0,
+        1.0
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "properties": {
+        "_SrcBlend": 5.0,
+        "_DstBlend": 10.0,
+        "_BlendingType": 0.0,
+        "_ZWrite": 0.0,
+        "_UseAlphaClip": 1.0,
+        "_Cutoff": 1.0,
+        "_UseSP": 0.0,
+        "_SoftParticlesFadeDistanceNear": 0.0,
+        "_SoftParticlesFadeDistanceFar": 1.0,
+        "_UseEF": 0.0,
+        "_EdgeFadePow": 1.0,
+        "_UseDissolve": 0.0,
+        "_DissolveSmooth": 0.1,
+        "_InvertDissolveTex": 0.0,
+        "_DoubleDissolve": 0.0,
+        "_UseDissolveOffsetUV": 0.0,
+        "_DissolveScroll": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "_UseUVDistortion": 0.0,
+        "_DistortScrolling": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "_UseUV2Distortion": 0.0,
+        "_Distort": 0.1,
+        "_FadeAlongU": 0.0,
+        "_UVDistortionAdd": 0.0,
+        "_SingleChannel": 0.0,
+        "_CFXR_OVERLAYTEX": 0.0,
+        "_CFXR_OVERLAYBLEND": 0.0,
+        "_OverlayTex_Scroll": [
+          0.1,
+          0.1,
+          1.0,
+          1.0
+        ],
+        "_UseFB": 0.0,
+        "_UseSecondColor": 0.0,
+        "_SecondColorSmooth": 0.2,
+        "_UseFontColor": 0.0,
+        "_HdrMultiply": 0.0,
+        "_UseLighting": 0.0,
+        "_DirectLightingRamp": 1.0,
+        "_UseNormalMap": 0.0,
+        "_BumpScale": 1.0,
+        "_UseEmission": 0.0,
+        "_UseLightingWorldPosOffset": 0.0,
+        "_LightingWorldPosStrength": 0.2,
+        "_UseBackLighting": 0.0,
+        "_DirLightScreenAtten": 1.0,
+        "_BacklightTransmittance": 1.0,
+        "_IndirectLightingMix": 0.5,
+        "_ShadowColor": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "_CFXR_DITHERED_SHADOWS": 0.0,
+        "_ShadowStrength": 1.0
+      },
+      "textureInfo": {}
+    },
+    "trailMaterial": {
+      "name": "cfxr stretch smoke fume blur ab",
+      "shader": "Cartoon FX/Remaster/Particle Ubershader",
+      "texture": "cfxr stretch smoke fume",
+      "textureSize": [
+        64,
+        16
+      ],
+      "textureMipmaps": 7,
+      "textureFilter": "Bilinear",
+      "textureAniso": 1,
+      "textureMipBias": 0.0,
+      "textures": {
+        "_MainTex": "cfxr stretch smoke fume"
+      },
+      "blend": "alpha",
+      "srcBlend": 5.0,
+      "dstBlend": 10.0,
+      "queue": 3000,
+      "keywords": [
+        "_ALPHABLEND_ON",
+        "_CFXR_DITHERED_SHADOWS_ON",
+        "_FADING_ON",
+        "_",
+        "_CFXR_OVERLAYBLEND_RGBA",
+        "_CFXR_OVERLAYTEX_OFF",
+        "_CFXR_SINGLE_CHANNEL"
+      ],
+      "floats": {
+        "_ZWrite": 0.0,
+        "_Cutoff": 0.1
+      },
+      "tiling": [
+        1.0,
+        1.0
+      ],
+      "offset": [
+        0.0,
+        0.0
+      ],
+      "properties": {
+        "_SrcBlend": 5.0,
+        "_DstBlend": 10.0,
+        "_BlendingType": 0.0,
+        "_ZWrite": 0.0,
+        "_UseAlphaClip": 0.0,
+        "_Cutoff": 0.1,
+        "_UseSP": 1.0,
+        "_SoftParticlesFadeDistanceNear": 0.0,
+        "_SoftParticlesFadeDistanceFar": 1.0,
+        "_UseEF": 0.0,
+        "_EdgeFadePow": 1.0,
+        "_UseDissolve": 0.0,
+        "_DissolveSmooth": 0.1,
+        "_InvertDissolveTex": 0.0,
+        "_DoubleDissolve": 0.0,
+        "_UseDissolveOffsetUV": 0.0,
+        "_DissolveScroll": [
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "_UseUVDistortion": 0.0,
+        "_DistortScrolling": [
+          0.0,
+          0.0,
+          1.0,
+          1.0
+        ],
+        "_UseUV2Distortion": 0.0,
+        "_Distort": 0.1,
+        "_FadeAlongU": 0.0,
+        "_UVDistortionAdd": 0.0,
+        "_SingleChannel": 1.0,
+        "_CFXR_OVERLAYTEX": 0.0,
+        "_CFXR_OVERLAYBLEND": 0.0,
+        "_OverlayTex_Scroll": [
+          0.1,
+          0.1,
+          1.0,
+          1.0
+        ],
+        "_UseFB": 0.0,
+        "_UseSecondColor": 0.0,
+        "_SecondColorSmooth": 0.2,
+        "_UseFontColor": 0.0,
+        "_HdrMultiply": 0.0,
+        "_UseLighting": 0.0,
+        "_DirectLightingRamp": 1.0,
+        "_UseNormalMap": 0.0,
+        "_BumpScale": 1.0,
+        "_UseEmission": 0.0,
+        "_UseLightingWorldPosOffset": 0.0,
+        "_LightingWorldPosStrength": 0.2,
+        "_UseBackLighting": 0.0,
+        "_DirLightScreenAtten": 1.0,
+        "_BacklightTransmittance": 1.0,
+        "_IndirectLightingMix": 0.5,
+        "_ShadowColor": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "_CFXR_DITHERED_SHADOWS": 1.0,
+        "_ShadowStrength": 0.5
+      },
+      "textureInfo": {
+        "_MainTex": {
+          "name": "cfxr stretch smoke fume",
+          "size": [
+            64,
+            16
+          ],
+          "filter": "Bilinear",
+          "mipmaps": 7,
+          "wrap": "Clamp"
+        }
+      }
+    }
+  },
+  "weather": {
+    "form": "Inside",
+    "kind": "Snow",
+    "position": [
+      -16.6972,
+      -0.256939471,
+      10.0
+    ],
+    "camera": [
+      0.0,
+      0.0,
+      -10.0
+    ],
+    "cameraOrthographicSize": 5.4
+  }
+}

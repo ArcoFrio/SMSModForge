@@ -52,7 +52,11 @@ public sealed class NavigatorButtonViewModel : ObservableObject
 
         Conditions = new ObservableCollection<NodeConditionViewModel>(
             model.Conditions.Select(c => new NodeConditionViewModel(c, RemoveCondition)));
+        ConditionsClip = new ConditionClip(() => Model.Conditions, Conditions, c => new NodeConditionViewModel(c, RemoveCondition));
     }
+
+    /// <summary>Copy, paste and overwrite for the conditions, as every condition list has them (2.0.0).</summary>
+    public ConditionClip ConditionsClip { get; }
 
     /// <summary>Removes this row from its parent navigator-button list.</summary>
     public RelayCommand RemoveCommand { get; }
@@ -108,7 +112,7 @@ public sealed class NavigatorButtonViewModel : ObservableObject
             return r.Kind switch
             {
                 PlaceTargetKind.Vanilla => Loc.F("target.arrow.vanilla", "name", VanillaPlaces.FindByGoName(r.Key)?.DisplayName ?? r.Key, "id", r.Key),
-                PlaceTargetKind.Self    => Loc.F("target.arrow.thisPack", "id", r.Key),
+                PlaceTargetKind.Self    => Loc.F("target.arrow.inPack", "pack", OptionGroups.PackName, "id", r.Key),
                 PlaceTargetKind.Pack    => Loc.F("target.arrow.otherPack", "pack", r.PackId, "id", r.Key),
                 _                       => Target,
             };

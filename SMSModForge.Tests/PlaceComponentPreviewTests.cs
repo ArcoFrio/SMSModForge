@@ -20,9 +20,14 @@ namespace SMSModForge.Tests;
 /// <summary>
 /// What components do, played in the place preview (after 1.10.0, the author: "for the components that show something
 /// visually, would we be able to see what they do in real time? Including live preview when changing parameters").
-/// One place with one object per component, read off the drawn elements at chosen moments: a fade in rising to its
-/// target after its delay, a fade out falling and its object switching off, a blink low then high, one child at a
-/// time on under a RandomChildActivator and a CinemaSpriteChanger (the pick changing), a ConcertLightSwing turning
+/// One place with one object per component, read off the drawn elements at chosen moments: a fade in and a fade out
+/// drawn still (the author, after 1.10.1: "one thing that's not very nice is the preview for fade in/out components.
+/// Can we blacklist their previews?" - replayed every few seconds, they blinked in and out): the fade in at its
+/// target, a hidden one that starts switched off drawn as a plain object of that alpha is, the fade out at its own
+/// alpha with its child on; every child of a RandomChildActivator drawn, never one at a time (the author, the same
+/// day: "just blacklist it too. It's very annoying to not be able to see what I'm trying to edit" - a new pick every
+/// three seconds took an NPC's poses away while they were worked on); a blink low then high, one child at a time on
+/// under a CinemaSpriteChanger (the pick changing, as the game changes it), a ConcertLightSwing turning
 /// from its smallest angle to its largest, a CarInteriorShake moving only once told to start, a RandomSpriteBlender's
 /// children fading about; and a setting typed in the component's row shown at once. The moments these are held to
 /// are the game's (InGameSuiteTests.S25).
@@ -82,6 +87,16 @@ public sealed class PlaceComponentPreviewTests : IDisposable
         place.GameObjects.Add(Thing("FadeIn", -6, 3, new ComponentDef { Type = PackComponentType.FadeInSprite, StartDelay = 0.5f, FadeDuration = 1f, TargetAlpha = 0.8f }));
         place.GameObjects.Add(Thing("FadeOut", -4, 3, new ComponentDef { Type = PackComponentType.FadeOutSprite, StartDelay = 0f, Duration = 1f, DeactivateOnComplete = true }));
         place.GameObjects[^1].Children.Add(Thing("FadeOutChild", 0, 1));
+        // As the Androids pack's SecretBeachPortal: hidden (alpha 0), off until a dialogue switches it on, faded in then.
+        var portal = Thing("Portal", 6, 3, new ComponentDef { Type = PackComponentType.FadeInSprite, StartDelay = 0f, FadeDuration = 1f, TargetAlpha = 0.8f });
+        portal.StartAlpha = 0f;
+        portal.StartActive = false;
+        place.GameObjects.Add(portal);
+        // Control: an object off at the start with that alpha of its own and nothing to fade it.
+        var parked = Thing("Parked", 6, -2);
+        parked.StartAlpha = 0.8f;
+        parked.StartActive = false;
+        place.GameObjects.Add(parked);
         place.GameObjects.Add(Thing("Blink", -2, 3, new ComponentDef { Type = PackComponentType.BlinkingSprite, BlinkInterval = 0.5f, MinAlpha = 0.2f, MaxAlpha = 0.9f }));
         var picker = Thing("Picker", 0, 3, new ComponentDef { Type = PackComponentType.RandomChildActivator });
         for (int i = 0; i < 3; i++) picker.Children.Add(Thing("Pick" + i, i, 0));
@@ -128,36 +143,39 @@ public sealed class PlaceComponentPreviewTests : IDisposable
                 }
                 _out.WriteLine($"{preview.AnimatedElements} elements played");
 
-                // Fade in: nothing until its delay, half its target half way, its target after.
-                At(0.25); double fi0 = Shown("FadeIn");
-                At(1.0); double fi1 = Shown("FadeIn");
-                At(2.0); double fi2 = Shown("FadeIn");
-                _out.WriteLine($"fade in: {fi0:0.##} {fi1:0.##} {fi2:0.##}");
-                Assert.Equal(0, fi0, 2); Assert.Equal(0.4, fi1, 2); Assert.Equal(0.8, fi2, 2);
-                // Fade out: half at half its time, then switched off - its child with it.
-                At(0.5); double fo0 = Shown("FadeOut"); bool childOn = Shown("FadeOutChild") > 0.9;
-                At(1.2); double fo1 = Shown("FadeOut"), child1 = Shown("FadeOutChild");
-                _out.WriteLine($"fade out: {fo0:0.##} then {fo1:0.##}, its child {child1:0.##}");
-                Assert.Equal(0.5, fo0, 2); Assert.True(childOn, "the fading object's child is off before the fade ends");
-                Assert.Equal(0, fo1, 2);
-                Assert.True(child1 < 0.5, "switched off, the fading object's child is still drawn as on");
+                // Fade in: still, at its target, before its delay, half way through and after.
+                var fadeIn = new[] { 0.25, 1.0, 2.0, 3.5 }.Select(t => { At(t); return Shown("FadeIn"); }).ToList();
+                _out.WriteLine("fade in: " + string.Join(" ", fadeIn.Select(v => v.ToString("0.##"))));
+                Assert.All(fadeIn, v => Assert.Equal(0.8, v, 2));
+                // Fade out: still, at its own alpha, never switched off - its child on with it.
+                var fadeOut = new[] { 0.5, 1.2, 2.0, 3.0 }.Select(t => { At(t); return (Shown("FadeOut"), Shown("FadeOutChild")); }).ToList();
+                _out.WriteLine("fade out, its child: " + string.Join(" ", fadeOut.Select(v => $"{v.Item1:0.##}/{v.Item2:0.##}")));
+                Assert.All(fadeOut, v => { Assert.Equal(1, v.Item1, 2); Assert.Equal(1, v.Item2, 2); });
+                // The hidden fade in that starts off: drawn as the plain object of its target alpha that starts off is.
+                var portalShown = new[] { 0.25, 2.0 }.Select(t => { At(t); return (Shown("Portal"), Shown("Parked")); }).ToList();
+                _out.WriteLine("portal / parked: " + string.Join(" ", portalShown.Select(v => $"{v.Item1:0.##}/{v.Item2:0.##}")));
+                Assert.All(portalShown, v => { Assert.True(v.Item2 > 0.05, "control: the parked object is not drawn"); Assert.Equal(v.Item2, v.Item1, 2); });
                 // Blink: low first, high after an interval.
                 At(0.25); double b0 = Shown("Blink"); At(0.75); double b1 = Shown("Blink");
                 Assert.Equal(0.2, b0, 2); Assert.Equal(0.9, b1, 2);
-                // One child at a time, and the pick changing.
-                foreach (var (parent, prefix, step) in new[] { ("Picker", "Pick", 3.0), ("Cinema", "Frame", 0.5) })
+                // A RandomChildActivator is not played: every child drawn, at every moment.
+                for (int k = 0; k < 12; k++)
                 {
-                    var picks = new HashSet<int>();
-                    for (int k = 0; k < 12; k++)
-                    {
-                        At(k * step + 0.01);
-                        var on = Enumerable.Range(0, 3).Where(i => Shown(prefix + i) > 0.9).ToList();
-                        Assert.True(on.Count == 1, $"{parent}: {on.Count} children fully on at {k * step:0.##} s");
-                        picks.Add(on[0]);
-                    }
-                    _out.WriteLine($"{parent}: picked {string.Join(",", picks)} over twelve turns");
-                    Assert.True(picks.Count >= 2, $"{parent}: always the same child");
+                    At(k * 3.0 + 0.01);
+                    var on = Enumerable.Range(0, 3).Where(i => Shown("Pick" + i) > 0.9).ToList();
+                    Assert.True(on.Count == 3, $"Picker: {on.Count} of its 3 children fully on at {k * 3.0:0.##} s");
                 }
+                // Control: the game's CinemaSpriteChanger still plays - one child at a time, the pick changing.
+                var picks = new HashSet<int>();
+                for (int k = 0; k < 12; k++)
+                {
+                    At(k * 0.5 + 0.01);
+                    var on = Enumerable.Range(0, 3).Where(i => Shown("Frame" + i) > 0.9).ToList();
+                    Assert.True(on.Count == 1, $"Cinema: {on.Count} children fully on at {k * 0.5:0.##} s");
+                    picks.Add(on[0]);
+                }
+                _out.WriteLine($"Cinema: picked {string.Join(",", picks)} over twelve turns");
+                Assert.True(picks.Count >= 2, "Cinema: always the same child");
                 // The swing: its smallest angle at the start, its largest a half swing later (speed 0.5: a second).
                 At(0); double s0 = Drawn("Swing").Angle; At(1); double s1 = Drawn("Swing").Angle;
                 _out.WriteLine($"swing: {s0:0.#} then {s1:0.#} degrees on the canvas");
@@ -174,11 +192,11 @@ public sealed class PlaceComponentPreviewTests : IDisposable
                 _out.WriteLine("blender's child: " + string.Join(" ", blended.Select(v => v.ToString("0.##"))));
                 Assert.True(blended.Max() - blended.Min() > 0.3, "the blender's child does not fade about");
 
-                // Live: the fade in's target typed in its row shows at once.
+                // Live: the fade in's target typed in its row shows at once - still, before its delay too.
                 var row = vm.SelectedPlace!.GameObjects.Single(g => g.Name == "FadeIn").Components.Single();
                 row.TargetAlpha = 0.3f;
                 Settle(window);
-                At(2.0);
+                At(0.1);
                 double typed = Shown("FadeIn");
                 _out.WriteLine($"the fade in's target typed as 0.3: drawn {typed:0.##}");
                 Assert.Equal(0.3, typed, 2);

@@ -93,6 +93,7 @@ internal sealed class VariableValues
                 Write(Get(p, "name"), Get(p, "value"), IsGameVariable(p, "valueSource"));
                 break;
             case NodeActionTypes.IncrementVariable:
+            case NodeActionTypes.ChangeVariable:
             case NodeActionTypes.CountList:
                 OpenNamed(Get(p, "name"));
                 break;

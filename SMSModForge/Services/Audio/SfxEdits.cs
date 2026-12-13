@@ -117,7 +117,7 @@ public static class SfxEdits
         foreach (var s in pack.Sfx)
         {
             var x = s;
-            yield return new Sound { Key = x.Key, Edit = x.Edit, Path = () => x.AudioPath, SetPath = v => x.AudioPath = v, Variants = true };
+            yield return new Sound { Key = x.Key, Edit = x.Edit, Path = () => x.AudioPath, SetPath = v => x.AudioPath = v, Variants = x.Changes == null };
         }
         foreach (var m in pack.Music)
         {

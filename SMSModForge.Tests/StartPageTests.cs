@@ -112,6 +112,13 @@ public sealed class StartPageTests : IDisposable
     private static Rect OnWindow(FrameworkElement e, Window w)
         => e.TransformToAncestor(w).TransformBounds(new Rect(0, 0, e.ActualWidth, e.ActualHeight));
 
+    /// <summary>The mean of a pixel's red, green and blue in a BGRA picture.</summary>
+    private static double Brightness(byte[] px, int width, int x, int y)
+    {
+        int i = (y * width + x) * 4;
+        return (px[i] + px[i + 1] + px[i + 2]) / 3.0;
+    }
+
     [Fact]
     public void WithNoPackOpenThereIsTheStartPageAndNothingOfTheTabs()
     {
@@ -156,6 +163,129 @@ public sealed class StartPageTests : IDisposable
             Assert.False(((FrameworkElement)window.FindName("StartPage")).IsVisible);
             Assert.True(((FrameworkElement)window.FindName("MainTabs")).IsVisible);
         });
+    }
+
+    /// <summary>
+    /// ModForge's logo (2026-12-08) heads the start page, drawn whole: the star's pink, the outline's navy and the white
+    /// rim are all there, and every side of its picture is clear, so nothing of it is cut. The control: the empty
+    /// page round it has none of the star's pink.
+    /// </summary>
+    [Fact]
+    public void TheStartPageIsHeadedByTheLogoDrawnWhole()
+    {
+        AsAPersonStartsIt(window =>
+        {
+            var start = (FrameworkElement)window.FindName("StartPage");
+            window.UpdateLayout();
+            var logo = (Image)start.FindName("StartLogo");
+            Assert.True(logo.IsVisible, "the logo is not shown");
+            var title = start.FindName("StartNewButton") as FrameworkElement;
+            Assert.True(OnWindow(logo, window).Bottom <= OnWindow(title!, window).Top, "the logo is not above the buttons");
+
+            // An Image whose picture did not load is drawn 0 wide whatever its Width says (the first run: its address
+            // named no assembly, which the editor finds and the harness did not).
+            Assert.True(logo.ActualWidth > 0 && logo.ActualHeight > 0, "the logo's picture did not load");
+            // The window as drawn, once, and the logo's square read out of it. Not RenderTargetBitmap.Render(logo):
+            // that draws an element at its own place in its parent, so a 96 px bitmap of it held nothing (the
+            // second run: the logo loaded and read as empty).
+            var root = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
+            int W = (int)Math.Ceiling(root.ActualWidth), H = (int)Math.Ceiling(root.ActualHeight);
+            var shot = new System.Windows.Media.Imaging.RenderTargetBitmap(W, H, 96, 96, PixelFormats.Pbgra32);
+            shot.Render(root);
+            var all = new byte[W * H * 4];
+            shot.CopyPixels(all, W * 4, 0);
+            var at = logo.TransformToAncestor(root).TransformBounds(new Rect(0, 0, logo.ActualWidth, logo.ActualHeight));
+            int x0 = (int)Math.Round(at.Left), y0 = (int)Math.Round(at.Top), w = (int)Math.Round(at.Width), h = (int)Math.Round(at.Height);
+            Assert.True(x0 > w && x0 + 2 * w < W && y0 >= 0 && y0 + h <= H, $"the logo at {at} is not inside the window {W}x{H} with room beside it");
+            if (Environment.GetEnvironmentVariable("SMSMODFORGE_SHOT_DIR") is { Length: > 0 } shots)
+            {
+                Directory.CreateDirectory(shots);
+                var png = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                png.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(shot));
+                using var f = File.Create(Path.Combine(shots, $"start-page-{Environment.GetEnvironmentVariable("SMSMODFORGE_TEST_THEME") ?? "Light"}.png"));
+                png.Save(f);
+            }
+
+            (int Pink, int Navy, int White) Count(int left)
+            {
+                int pink = 0, navy = 0, white = 0;
+                for (int y = y0; y < y0 + h; y++)
+                    for (int x = left; x < left + w; x++)
+                    {
+                        int i = (y * W + x) * 4;
+                        byte b = all[i], g = all[i + 1], r = all[i + 2];
+                        if (r > 180 && g < 110 && b > 110) pink++;      // the star's lit pink and its magenta
+                        else if (r < 50 && g < 50 && b > 60 && b < 110) navy++;
+                        else if (r > 245 && g > 245 && b > 245) white++;
+                    }
+                return (pink, navy, white);
+            }
+            var (pinkOn, navyOn, whiteOn) = Count(x0);
+            _out.WriteLine($"logo {w}x{h} at {at}: pink {pinkOn}, navy {navyOn}, white {whiteOn}");
+            Assert.True(pinkOn > w * h / 60, "the star's pink is missing");
+            Assert.True(navyOn > w * h / 40, "the navy outline is missing");
+            Assert.True(whiteOn > w * h / 80 || Brightness(all, W, x0 - 4, y0 + h / 2) > 235,
+                        "the white rim is missing");   // on a white page the rim is the page's own white
+
+            // Drawn whole: the logo's picture has a clear edge all round, so the Image shows it uncut.
+            var src = (System.Windows.Media.Imaging.BitmapSource)logo.Source;
+            var conv = new System.Windows.Media.Imaging.FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+            int sw = conv.PixelWidth, sh = conv.PixelHeight;
+            var sp = new byte[sw * sh * 4];
+            conv.CopyPixels(sp, sw * 4, 0);
+            int edge = 0;
+            for (int k = 0; k < sw; k++)
+                edge += (sp[k * 4 + 3] > 0 ? 1 : 0) + (sp[((sh - 1) * sw + k) * 4 + 3] > 0 ? 1 : 0);
+            for (int k = 0; k < sh; k++)
+                edge += (sp[(k * sw) * 4 + 3] > 0 ? 1 : 0) + (sp[(k * sw + sw - 1) * 4 + 3] > 0 ? 1 : 0);
+            Assert.Equal(0, edge);
+
+            // The control: the page beside the logo, as wide, has none of the star's pink.
+            Assert.Equal(0, Count(x0 - w - 8).Pink);
+            Assert.Equal(0, Count(x0 + w + 8).Pink);
+        });
+    }
+
+    /// <summary>
+    /// The editor's icon holds every size Windows asks for, the small ones drawn for their size (no sparks, thicker
+    /// lines) rather than shrunk, and nothing touching an edge. The control: the 16 px frame is not the 256 px one
+    /// shrunk.
+    /// </summary>
+    [Fact]
+    public void TheIconHoldsEverySizeDrawnForItWithNothingCut()
+    {
+        string ico = Path.Combine(GameRun.RepoRoot(), "SMSModForge", "Resources", "SMSModForge.ico");
+        using var fs = File.OpenRead(ico);
+        var frames = new System.Windows.Media.Imaging.IconBitmapDecoder(fs, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                                                                        System.Windows.Media.Imaging.BitmapCacheOption.OnLoad).Frames;
+        var sizes = frames.Select(f => f.PixelWidth).OrderBy(s => s).ToList();
+        _out.WriteLine("sizes: " + string.Join(", ", sizes));
+        Assert.Equal(new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 }, sizes);
+
+        byte[] Pixels(System.Windows.Media.Imaging.BitmapSource f)
+        {
+            var c = new System.Windows.Media.Imaging.FormatConvertedBitmap(f, PixelFormats.Bgra32, null, 0);
+            var p = new byte[c.PixelWidth * c.PixelHeight * 4];
+            c.CopyPixels(p, c.PixelWidth * 4, 0);
+            return p;
+        }
+        foreach (var f in frames)
+        {
+            int s = f.PixelWidth;
+            var p = Pixels(f);
+            for (int k = 0; k < s; k++)
+                foreach (int i in new[] { k * 4, ((s - 1) * s + k) * 4, (k * s) * 4, (k * s + s - 1) * 4 })
+                    Assert.True(p[i + 3] == 0, $"the {s} px icon touches its edge");
+        }
+
+        // The control: 256 shrunk to 16 is another picture than the 16 drawn for it.
+        var big = frames.Single(f => f.PixelWidth == 256);
+        var shrunk = new System.Windows.Media.Imaging.TransformedBitmap(big, new ScaleTransform(16.0 / 256, 16.0 / 256));
+        var a = Pixels(shrunk);
+        var b = Pixels(frames.Single(f => f.PixelWidth == 16));
+        int differ = 0;
+        for (int i = 0; i < a.Length; i++) if (Math.Abs(a[i] - b[i]) > 40) differ++;
+        Assert.True(differ > 40, $"the 16 px icon is the big one shrunk ({differ} values differ)");
     }
 
     [Fact]

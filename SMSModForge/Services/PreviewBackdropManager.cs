@@ -54,23 +54,23 @@ public sealed class PreviewBackdropDef : ObservableObject
         set { _isCurrent = value; OnPropertyChanged(); }
     }
 
-    private Task<BackdropScene?>? _loading;
+    private Task<(BackdropScene, BackdropScene)?>? _loading;
 
-    /// <summary>The backdrop placed for the preview, null while it loads (in the
-    /// background, the first time it is asked for), if it is none, or if its
-    /// files are missing. Its fake GI comes once made (<see cref="BackdropScene.Gi"/>).</summary>
-    internal BackdropScene? Scene
+    private (BackdropScene square, BackdropScene bust)? Loaded
     {
         get
         {
             if (IsNone) return null;
-            _loading ??= Task.Run(() =>
+            _loading ??= Task.Run<(BackdropScene, BackdropScene)?>(() =>
             {
                 try
                 {
-                    var scene = new BackdropScene(PreviewBackdrop.Load(Path.Combine(PreviewBackdrop.ShippedFolder, Name)));
+                    var backdrop = PreviewBackdrop.Load(Path.Combine(PreviewBackdrop.ShippedFolder, Name));
+                    var scene = new BackdropScene(backdrop);
                     scene.Prepare();
-                    return scene;
+                    var bust = new BackdropScene(backdrop, BackdropScene.BustMargin);
+                    bust.Prepare();
+                    return (scene, bust);
                 }
                 catch (Exception) { return null; }   // a missing backdrop draws the bust alone
             });
@@ -78,8 +78,22 @@ public sealed class PreviewBackdropDef : ObservableObject
         }
     }
 
+    /// <summary>The backdrop placed for the preview, null while it loads (in the
+    /// background, the first time it is asked for), if it is none, or if its
+    /// files are missing. Its fake GI comes once made (<see cref="BackdropScene.Gi"/>).
+    /// The bust's own square around it: an NPC's frame, and the place look's.</summary>
+    internal BackdropScene? Scene => Loaded?.square;
+
+    /// <summary>As <see cref="Scene"/>, the frame the bust preview draws: wider than the bust by
+    /// <see cref="BackdropScene.BustMargin"/> each side (after 1.10.1), so what its jiggle carries past its art's
+    /// sides shows.</summary>
+    internal BackdropScene? BustScene => Loaded?.bust;
+
     /// <summary>For tests: the scene, waited for.</summary>
-    internal BackdropScene? SceneWaited() { _ = Scene; return _loading?.GetAwaiter().GetResult(); }
+    internal BackdropScene? SceneWaited() { _ = Loaded; return _loading?.GetAwaiter().GetResult()?.Item1; }
+
+    /// <summary>For tests: the bust's scene, waited for.</summary>
+    internal BackdropScene? BustSceneWaited() { _ = Loaded; return _loading?.GetAwaiter().GetResult()?.Item2; }
 }
 
 public static class PreviewBackdropManager

@@ -25,7 +25,7 @@ internal static class UndoCrawlPack
         var pack = InGameSuitePacks.Story.Make(folder);
         foreach (var other in new[]
                  {
-                     InGameSuitePacks.World.Make(folder), InGameSuitePacks.Quests.Make(), InGameSuitePacks.Rules.Make(),
+                     InGameSuitePacks.World.Make(folder), InGameSuitePacks.Quests.Make(), InGameSuitePacks.Rules.Make(), InGameSuitePacks.Steps.Make(folder),
                      InGameSuitePacks.Talk.Make(folder), InGameSuitePacks.Looks.Make(folder), InGameSuitePacks.Saving.Make(),
                      InGameSuitePacks.Effects.Make(folder),
                      InGameCheckPacksTests.GameCheck(folder),
@@ -44,7 +44,12 @@ internal static class UndoCrawlPack
             folders.Add(apart);
         }
         if (pack.Places.Count > 0)
+        {
             pack.Places[0].GameObjects.Add(new GameObjectDef { Name = "Lamp", X = 2, Y = 1, Light = new LightDef { Strength = 0.8f, Color = "#FFCC88" } });
+            // A weather, so the place preview shows its weather button and the walk meets it (Task 9a of the ambience
+            // plan): a way of looking, which must come out "not an edit of the pack".
+            pack.Places[0].WeatherType = WeatherType.Outside;
+        }
         return pack;
     }
 
@@ -303,6 +308,14 @@ public sealed class UndoEveryControl_PlacesTests : UndoEveryControlBase
             int b = i;
             crawl.Explore(MainTab.MapButtons, "map button " + b, () => vm.SelectedMapButton = vm.MapButtons[b]);
         }
+        // The map's own look (2.0.0) is the first card, open above the buttons': walked with the tab. So are the
+        // game's own buttons under them; each the pack changes shows what its kind has - a place's, a district's, one
+        // the game locks - and is gone to in turn, as the map goes to it.
+        for (int i = 0; i < vm.GameMapChanges.Count; i++)
+        {
+            int b = i;
+            crawl.Explore(MainTab.MapButtons, "game map button " + vm.GameMapChanges[b].Model.Source, () => vm.SelectedGameMapButton = vm.GameMapChanges[b]);
+        }
     });
 }
 
@@ -433,6 +446,11 @@ public sealed class UndoEveryControl_QuestsVariablesAndRulesTests : UndoEveryCon
         {
             int r = i;
             crawl.Explore(MainTab.Integration, "rule " + r, () => vm.SelectedIntegrationRule = vm.IntegrationRules[r]);
+        }
+        for (int i = 0; i < Math.Min(vm.ActionSets.Count, 2); i++)
+        {
+            int s = i;
+            crawl.Explore(MainTab.Integration, "set " + s, () => vm.SelectedActionSet = vm.ActionSets[s]);
         }
         // Every type an action or a condition can be, on a row of its own, so each one's fields are on the page.
         int with = Enumerable.Range(0, vm.IntegrationRules.Count).FirstOrDefault(k => vm.IntegrationRules[k].Actions.Count > 0 && vm.IntegrationRules[k].Conditions.Count > 0, -1);

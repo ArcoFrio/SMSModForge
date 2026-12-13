@@ -242,7 +242,7 @@ public sealed class NpcPreview : Grid
         _framed = null;
         _outW = _outH = 0;
         // A first output, so the render loop starts (resized to the NPC's size there).
-        EnsureAlone(1, 1);
+        EnsureAlone(1, 1, 1, 1);
 
         ShowPlaceholder(false);
         Relayout();
@@ -267,16 +267,38 @@ public sealed class NpcPreview : Grid
     }
 
     /// <summary>The alone output at <paramref name="w"/> x <paramref name="h"/>
-    /// (the NPC's size in the frame), its blink at the same grid.</summary>
-    private void EnsureAlone(int w, int h)
+    /// (the NPC's size in the frame, and the strips past its art), its blink at its art's grid
+    /// (<paramref name="artW"/> x <paramref name="artH"/>).</summary>
+    private void EnsureAlone(int w, int h, int artW, int artH)
     {
-        if (_bodyOutput != null && _outW == w && _outH == h) return;
-        _outW = w; _outH = h;
+        if (_bodyOutput != null && _outW == w && _outH == h && _blinkAt == (artW, artH)) return;
+        _outW = w; _outH = h; _blinkAt = (artW, artH);
         _bodyOutput = new byte[w * h * 4];
         _bodyBitmap = new WriteableBitmap(w, h, 96, 96, PixelFormats.Pbgra32, null);
-        _blinkTex = _blinkAbs != null ? BustComposer.LoadPngAt(_blinkAbs, w, h) : null;
+        _blinkTex = _blinkAbs != null ? BustComposer.LoadPngAt(_blinkAbs, artW, artH) : null;
         if (_framed == false) _body.Source = _bodyBitmap;
     }
+
+    private (int W, int H) _blinkAt;
+    private Shared.EdgeStrips? _strips;
+    private (byte[]? Art, float Strength, float Noise) _stripsFor;
+
+    /// <summary>The NPC's strips past its art's edges for its jiggle now (Shared/PastTheEdgeRule); null for none.</summary>
+    private Shared.EdgeStrips? StripsFor(SMSModForge.Model.JiggleParams jiggle)
+    {
+        if (_base == null) return null;
+        var key = (_base, jiggle.Strength, jiggle.NoiseStrength);
+        if (!ReferenceEquals(_stripsFor.Art, _base) || _stripsFor.Strength != key.Strength || _stripsFor.Noise != key.NoiseStrength)
+        {
+            var strips = JiggleShader.StripsOf(_base, _srcW, _srcH, jiggle);
+            _strips = strips.Count > 0 ? strips : null;
+            _stripsFor = key;
+        }
+        return _strips;
+    }
+
+    /// <summary>The strips past the NPC's art the preview draws now - for tests.</summary>
+    internal Shared.EdgeStrips? Strips => _strips;
 
     /// <summary>The NPC alone, where it stands over a backdrop, nothing behind it.</summary>
     private void LayoutAlone(float left, float bottom)
@@ -410,8 +432,15 @@ public sealed class NpcPreview : Grid
             RenderOverBackdrop(scene, backdropDef, _base, maskSnap, jiggle, tint, time, blink != null, rect);
             return;
         }
-        EnsureAlone(Math.Max(1, (int)Math.Round(rect.width)), Math.Max(1, (int)Math.Round(rect.height)));
-        ShowFramed(false, rect.left, rect.bottom);
+        // Its art, and the strips past it where the game draws what the jiggle carries out (after 1.10.1,
+        // Shared/PastTheEdgeRule): the picture as much bigger, moved back by as much, the art where it was.
+        int artW = Math.Max(1, (int)Math.Round(rect.width)), artH = Math.Max(1, (int)Math.Round(rect.height));
+        var strips = StripsFor(jiggle);
+        int fullW = strips == null ? artW : (int)Math.Round(artW * (double)(_srcW + 2 * strips.ReachX) / _srcW);
+        int fullH = strips == null ? artH : (int)Math.Round(artH * (double)(_srcH + 2 * strips.ReachY) / _srcH);
+        int artLeft = (fullW - artW) / 2, artTop = (fullH - artH) / 2;
+        EnsureAlone(fullW, fullH, artW, artH);
+        ShowFramed(false, rect.left - artLeft, rect.bottom - (fullH - artH - artTop));
         var dropsAlone = WetDropsNow(null, backdropDef, rect, time, null);
         DropsDrawn = dropsAlone?.Count ?? 0;
         ShowDropsAlone(dropsAlone);
@@ -431,10 +460,10 @@ public sealed class NpcPreview : Grid
                 // pixels (ow×oh). On the graphics card when that draws the
                 // previews (the game's own program).
                 var card = useCard ? (_gpuAlone ??= Rendering.Gpu.GpuAlone.TryCreate()) : null;
-                if (card != null) card.Draw(baseSnap, maskSnap, sw, sh, jiggle, tint, time, output, ow, oh, sampling);
-                else JiggleShader.Render(baseSnap, maskSnap, sw, sh, jiggle, tint, time, output, ow, oh, sampling);
+                if (card != null) card.Draw(baseSnap, maskSnap, sw, sh, jiggle, tint, time, output, ow, oh, sampling, past: strips);
+                else JiggleShader.Render(baseSnap, maskSnap, sw, sh, jiggle, tint, time, output, ow, oh, sampling, strips);
                 DrewOnCard = card != null;
-                if (blink != null) BustComposer.CompositeSame(output, blink, ow, oh);
+                if (blink != null) BustComposer.CompositeAt(output, ow, oh, blink, artW, artH, artLeft, artTop);
             })
             .ContinueWith(t =>
             {
@@ -492,6 +521,8 @@ public sealed class NpcPreview : Grid
         // A shower's drops are lit by the room layer's light, as the NPC's art is: worked out on the frame's thread,
         // with the light made there when the place changes (below).
         var npcNow = Npc;
+        // Its strips past its art's edges, where the game draws what the jiggle carries out (after 1.10.1).
+        var strips = StripsFor(jiggle);
 
         _renderInFlight = true;
         ShaderPasses++;
@@ -524,16 +555,16 @@ public sealed class NpcPreview : Grid
                 if (card != null)
                 {
                     card.DrawNpc(scene, npcGi, giOn, light, baseSnap, blinkSrc, maskSnap, sw, sh, jiggle, tint, time,
-                                 left, bottom, width, height, parts, JiggleShader.GameZoom, output, drops);
+                                 left, bottom, width, height, parts, JiggleShader.GameZoom, output, drops, strips);
                     DrewOnCard = true;
                     return;
                 }
                 // The edge glow's blur the program's own (exact) at every quality that has it.
                 NpcRender.Body(baseSnap, maskSnap, sw, sh, jiggle, tint, time, gi, art, light.At, left, bottom, width, height,
-                               scene.Left, scene.FrameBottom, linear, true, scene.Decode, JiggleShader.GameZoom);
+                               scene.Left, scene.FrameBottom, linear, true, scene.Decode, JiggleShader.GameZoom, strips);
                 if (linearBlink != null)
                     NpcRender.Body(blinkSrc!, maskSnap, sw, sh, jiggle, tint, time, gi, blinkArt, light.At, left, bottom, width, height,
-                                   scene.Left, scene.FrameBottom, linearBlink, true, scene.Decode, JiggleShader.GameZoom);
+                                   scene.Left, scene.FrameBottom, linearBlink, true, scene.Decode, JiggleShader.GameZoom, strips);
                 NpcRender.Compose(scene, target, scratch, coverage, parts, output, drops, linear, linearBlink);
                 DrewOnCard = false;
             })

@@ -285,7 +285,7 @@ public sealed class UiObjectUndoTests : IDisposable
             vm.SelectedUi = first;
             WindowHarness.Pump();
             Dictionary<string, string> Look() => Flat(Screen().Nodes).Where(r => r.Model.IsBound)
-                .GroupBy(r => r.Model.Bind).ToDictionary(g => g.Key, g => g.First().Model.GameTint + "|" + (g.First().Model.Text?.GameStyle ?? ""));
+                .GroupBy(r => r.Model.Bind).ToDictionary(g => g.Key, g => g.First().Model.GameTint + g.First().Model.GameBox + "|" + (g.First().Model.Text?.GameStyle ?? ""));
             var before = Look();
             int said = before.Values.Count(v => v != "|");
             _out.WriteLine($"{before.Count} objects of the game's, {said} with something the game says of them");
