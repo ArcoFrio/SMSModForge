@@ -58,7 +58,7 @@ public sealed class WindowsPlaces : IWindowsPlaces
             link.TargetPath = target;
             link.WorkingDirectory = workingFolder;
             link.IconLocation = target + ",0";
-            link.Description = "Starmaker - ModForge";
+            link.Description = "Starmaker ModForge";
             link.Save();
         }
         finally { System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell); }

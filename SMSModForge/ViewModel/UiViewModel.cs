@@ -59,6 +59,9 @@ public sealed class UiViewModel : ObservableObject
             model.OpenConditions.Select(c =>
                 new NodeConditionViewModel(c, RemoveOpenCondition, context: ConditionContext.Rule)));
         AddOpenConditionCommand = new RelayCommand(AddOpenCondition);
+        OpenConditionsClip = new ConditionClip(() => Model.OpenConditions, OpenConditions,
+            c => new NodeConditionViewModel(c, RemoveOpenCondition, context: ConditionContext.Rule),
+            () => { OnPropertyChanged(nameof(OpensByConditions)); OnPropertyChanged(nameof(OpensSummary)); });
 
         SeedCommand = new RelayCommand(Seed, () => CanSeed);
 
@@ -424,6 +427,10 @@ public sealed class UiViewModel : ObservableObject
     public ObservableCollection<NodeConditionViewModel> OpenConditions { get; }
 
     public RelayCommand AddOpenConditionCommand { get; }
+
+    /// <summary>Copy, paste and overwrite for the conditions, and their group, as every condition list has them
+    /// (2.0.0).</summary>
+    public ConditionClip OpenConditionsClip { get; }
 
     /// <summary>Whether anything opens this screen by itself.</summary>
     public bool OpensByConditions => Model.OpenConditions.Count > 0;

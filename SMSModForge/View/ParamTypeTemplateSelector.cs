@@ -39,9 +39,15 @@ public sealed class ParamTypeTemplateSelector : DataTemplateSelector
     public DataTemplate? MusicRefTemplate { get; set; }
     public DataTemplate? SfxRefTemplate { get; set; }
     public DataTemplate? EffectRefTemplate { get; set; }
+    public DataTemplate? ActionSetRefTemplate { get; set; }
+    public DataTemplate? WallpaperRefTemplate { get; set; }
+    public DataTemplate? PackRefTemplate { get; set; }
+    public DataTemplate? ShareTemplate { get; set; }
+    public DataTemplate? ColorTemplate { get; set; }
     public DataTemplate? GameObjectPathTemplate { get; set; }
     public DataTemplate? SpriteRefTemplate { get; set; }
     public DataTemplate? ChoiceTemplate { get; set; }
+    public DataTemplate? TicksTemplate { get; set; }
     public DataTemplate? DialogueRefTemplate { get; set; }
     public DataTemplate? GameConversationRefTemplate { get; set; }
 
@@ -69,9 +75,15 @@ public sealed class ParamTypeTemplateSelector : DataTemplateSelector
             ParamType.MusicRef => MusicRefTemplate ?? StringTemplate,
             ParamType.SfxRef => SfxRefTemplate ?? StringTemplate,
             ParamType.EffectRef => EffectRefTemplate ?? StringTemplate,
+            ParamType.ActionSetRef => ActionSetRefTemplate ?? StringTemplate,
+            ParamType.WallpaperRef => WallpaperRefTemplate ?? StringTemplate,
+            ParamType.PackRef => PackRefTemplate ?? StringTemplate,
+            ParamType.Share => ShareTemplate ?? StringTemplate,
+            ParamType.Color => ColorTemplate ?? StringTemplate,
             ParamType.GameObjectPath => GameObjectPathTemplate ?? StringTemplate,
             ParamType.SpriteRef => SpriteRefTemplate ?? StringTemplate,
             ParamType.Choice => ChoiceTemplate ?? StringTemplate,
+            ParamType.Ticks => TicksTemplate ?? StringTemplate,
             ParamType.DialogueRef => DialogueRefTemplate ?? StringTemplate,
             ParamType.GameConversationRef => GameConversationRefTemplate ?? StringTemplate,
             _ => StringTemplate,

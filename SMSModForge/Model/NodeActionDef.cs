@@ -33,6 +33,15 @@ public sealed class NodeActionDef
     public List<DiceBranchDef> Branches { get; set; } = new();
 
     public bool ShouldSerializeBranches() => Branches != null && Branches.Count > 0;
+
+    /// <summary>
+    /// "Only if" (2.0.0): the action is left out when any of these is not met, asked as its turn in the list comes -
+    /// after a Wait above it, that is after the wait. Empty is always, which is what every older pack's actions are.
+    /// </summary>
+    [JsonProperty("onlyIf", Order = 4)]
+    public List<NodeConditionDef> OnlyIf { get; set; } = new();
+
+    public bool ShouldSerializeOnlyIf() => OnlyIf != null && OnlyIf.Count > 0;
 }
 
 /// <summary>
@@ -269,8 +278,13 @@ public static class NodeActionTypes
     /// </summary>
     public const string Travel = "Travel";
 
-    /// <summary>Switch active music under <c>12_AudioPlayer</c>. Params: <c>music</c>.</summary>
+    /// <summary>Switch active music under <c>12_AudioPlayer</c>. Params: <c>music</c>. The Music action's since 2.0.0, with
+    /// <c>do</c> = switch: kept for packs not saved since (<see cref="PackMigration"/>), and not offered.</summary>
     public const string SwitchMusic = "SwitchMusic";
+
+    /// <summary>What the music does (2.0.0): another track, the one before, louder, slower, muffled, paused, stopped. Params:
+    /// <c>do</c> and what that choice takes (<see cref="Shared.MusicDo"/>).</summary>
+    public const string Music = Shared.MusicDo.ActionType;
 
     /// <summary>
     /// Play a one-shot sound effect through the pack's shared
@@ -419,21 +433,44 @@ public static class NodeActionTypes
     /// </summary>
     public const string VanillaStep = "VanillaStep";
 
+    /// <summary>The Variable action's other changes (2.0.0): multiply, a random number, keep within limits, add to a
+    /// text. Params: <c>name</c>, <c>source</c>, <c>operation</c> (<see cref="Shared.VarChange.Operations"/>),
+    /// <c>value</c>, and <c>valueTo</c> for the two that take a range.</summary>
+    public const string ChangeVariable = Shared.VarChange.ActionType;
+
+    /// <summary>Run one of the pack's sets of actions (2.0.0), and go on when it is through. Params: <c>set</c>.</summary>
+    public const string RunActionSet = Shared.ActionSets.ActionType;
+
+    /// <summary>Select the wallpaper the PC has when the player opens it (2.0.0): the pack's, the game's, or the player's
+    /// own choice again. Params: <c>select</c> (<see cref="Shared.PcWallpaper.Choices"/>), <c>wallpaper</c>.</summary>
+    public const string SelectPcWallpaper = Shared.PcWallpaper.ActionType;
+
+    /// <summary>Shake, zoom, slide, tilt, turn... the whole picture (2.0.0), once or until it is cleared. Params: <c>move</c>
+    /// and what that one takes (<see cref="Shared.CameraMoves"/>).</summary>
+    public const string CameraControls = Shared.CameraMoves.ActionType;
+
+    /// <summary>Move, turn, hop, sway, tint, fade... a character or an object (2.0.0), once or until it is cleared. Took in
+    /// <see cref="FadeSprite"/>, <see cref="MoveGameObject"/>, <see cref="SpinGameObject"/> and
+    /// <see cref="TransformGameObject"/>, which packs had until then. Params: <c>animation</c> and what that one takes
+    /// (<see cref="Shared.ObjectMoves"/>), plus the shared <c>kind</c> / <c>target</c> / <c>overlayLevel</c> row.</summary>
+    public const string Animate = Shared.ObjectMoves.ActionType;
+
     public static readonly string[] All =
     {
-        SetVariable, IncrementVariable,
+        SetVariable, IncrementVariable, ChangeVariable,
         CharacterFocus, LeaveBust,
         // EmitSignalDelayed is not offered: EmitSignal carries a delay now, and
         // two entries for one thing made an author choose before knowing there
         // was a choice. Packs naming it still load and still run - see
         // PackMigration.MergeSupersededActions.
         SetGameObjectActive, SetSprite, EmitSignal, LeaveUiFaded,
-        Travel, TransitionLevels, FadeSprite, SetComponentProperty, MoveGameObject, SpinGameObject, TransformGameObject,
-        SwitchMusic, PlaySFX,
-        Wait, Transitions, PlayDialogue,
-        PlayEffect, StopEffect,
+        // Animate stands for FadeSprite, MoveGameObject, SpinGameObject and TransformGameObject (PackMigration).
+        Travel, TransitionLevels, Animate, SetComponentProperty,
+        Music, PlaySFX,
+        Wait, Transitions, CameraControls, PlayDialogue,
+        PlayEffect, StopEffect, SelectPcWallpaper,
         PickRandomFromList, AddToList, RemoveFromList, ClearList, CountList,
-        DiceRoll, SetWeather,
+        DiceRoll, RunActionSet, SetWeather,
         Quest,
         // ActivateScene likewise: it is SetGameObjectActive aimed at a scene,
         // which the runtime has treated it as for some time. DeactivateAll is a

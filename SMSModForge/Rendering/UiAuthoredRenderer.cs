@@ -138,6 +138,16 @@ public static class UiAuthoredRenderer
                                   UiRenderReport report, double canvasWidth, double canvasHeight)
     {
         var image = node.Image;
+        if (image == null && node.GameBox.Length > 0)
+        {
+            var colour = UiGameLook.Rested(UiColor.Parse(node.GameBox), node.GameTint);
+            if (colour.IsInvisible) return;
+            if (UiSceneRenderer.PlainBox(UiLayout.ToScreen(rect, canvasWidth, canvasHeight), w, h, colour, node.Shadow != null || node.Outline != null,
+                                         out var box) is not { } filled) return;
+            Place(target, w, h, filled, (int)box.Width, (int)box.Height, box, node, clip, alpha, canvasWidth, canvasHeight, scale: scale);
+            report.Drawn++;
+            return;
+        }
         if (image == null || string.IsNullOrEmpty(image.Sprite)) return;
 
         var tint = UiGameLook.Rested(UiColor.Parse(image.Tint), node.GameTint);

@@ -1,4 +1,4 @@
-﻿# SMSModForge 1.10.1
+﻿# SMSModForge 2.0.0
 
 A toolkit for making mod content for **Starmaker Story 1.8E**, in two parts:
 
@@ -89,7 +89,7 @@ Under **Options**:
 
 ### Learning it
 
-The editor teaches itself. On the **⚒ ModForge** tab you will find:
+The editor teaches itself. On the **ModForge** tab you will find:
 
 - **Sixteen guided tutorials** that walk you through building a real pack, one
   control at a time — a character and its face, a room you can walk into and

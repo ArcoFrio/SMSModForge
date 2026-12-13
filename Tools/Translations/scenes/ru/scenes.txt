@@ -24,7 +24,6 @@ scenes.game.keeps = То, что вы оставите пустым ниже, о
 scenes.game.noCatalog = У этого редактора нет списка сцен игры (папки VanillaScenes рядом с ним). Переустановите редактор, чтобы вернуть его.
 scenes.game.pictureKeeps = Оставьте пустым, чтобы сохранить изображение игры.
 scenes.game.frameKeeps = У сцены игры оставьте оба поля пустыми, чтобы сохранить рамку игры.
-scenes.game.sound.tip = Собственный звук игры или вместо него Kiss, Flash или Silent. Звучит каждый раз, когда появляется сцена, кто бы её ни показал.
 scenes.game.sound.kiss = Kiss
 scenes.game.sound.flash = Flash
 scenes.game.sound.silent = Silent

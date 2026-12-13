@@ -70,6 +70,17 @@ public sealed class SearchMatchConverter : IMultiValueConverter
     {
         if (item == null) return "";
 
+        // Shown in words: found by them, and by what the pack stores.
+        if (item is string stored && OptionNotes.GetShownAs(box) is { Length: > 0 } field)
+            return SMSModForge.Model.ParamSchema.ChoiceText(field, stored) + "\n" + stored;
+
+        // An option that shows one thing and stores another says what it is
+        // searched by - before the box's TextPath, which names only what the
+        // box says once one is chosen (a level's place, 2.0.0): searched by
+        // that alone, its identifier and the list's own words found nothing.
+        if (string.IsNullOrEmpty(box.DisplayMemberPath) && item is ViewModel.ISearchText searched)
+            return searched.SearchText ?? "";
+
         string path = !string.IsNullOrEmpty(box.DisplayMemberPath)
             ? box.DisplayMemberPath
             : TextSearch.GetTextPath(box) ?? "";
@@ -80,10 +91,10 @@ public sealed class SearchMatchConverter : IMultiValueConverter
             if (property != null) return property.GetValue(item)?.ToString() ?? "";
         }
 
-        // An option that shows one thing and stores another says what it is
-        // searched by; otherwise the stored half is all a search could see.
         if (item is ViewModel.ISearchText searchable) return searchable.SearchText ?? "";
-
+        // A choice of a fixed set, shown in words (a rule's Trigger mode, 2.0.0): found by them and by its name.
+        if (item is Enum choice)
+            return SMSModForge.Localization.Loc.T(SMSModForge.Localization.EnumTextConverter.KeyOf(choice)) + "\n" + choice;
         return item.ToString() ?? "";
     }
 

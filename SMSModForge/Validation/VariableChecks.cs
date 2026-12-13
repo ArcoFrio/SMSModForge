@@ -29,7 +29,91 @@ internal static class VariableChecks
         Comparisons(pack, values, issues, conditions);
         OutfitBindings(pack, values, issues);
         PlayDialogues(pack, issues, actions);
+        Days(pack, issues, conditions);
         Travels(pack, issues, actions);
+        Changes(pack, issues, actions);
+        Numbers(issues, actions);
+    }
+
+    /// <summary>The actions whose every number is looked at: the ones that came with 2.0.0, so a pack from before opens as it
+    /// did.</summary>
+    private static readonly HashSet<string> NumbersChecked = new(StringComparer.Ordinal) { NodeActionTypes.Music, NodeActionTypes.CameraControls, NodeActionTypes.Animate };
+
+    /// <summary>Numbers kept as text, so that empty can mean "leave it".</summary>
+    private static readonly HashSet<string> NumbersAsText = new(StringComparer.Ordinal)
+        { Shared.MusicDo.FadeParam, Shared.ObjectMoves.PlaceXParam, Shared.ObjectMoves.PlaceYParam, Shared.ObjectMoves.ScaleParam };
+
+    /// <summary>A number that is none, in a field the choice made uses: the game goes by the field's own default, which is not
+    /// what was meant.</summary>
+    private static void Numbers(List<ValidationIssue> issues, List<(NodeActionDef Action, PackWalk.Spot At)> actions)
+    {
+        foreach (var (a, at) in actions)
+        {
+            if (a.Params == null || !NumbersChecked.Contains(a.Type)) continue;
+            var schemas = ActionSchemas.For(a.Type).ToList();
+            foreach (var s in schemas)
+            {
+                bool number = s.Type is ParamType.Float or ParamType.Int or ParamType.Percent or ParamType.Share || NumbersAsText.Contains(s.Key);
+                if (!number || !Used(s) || !a.Params.TryGetValue(s.Key, out var value) || NotANumber(value) == null) continue;
+                issues.Add(new(Severity.Warning, at.Path, Loc.F("validation.action.notANumber", "field", s.Label, "value", value), "action.notANumber"));
+            }
+
+            bool Used(ParamSchema s)
+            {
+                return s.IsShown(key => Get(a.Params, key, schemas.FirstOrDefault(g => g.Key == key)?.DefaultValue ?? ""),
+                                 key => schemas.FirstOrDefault(g => g.Key == key) is not { } gate || Used(gate));
+            }
+        }
+    }
+
+    /// <summary>A sum on a variable that holds no number, or text added to one that holds no text (2.0.0): the game
+    /// leaves the variable alone, and says so only in its log.</summary>
+    private static void Changes(ModPack pack, List<ValidationIssue> issues,
+                                List<(NodeActionDef Action, PackWalk.Spot At)> actions)
+    {
+        var kinds = new Dictionary<string, PackVariableType>(StringComparer.Ordinal);
+        foreach (var v in pack.Variables)
+            if (!string.IsNullOrEmpty(v.Name)) kinds.TryAdd(v.Name, v.Type);
+        foreach (var (a, at) in actions)
+        {
+            if (a.Params == null || (a.Type != NodeActionTypes.IncrementVariable && a.Type != NodeActionTypes.ChangeVariable)) continue;
+            if (a.Type == NodeActionTypes.ChangeVariable) ChangeSettings(a, at.Path, issues);
+            if (IsGameVariable(a.Params, "source") || !kinds.TryGetValue(Get(a.Params, "name", ""), out var kind)) continue;
+            bool text = a.Type == NodeActionTypes.ChangeVariable
+                        && Get(a.Params, Shared.VarChange.OperationParam, "") == Shared.VarChange.AddText;
+            bool number = kind is PackVariableType.Int or PackVariableType.Float;
+            if (text ? kind == PackVariableType.String : number) continue;
+            issues.Add(new(Severity.Warning, at.Path,
+                Loc.F(text ? "validation.action.changeNeedsText" : "validation.action.changeNeedsNumber", "name", a.Params["name"]),
+                text ? "action.changeNeedsText" : "action.changeNeedsNumber"));
+        }
+    }
+
+    /// <summary>A value that is neither empty, a number, nor one only the game can work out; else null.</summary>
+    internal static string? NotANumber(string? value)
+        => string.IsNullOrWhiteSpace(value) || VariableValues.IsBuilt(value) || Shared.VarChange.Read(value, out _) ? null : value;
+
+    /// <summary>The Variable action's multiply, random number, keep within and add text (2.0.0): a change that has
+    /// nothing to change by, or not a number, does nothing in the game.</summary>
+    private static void ChangeSettings(NodeActionDef a, string at, List<ValidationIssue> issues)
+    {
+        string how = a.Params.TryGetValue(Shared.VarChange.OperationParam, out var o) ? o : "";
+        a.Params.TryGetValue(Shared.VarChange.ValueParam, out var value);
+        a.Params.TryGetValue(Shared.VarChange.ToParam, out var to);
+        if (System.Array.IndexOf(Shared.VarChange.Operations, how) < 0)
+        {
+            issues.Add(new(Severity.Error, at,
+                Loc.F("validation.action.unknownOperation", "operation", how, "options", string.Join(", ", Shared.VarChange.Operations)),
+                "action.unknownOperation"));
+            return;
+        }
+        bool range = Shared.VarChange.TakesRange(how);
+        bool none = string.IsNullOrEmpty(value) && (!range || string.IsNullOrEmpty(to));
+        bool half = how == Shared.VarChange.RandomNumber && (string.IsNullOrEmpty(value) || string.IsNullOrEmpty(to));
+        if (none || half)
+            issues.Add(new(Severity.Warning, at, Loc.T("validation.action.changeValueMissing"), "action.changeValueMissing"));
+        else if (how != Shared.VarChange.AddText && (NotANumber(value) ?? (range ? NotANumber(to) : null)) is { } odd)
+            issues.Add(new(Severity.Warning, at, Loc.F("validation.action.changeNotNumber", "value", odd), "action.changeNotNumber"));
     }
 
     /// <summary>A Travel action naming no place: it goes nowhere, and the game
@@ -41,6 +125,79 @@ internal static class VariableChecks
         foreach (var (a, at) in actions)
             if (a.Type == NodeActionTypes.Travel && Get(a.Params ?? new(), "target", "").Trim().Length == 0)
                 issues.Add(new(Severity.Warning, at.Path, Loc.T("validation.action.travel.none"), "action.travelNone"));
+    }
+
+    /// <summary>
+    /// The Day condition and "A conversation was played" (2.0.0): one that asks about nothing - no day ticked, no
+    /// conversation, a number that is none - is never met, and looks like a day that never comes.
+    /// </summary>
+    private static void Days(ModPack pack, List<ValidationIssue> issues, List<(NodeConditionDef Condition, PackWalk.Spot At)> conditions)
+    {
+        var dialogues = new HashSet<string>(pack.Dialogues.Where(d => !d.IsVanillaBased).Select(d => d.Key), StringComparer.OrdinalIgnoreCase);
+        var variables = new HashSet<string>(pack.Variables.Select(v => v.Name ?? ""), StringComparer.Ordinal);
+        foreach (var (c, at) in conditions)
+        {
+            bool played = c.Type == NodeConditionTypes.ConversationPlayed;
+            if (c.Params == null || (!played && c.Type != NodeConditionTypes.Day)) continue;
+            string look = played ? "" : Get(c.Params, Shared.GameDay.LookParam, Shared.GameDay.Weekday);
+            void Say(string text, string code) => issues.Add(new(Severity.Warning, at.Path, text, code));
+            void Number(string key, string otherwise)
+            {
+                string value = Get(c.Params, key, otherwise);
+                if (NotANumber(value) != null) Say(Loc.F("validation.condition.dayNotNumber", "value", value), "condition.dayNotNumber");
+            }
+
+            if (played || look == Shared.GameDay.SinceConversation)
+            {
+                string name = NamedConversation(c.Params, dialogues, out bool unknown);
+                if (name.Length == 0) Say(Loc.T("validation.condition.noConversation"), "condition.noConversation");
+                else if (unknown) Say(Loc.F("validation.condition.unknownConversation", "name", name), "condition.unknownConversation");
+                if (!played || Get(c.Params, Shared.DayLog.PlayedParam, Shared.DayLog.Ever) == Shared.DayLog.Times) Number(Shared.GameDay.CountParam, "1");
+                continue;
+            }
+            switch (look)
+            {
+                case Shared.GameDay.Weekday when Shared.GameDay.Ticked(Get(c.Params, Shared.GameDay.DaysParam, "")).Count == 0:
+                    Say(Loc.T("validation.condition.noDayTicked"), "condition.noDayTicked");
+                    break;
+                case Shared.GameDay.Season when Shared.GameDay.Ticked(Get(c.Params, Shared.GameDay.SeasonsParam, "")).Count == 0:
+                    Say(Loc.T("validation.condition.noSeasonTicked"), "condition.noSeasonTicked");
+                    break;
+                case Shared.GameDay.SeasonDay:
+                    Number(Shared.GameDay.FromParam, "1");
+                    Number(Shared.GameDay.ToParam, "");
+                    break;
+                case Shared.GameDay.SinceVariable:
+                    string variable = Get(c.Params, Shared.GameDay.NameParam, "").Trim();
+                    if (variable.Length == 0) Say(Loc.T("validation.param.nameMissing"), "condition.paramNameMissing");
+                    else if (!VariableValues.IsBuilt(variable) && !variables.Contains(variable))
+                        Say(Loc.F("validation.condition.undeclaredVariable", "name", variable), "condition.undeclaredVariable");
+                    Number(Shared.GameDay.CountParam, "1");
+                    break;
+                case Shared.GameDay.SinceStart:
+                    Number(Shared.GameDay.CountParam, "1");
+                    break;
+                case Shared.GameDay.Every:
+                    Number(Shared.GameDay.EveryParam, "2");
+                    Number(Shared.GameDay.StartParam, "1");
+                    break;
+            }
+        }
+    }
+
+    private static HashSet<string>? _gameConversations;
+
+    /// <summary>The conversation named by <c>source</c> and its field, as Play dialogue names one, and whether nothing
+    /// answers to it.</summary>
+    private static string NamedConversation(Dictionary<string, string> p, HashSet<string> dialogues, out bool unknown)
+    {
+        bool game = IsGameVariable(p, Shared.DayLog.SourceParam);
+        string name = Get(p, game ? Shared.DayLog.ConversationParam : Shared.DayLog.DialogueParam, "").Trim();
+        unknown = false;
+        if (name.Length == 0 || VariableValues.IsBuilt(name)) return name;
+        if (game) _gameConversations ??= new HashSet<string>(VanillaDialogueCatalog.All.Select(e => e.Id), StringComparer.OrdinalIgnoreCase);
+        unknown = !(game ? _gameConversations! : dialogues).Contains(name);
+        return name;
     }
 
     /// <summary>

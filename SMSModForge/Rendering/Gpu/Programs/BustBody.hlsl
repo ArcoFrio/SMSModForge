@@ -23,15 +23,31 @@ cbuffer FrameBuf : register(b2)
     float4 Tint;         // the vertex colour: linear rgb, alpha
     float Share;         // 1 / (Zoom * Zoom)
     uint WithSilhouette;
-    float2 Unused;
+    int FrameW;          // the frame across (BackdropScene.Width): the bust's square and Margin each side
+    int Margin;          // screen pixels the frame reaches past the bust's art each side (after 1.10.1; 0: the bust's own square)
+    uint StripCount;     // the strips past the art's edges where it is drawn too (Shared/PastTheEdgeRule, as the game plugin)
+    float3 Pad;
 };
 Texture2D<float4> Art : register(t0);          // linear rgb (the game's decode), alpha; rows from the bottom
 Texture2D<float4> Mask : register(t1);         // as stored; rows from the bottom
 Texture2D<float4> Background : register(t2);   // the room the fake GI reads, linear; rows from the bottom
-RWStructuredBuffer<float4> Body : register(u0);           // FrameSize^2, rows from the top
+StructuredBuffer<float4> Strips : register(t3);           // u0, v0, u1, v1 each
+RWStructuredBuffer<float4> Body : register(u0);           // FrameW x N, rows from the top
 RWStructuredBuffer<float4> SilhouetteOut : register(u1);
 
 #define N 512
+
+// On the bust's art, or in one of its strips past the edges (EdgeStrips.DrawsUv; BackdropRender.Body).
+bool Draws(float u, float v)
+{
+    if (u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f) return true;
+    for (uint i = 0; i < StripCount; i++)
+    {
+        float4 r = Strips[i];
+        if (u >= r.x && u < r.z && v >= r.y && v < r.w) return true;
+    }
+    return false;
+}
 
 float4 PointRead(Texture2D<float4> t, float u, float v)
 {
@@ -84,8 +100,8 @@ float4 Shade(float u, float v, float sx, float sy, float4 colour)
 void Main(uint3 id : SV_DispatchThreadID)
 {
     int x = (int)id.x, y = (int)id.y;
-    if (x >= N || y >= N) return;
-    int G = N * Zoom;
+    if (x >= FrameW || y >= N) return;
+    int G = N * Zoom;    // the game's pixels across the bust's art
     int sy = FrameBottom + (N - 1 - y);
     precise float4 sums[2] = { float4(0.0f, 0.0f, 0.0f, 0.0f), float4(0.0f, 0.0f, 0.0f, 0.0f) };
     // One loop over every program run, so the program is compiled into the kernel once.
@@ -97,16 +113,16 @@ void Main(uint3 id : SV_DispatchThreadID)
         if (which == 1 && WithSilhouette == 0u) continue;
         precise float rowCentre = ((float)(Zoom - 1 - sub) + 0.5f) / (float)Zoom;
         precise float v = ((float)(FrameBottom + (N - 1 - y)) + rowCentre - (float)BustBottom) / (float)N;
-        if (!(v >= 0.0f && v < 1.0f)) continue;           // off the bust's quad: nothing drawn
         precise float syc = (float)sy + rowCentre;
-        int gx = x * Zoom + subX;
+        int gx = (x - Margin) * Zoom + subX;
         precise float u = ((float)gx + 0.5f) / (float)G;
+        if (!Draws(u, v)) continue;                       // off the bust's quad and its strips: nothing drawn
         precise float sxc = (float)(Left + x) + ((float)subX + 0.5f) / (float)Zoom;
         float4 colour = which == 0 ? Tint : float4(0.0f, 0.0f, 0.0f, Tint.w * Silhouette);
         sums[which] += Shade(u, v, sxc, syc, colour);
     }
     precise float4 body = sums[0], silhouette = sums[1];
-    uint o = (uint)(y * N + x);
+    uint o = (uint)(y * FrameW + x);
     Body[o] = body * Share;
     if (WithSilhouette != 0u) SilhouetteOut[o] = silhouette * Share;
 }

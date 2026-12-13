@@ -81,7 +81,7 @@ public partial class MaskStudio : UserControl
     private bool _drawing;
     private bool _dirty;
     private double _lastX, _lastY;       // last stamp in texture-space pixels
-    private float[]? _strokeBuffer;      // per-stroke max-contribution buffer
+    private float[]? _strokeBuffer;      // per-stroke coverage, the most of its stamps
     private byte[]? _strokeOriginal;     // channel snapshot at stroke start
 
     /// <summary>What is being painted, for the header.</summary>
@@ -153,6 +153,7 @@ public partial class MaskStudio : UserControl
 
     private void Studio_Loaded(object sender, RoutedEventArgs e)
     {
+        TakeTheWindowsKeys();
         // Loaded comes again whenever the studio is put back in the tree; the
         // mask is read once.
         if (_loadedOnce) { CanvasHost.Focus(); return; }
@@ -368,13 +369,68 @@ public partial class MaskStudio : UserControl
 
     // ───────────────────────── keyboard
 
-    private void Studio_KeyDown(object sender, KeyEventArgs e)
-    {
-        var focused = Keyboard.FocusedElement as FrameworkElement;
-        if (focused is TextBox && !IsCanvasFocused()) return;
-        if (focused is RangeBase) return; // sliders take their own keys
-        if (focused is ComboBox) return;
+    /// <summary>
+    /// The window whose keys the studio takes while it is up. Its keys work
+    /// wherever the keyboard is in it (after 1.10.1, the author: "I also wanted
+    /// the hotkeys to work whether I have the canvas or the UI focused"): until
+    /// then they were the studio's own and gave way to a slider or a list, which
+    /// a click leaves the keyboard on - after dragging Size, B and E did nothing.
+    /// Taken on the way down, before what has the keyboard; Esc on the way back
+    /// up, after it, so an open list closes first.
+    /// </summary>
+    private Window? _keysFrom;
 
+    private void TakeTheWindowsKeys()
+    {
+        var window = Window.GetWindow(this);
+        if (ReferenceEquals(window, _keysFrom)) return;
+        LeaveTheWindowsKeys();
+        _keysFrom = window;
+        if (window == null) return;
+        window.PreviewKeyDown += Window_PreviewKeyDown;
+        window.KeyDown += Window_KeyDown;
+    }
+
+    private void LeaveTheWindowsKeys()
+    {
+        if (_keysFrom == null) return;
+        _keysFrom.PreviewKeyDown -= Window_PreviewKeyDown;
+        _keysFrom.KeyDown -= Window_KeyDown;
+        _keysFrom = null;
+    }
+
+    private void Studio_Unloaded(object sender, RoutedEventArgs e) => LeaveTheWindowsKeys();
+
+    /// <summary>Whether the keyboard is on something whose keys are its own: a
+    /// box being typed in, a list that is open (a letter picks in it), a menu.</summary>
+    private static bool KeysAreTaken()
+    {
+        for (var at = Keyboard.FocusedElement as DependencyObject; at != null;
+             at = (at is Visual ? VisualTreeHelper.GetParent(at) : null) ?? LogicalTreeHelper.GetParent(at))
+        {
+            if (at is TextBoxBase or PasswordBox or ComboBoxItem or MenuItem or MenuBase) return true;
+            if (at is ComboBox { IsDropDownOpen: true }) return true;
+        }
+        return false;
+    }
+
+    private bool TakesKeys => !_closed && IsVisible && !KeysAreTaken();
+
+    private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key == Key.Escape || !TakesKeys) return;
+        Hotkey(e);
+    }
+
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.Escape || _drawing || _panning || !TakesKeys) return;
+        CloseBtn_Click(this, new RoutedEventArgs());
+        e.Handled = true;
+    }
+
+    private void Hotkey(KeyEventArgs e)
+    {
         bool ctrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
         bool shift = (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift;
         switch (e.Key)
@@ -418,8 +474,6 @@ public partial class MaskStudio : UserControl
             case Key.Z when ctrl: ApplicationCommands.Undo.Execute(null, this); e.Handled = true; break;
             case Key.Y when ctrl: ApplicationCommands.Redo.Execute(null, this); e.Handled = true; break;
             case Key.S when ctrl: Save(); e.Handled = true; break;
-
-            case Key.Escape when !_drawing && !_panning: CloseBtn_Click(this, new RoutedEventArgs()); e.Handled = true; break;
         }
     }
 
@@ -516,14 +570,6 @@ public partial class MaskStudio : UserControl
     private void Invert_Click(object sender, RoutedEventArgs e) => InvertActiveChannel();
     private void Soften_Click(object sender, RoutedEventArgs e) => SoftenActiveChannel();
 
-    private bool IsCanvasFocused()
-    {
-        var focused = Keyboard.FocusedElement as DependencyObject;
-        for (var at = focused; at != null; at = VisualTreeHelper.GetParent(at))
-            if (ReferenceEquals(at, CanvasHost)) return true;
-        return false;
-    }
-
     // ───────────────────────── tools
 
     internal void SetTool(Tool tool)
@@ -558,17 +604,18 @@ public partial class MaskStudio : UserControl
             return;
         }
         bool cap = CapToggle.IsChecked == true, erase = _strokeTool == Tool.Eraser;
-        BrushEngine.ApplyStrokeBuffer(channel, _strokeOriginal, _strokeBuffer, x0, y0, x1, y1, cap, erase);
+        BrushEngine.ApplyStrokeBuffer(channel, _strokeOriginal, _strokeBuffer, x0, y0, x1, y1, _strokeOpacity, cap, erase);
         // Painted on the layer before the soften brush too, so what is painted
         // over a softened edge is softened from the painting, not on top of the
         // softening.
         if (_strokeUnsoftened != null && _mask.Unsoftened(_activeChannel) is { } unsoftened)
-            BrushEngine.ApplyStrokeBuffer(unsoftened, _strokeUnsoftened, _strokeBuffer, x0, y0, x1, y1, cap, erase);
+            BrushEngine.ApplyStrokeBuffer(unsoftened, _strokeUnsoftened, _strokeBuffer, x0, y0, x1, y1, _strokeOpacity, cap, erase);
     }
 
-    /// <summary>How strongly the stroke reaches where it covers fully: Opacity
-    /// for the brush and eraser, all the way for the soften brush.</summary>
-    private float StrokeOpacity => _strokeTool == Tool.Soften ? 1f : (float)OpacitySlider.Value;
+    /// <summary>The brush's and eraser's Opacity as the stroke under way began:
+    /// the stroke buffer holds only how much the brush covers, and the stroke's
+    /// strength is put on as it is applied.</summary>
+    private float _strokeOpacity;
 
     /// <summary>Paint both halves at once, mirrored about the canvas's middle - a
     /// bust is nearly always symmetrical, and a mask painted twice by hand never
@@ -740,12 +787,12 @@ public partial class MaskStudio : UserControl
         if (_strokeBuffer == null || _strokeOriginal == null) return;
         var ch = _mask.Channel(_activeChannel);
         var rect = BrushEngine.StampLine(_strokeBuffer, (float)_lastX, (float)_lastY, (float)fx, (float)fy,
-            (float)SizeSlider.Value, (float)HardnessSlider.Value, StrokeOpacity);
+            (float)SizeSlider.Value, (float)HardnessSlider.Value, 1f);
         int x0 = rect.x0, y0 = rect.y0, x1 = rect.x1, y1 = rect.y1;
         if (_mirror)
         {
             var twin = BrushEngine.StampLine(_strokeBuffer, (float)MirrorX(_lastX), (float)_lastY, (float)MirrorX(fx), (float)fy,
-                (float)SizeSlider.Value, (float)HardnessSlider.Value, StrokeOpacity);
+                (float)SizeSlider.Value, (float)HardnessSlider.Value, 1f);
             x0 = Math.Min(x0, twin.x0); y0 = Math.Min(y0, twin.y0);
             x1 = Math.Max(x1, twin.x1); y1 = Math.Max(y1, twin.y1);
         }
@@ -762,6 +809,7 @@ public partial class MaskStudio : UserControl
         var ch = _mask.Channel(layer);
         _history.Snapshot(_mask, layer);
         _strokeTool = _tool;
+        _strokeOpacity = (float)OpacitySlider.Value;
         _strokeBuffer = new float[MaskBuffer.Size * MaskBuffer.Size];
         _strokeOriginal = (byte[])ch.Clone();
 
@@ -816,11 +864,11 @@ public partial class MaskStudio : UserControl
     {
         if (_strokeBuffer == null || _strokeOriginal == null) return;
         var (x0, y0, x1, y1) = BrushEngine.Stamp(_strokeBuffer, (float)fx, (float)fy,
-            (float)SizeSlider.Value, (float)HardnessSlider.Value, StrokeOpacity);
+            (float)SizeSlider.Value, (float)HardnessSlider.Value, 1f);
         if (_mirror)
         {
             var twin = BrushEngine.Stamp(_strokeBuffer, (float)MirrorX(fx), (float)fy,
-                (float)SizeSlider.Value, (float)HardnessSlider.Value, StrokeOpacity);
+                (float)SizeSlider.Value, (float)HardnessSlider.Value, 1f);
             x0 = Math.Min(x0, twin.x0); y0 = Math.Min(y0, twin.y0);
             x1 = Math.Max(x1, twin.x1); y1 = Math.Max(y1, twin.y1);
         }
@@ -1013,6 +1061,7 @@ public partial class MaskStudio : UserControl
     internal bool Save()
     {
         string relPath = _host.MaskPath;
+        bool chosenNow = false;
         // Borrowed from the game, or never saved: asked where.
         if (string.IsNullOrWhiteSpace(relPath) || Shared.GameArt.IsBorrowed(relPath))
         {
@@ -1043,7 +1092,7 @@ public partial class MaskStudio : UserControl
                                     Loc.T("save.failed.title"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return false;
             }
-            _host.MaskPath = relPath;
+            chosenNow = true;
         }
 
         string absPath = Path.Combine(_packRoot, Normalize(relPath));
@@ -1051,6 +1100,9 @@ public partial class MaskStudio : UserControl
         {
             Directory.CreateDirectory(Path.GetDirectoryName(absPath)!);
             SavePng(absPath);
+            // The field is given the path once its file is there (2.0.0, Arco: a new mask "turns the field's text red
+            // for a moment"): given it first, it looked for the file before it was written and read it as missing.
+            if (chosenNow) _host.MaskPath = relPath;
             _dirty = false;
             UnsavedMark.Visibility = Visibility.Collapsed;
             UpdateStatus(Loc.T("maskStudio.saved"));
@@ -1070,7 +1122,8 @@ public partial class MaskStudio : UserControl
     {
         string fallback = $"{_host.Key}_mask.PNG";
         string pose = _host.PoseSpritePath ?? "";
-        if (string.IsNullOrWhiteSpace(pose)) return (_packRoot, fallback);
+        // One of the game's people with the game's own picture (2.0.0): that picture is the editor's, not the pack's.
+        if (string.IsNullOrWhiteSpace(pose) || Path.IsPathRooted(pose)) return (_packRoot, fallback);
 
         string abs;
         try { abs = Path.Combine(_packRoot, Normalize(pose)); }

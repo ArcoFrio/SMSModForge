@@ -1,0 +1,1 @@
+Dreamy LUT #19 1024x32 R8G8B8_UNorm readable False filter Bilinear wrap Clamp mips 1

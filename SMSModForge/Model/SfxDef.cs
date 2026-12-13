@@ -77,4 +77,18 @@ public sealed class SfxDef
     /// </summary>
     [JsonProperty("edit", Order = 6, NullValueHandling = NullValueHandling.Ignore)]
     public SfxEditDef? Edit { get; set; }
+
+    /// <summary>
+    /// The game's recording it changes wherever the game plays it (2.0.0; <see cref="VanillaSounds"/>), or null for a sound
+    /// of the pack's own. One that does is never played by its key: it has no <see cref="TextPatterns"/>, its
+    /// <see cref="DefaultVolume"/> is how loud it is next to the game's, and with no <see cref="AudioPath"/> it keeps the
+    /// game's recording.
+    /// </summary>
+    [JsonProperty(SMSModForge.Shared.SoundChange.ChangesField, Order = 7, NullValueHandling = NullValueHandling.Ignore)]
+    public string? Changes { get; set; }
+
+    /// <summary>The pitch of the game's recording, 0.5 to 2, for one that keeps it; null is the game's own. A recording of
+    /// the pack's has its pitch from <see cref="Edit"/>.</summary>
+    [JsonProperty(SMSModForge.Shared.SoundChange.PitchField, Order = 8, NullValueHandling = NullValueHandling.Ignore)]
+    public float? Pitch { get; set; }
 }

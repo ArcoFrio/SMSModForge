@@ -27,6 +27,10 @@ namespace SMSModForge.PackPlugin
             /// single-object form into this.</summary>
             public JArray UnlockConditions;
             public PackVariableStore Vars;
+            /// <summary>One of the game's own, changed (2.0.0), not a wallpaper of the pack's.</summary>
+            public bool ChangesGame;
+            /// <summary>With <see cref="ChangesGame"/>: never offered.</summary>
+            public bool Hidden;
         }
 
         private readonly List<Entry> _entries = new List<Entry>();
@@ -51,6 +55,13 @@ namespace SMSModForge.PackPlugin
                 if (e.Button == null) continue;
                 // ConditionEvaluator.All treats null/empty as pass — an
                 // unconditioned wallpaper is always visible.
+                if (e.ChangesGame)
+                {
+                    // Only ever off: the game's list switches its buttons on as it opens (WallpaperFactory.ChangeOne).
+                    if (e.Button.activeSelf && (e.Hidden || !ConditionEvaluator.All(e.UnlockConditions, e.Vars, log, e.PackId)))
+                        e.Button.SetActive(false);
+                    continue;
+                }
                 bool visible = ConditionEvaluator.All(e.UnlockConditions, e.Vars, log, e.PackId);
                 if (e.Button.activeSelf != visible)
                     e.Button.SetActive(visible);

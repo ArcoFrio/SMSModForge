@@ -88,6 +88,31 @@ public sealed class ReferenceRenameTests
     }
 
     [Fact]
+    public void RenamingAPlaceCarriesEveryButtonThatLeadsToIt_HoweverItNamesIt()
+    {
+        // The editor writes self:key. Only the key alone was ever looked for, so no button followed its place until 2.0.0.
+        var pack = PackRepository.CreateEmpty("weave.pack");
+        var cave = new PlaceDef { Key = "cave" };
+        cave.NavigatorButtons.Add(new NavigatorButtonDef { Target = "self:cave" });
+        cave.NavigatorButtons.Add(new NavigatorButtonDef { Target = "vanilla:cave" });
+        pack.Places.Add(cave);
+        pack.VanillaExtensions.Add(new VanillaPlaceExtensionDef { Source = "vanilla:14_Beach", NavigatorButtons = { new NavigatorButtonDef { Target = "pack:weave.pack.cave" } } });
+        pack.MapButtons.Add(new MapButtonDef { Target = "self:cave" });
+        pack.MapButtons.Add(new MapButtonDef { Target = "pack:another.pack.cave" });
+        pack.MapButtons.Add(new MapButtonDef { Target = "self:caves" });
+
+        Assert.Equal(3, ReferenceRenamer.UsesOf(pack, RefKind.Place, "cave").Count);
+        Assert.Equal(3, ReferenceRenamer.Rename(pack, RefKind.Place, "cave", "grotto"));
+        Assert.Equal("self:grotto", cave.NavigatorButtons[0].Target);
+        Assert.Equal("pack:weave.pack.grotto", pack.VanillaExtensions[0].NavigatorButtons[0].Target);
+        Assert.Equal("self:grotto", pack.MapButtons[0].Target);
+        // Controls: the game's level, another pack's place and a longer name are not this one.
+        Assert.Equal("vanilla:cave", cave.NavigatorButtons[1].Target);
+        Assert.Equal("pack:another.pack.cave", pack.MapButtons[1].Target);
+        Assert.Equal("self:caves", pack.MapButtons[2].Target);
+    }
+
+    [Fact]
     public void RenamingADialogueCarriesTheRoomTalkThatOffersIt()
     {
         var pack = Woven();

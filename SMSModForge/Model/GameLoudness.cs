@@ -52,10 +52,30 @@ public static class GameLoudness
         return v * v * Mixer;
     }
 
+    /// <summary>
+    /// One of the game's ambience sounds (the beach, the weather) as a gain: its AudioSource's volume, times the
+    /// mixer when it goes through Master, times its 3D level at the listener - none of it for a flat 2D sound
+    /// (spatialBlend 0, all five now), and for a 3D one Unity's Logarithmic rolloff, min(1, minDistance /
+    /// max(distance, minDistance)), blended in by spatialBlend.
+    /// </summary>
+    public static float Ambience(AmbientSound s)
+    {
+        float blend = Math.Clamp(s.SpatialBlend, 0f, 1f);
+        // No distance at all (0 over 0) is no loss, not a NaN that would reach even a flat sound.
+        float far = Math.Max(s.ListenerDistance, s.MinDistance);
+        float rolloff = far <= 0f ? 1f : Math.Min(1f, s.MinDistance / far);
+        float threeD = (1f - blend) + blend * rolloff;
+        return s.Volume * (s.Group == "Master" ? Mixer : 1f) * threeD;
+    }
+
     /// <summary>A pack music track at <paramref name="volume"/>, the volume
     /// the game's AudioSource is given, or at the template's when it has none.</summary>
     public static float Music(float? volume)
         => Math.Clamp(volume ?? MusicTemplateVolume, 0f, MaxVolume * MusicTemplateVolume) * Mixer;
+
+    /// <summary>The gain one of the game's own tracks plays at, <paramref name="times"/> as loud as the game has it.</summary>
+    public static float GameTrack(string? track, float? times)
+        => (VanillaMusic.VolumeOf(track) ?? MusicTemplateVolume) * Math.Clamp(times ?? 1f, 0f, MaxVolume) * Mixer;
 
     // ── The volume boxes ─────────────────────────────────────────────────
     //

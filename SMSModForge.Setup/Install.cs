@@ -99,7 +99,7 @@ public sealed class Manifest
 
     /// <summary>Whether this install has the editor - not when only the plugin
     /// was installed.</summary>
-    public bool HasEditor => Files.Any(f => string.Equals(f, Installer.EditorExe, StringComparison.OrdinalIgnoreCase));
+    public bool HasEditor => Files.Any(SMSModForge.Shared.EditorExe.Is);
 
     public static Manifest? Read(string installFolder)
     {
@@ -131,9 +131,12 @@ public interface IWindowsPlaces
 
 public static class Installer
 {
-    public const string EditorExe = "SMSModForge.exe";
+    /// <summary>The editor as it is installed: "Starmaker ModForge.exe", from the zip's SMSModForge.exe (see <see cref="SMSModForge.Shared.EditorExe"/>).</summary>
+    public const string EditorExe = SMSModForge.Shared.EditorExe.Installed;
     public const string UninstallerExe = "Uninstall ModForge.exe";
-    public const string ShortcutName = "ModForge.lnk";
+    public const string ShortcutName = "Starmaker ModForge.lnk";
+    /// <summary>What the shortcuts were called up to 1.10.1, pointing at SMSModForge.exe.</summary>
+    public const string OldShortcutName = "ModForge.lnk";
 
     /// <param name="Editor">Everything (true), to make mods - or only the
     /// plugin, to play them: then no editor, no shortcuts, and the install
@@ -175,7 +178,11 @@ public static class Installer
         {
             progress?.Invoke("editor");
             using (var editor = payload.Editor() ?? throw new FileNotFoundException("the editor is missing from this setup"))
-                manifest.Files.AddRange(Extract(editor, install, _ => true));
+                manifest.Files.AddRange(Extract(editor, install, _ => true,
+                    entry => entry == SMSModForge.Shared.EditorExe.Built ? EditorExe : entry));
+            // An install before 2.0.0 had the program as SMSModForge.exe: the new one replaces it.
+            if (earlier?.Files.Any(f => string.Equals(f, SMSModForge.Shared.EditorExe.Built, StringComparison.OrdinalIgnoreCase)) == true)
+                TryDelete(Path.Combine(install, SMSModForge.Shared.EditorExe.Built));
         }
         else if (earlier != null)
         {
@@ -211,6 +218,15 @@ public static class Installer
             TellTheEditor(game);
             if (o.StartMenu) manifest.Shortcuts.Add(Shortcut(windows, windows.StartMenuFolder, exe, install));
             if (o.Desktop) manifest.Shortcuts.Add(Shortcut(windows, windows.DesktopFolder, exe, install));
+            // An earlier install's shortcuts: the old "ModForge" ones point at the program
+            // under its old name, which is gone - out. One under today's name that was not
+            // asked for again still works; it stays, and stays the uninstaller's to take out.
+            foreach (var old in earlier?.Shortcuts ?? new List<string>())
+            {
+                if (manifest.Shortcuts.Contains(old, StringComparer.OrdinalIgnoreCase)) continue;
+                if (string.Equals(Path.GetFileName(old), OldShortcutName, StringComparison.OrdinalIgnoreCase)) TryDelete(old);
+                else if (File.Exists(old)) manifest.Shortcuts.Add(old);
+            }
         }
         manifest.Files.Add(Manifest.FileName);
         manifest.Files = manifest.Files.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -253,7 +269,7 @@ public static class Installer
 
     /// <summary>Unpack the zip's files that <paramref name="take"/> wants into
     /// <paramref name="folder"/>; their paths relative to it.</summary>
-    private static List<string> Extract(Stream zipStream, string folder, Func<string, bool> take)
+    private static List<string> Extract(Stream zipStream, string folder, Func<string, bool> take, Func<string, string>? named = null)
     {
         var written = new List<string>();
         string root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
@@ -261,7 +277,8 @@ public static class Installer
         foreach (var entry in zip.Entries)
         {
             if (!take(entry.FullName)) continue;
-            string target = Path.GetFullPath(Path.Combine(folder, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
+            string name = named?.Invoke(entry.FullName) ?? entry.FullName;
+            string target = Path.GetFullPath(Path.Combine(folder, name.Replace('/', Path.DirectorySeparatorChar)));
             // A zip can name its way out of the folder it is unpacked into.
             if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
             if (entry.FullName.EndsWith("/"))
@@ -302,6 +319,12 @@ public static class Installer
     {
         try { return new FileInfo(file).Length; }
         catch (Exception) { return 0; }
+    }
+
+    private static void TryDelete(string file)
+    {
+        try { if (File.Exists(file)) File.Delete(file); }
+        catch (Exception) { /* in use, or not ours to take: it stays */ }
     }
 }
 

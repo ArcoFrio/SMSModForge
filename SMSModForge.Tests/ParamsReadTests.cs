@@ -40,10 +40,12 @@ public sealed class ParamsReadTests
         foreach (var text in sources.Values)
         {
             var classes = Regex.Matches(text, @"\bclass\s+(\w+)").Select(m => (m.Index, m.Groups[1].Value)).ToList();
-            foreach (Match m in Regex.Matches(text, "const\\s+string\\s+(\\w+)\\s*=\\s*\"([^\"]*)\""))
+            // One declaration may name several: const string A = "a", B = "b".
+            foreach (Match many in Regex.Matches(text, "const\\s+string\\s+(?:\\w+\\s*=\\s*\"[^\"]*\"\\s*,?\\s*)+"))
             {
-                var owner = classes.LastOrDefault(c => c.Index < m.Index).Value ?? "";
-                consts[owner + "." + m.Groups[1].Value] = m.Groups[2].Value;
+                var owner = classes.LastOrDefault(c => c.Index < many.Index).Value ?? "";
+                foreach (Match m in Regex.Matches(many.Value, "(\\w+)\\s*=\\s*\"([^\"]*)\""))
+                    consts[owner + "." + m.Groups[1].Value] = m.Groups[2].Value;
             }
         }
         return consts;

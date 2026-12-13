@@ -57,10 +57,14 @@ public static class PackWalk
                 yield return (c, Elsewhere);
     }
 
-    private static Spot Elsewhere => new(Loc.T("walk.elsewhere"), "");
+    internal static Spot Elsewhere => new(Loc.T("walk.elsewhere"), "");
 
     private static IEnumerable<(NodeConditionDef Condition, Spot At)> KnownConditions(ModPack pack)
     {
+        // What each action is only done if (2.0.0), where the action is.
+        foreach (var (action, at) in TopLevelActions(pack))
+            foreach (var each in WithBranches(action))
+                foreach (var hit in Flatten(each.OnlyIf, at)) yield return hit;
 
         foreach (var d in pack.Dialogues)
         {
@@ -98,10 +102,17 @@ public static class PackWalk
         for (int i = 0; i < pack.MapButtons.Count; i++)
             foreach (var hit in Flatten(pack.MapButtons[i].Conditions, MapButton(pack, i))) yield return hit;
 
+        for (int i = 0; i < pack.GameMapButtons.Count; i++)
+            foreach (var hit in Flatten(pack.GameMapButtons[i].Conditions, GameMapButton(pack, i))) yield return hit;
+
         foreach (var w in pack.Wallpapers)
             foreach (var hit in Flatten(w.UnlockConditions,
                          new Spot(Loc.F("walk.wallpaperUnlock", "name", w.Key), $"wallpapers[{w.Key}]")))
                 yield return hit;
+        foreach (var w in pack.Wallpapers)
+            foreach (var p in w.Pictures)
+                foreach (var hit in Flatten(p.Conditions, new Spot(Loc.F("walk.wallpaperPicture", "name", w.Key), $"wallpapers[{w.Key}]")))
+                    yield return hit;
 
         foreach (var e in pack.Effects)
             foreach (var hit in Flatten(e.Conditions,
@@ -204,6 +215,9 @@ public static class PackWalk
                 foreach (var a in b.Actions) yield return (a, at);
         }
 
+        foreach (var set in pack.ActionSets)
+            foreach (var a in set.Actions) yield return (a, ActionSet(set));
+
         foreach (var p in pack.Places)
         {
             foreach (var h in p.OnEnter)
@@ -231,26 +245,56 @@ public static class PackWalk
         }
     }
 
+    /// <summary>
+    /// Every button that switches the music on the way, with what it switches to (2026-12-08, the Music
+    /// tab's "where it plays"): a place's navigator buttons, those on the game's places the pack extends, and
+    /// the map's. The same buttons a music track's rename follows (<c>ReferenceRenamer</c>).
+    /// </summary>
+    public static IEnumerable<(string Music, Spot At)> MusicButtonsAt(ModPack? pack)
+    {
+        if (pack == null) yield break;
+        foreach (var p in pack.Places)
+            foreach (var b in p.NavigatorButtons)
+                yield return (b.Music ?? "", Place("walk.placeNavigator", p));
+        for (int i = 0; i < pack.VanillaExtensions.Count; i++)
+            foreach (var b in pack.VanillaExtensions[i].NavigatorButtons)
+                yield return (b.Music ?? "", Extension(pack, i));
+        for (int i = 0; i < pack.MapButtons.Count; i++)
+            yield return (pack.MapButtons[i].Music ?? "", MapButton(pack, i));
+        for (int i = 0; i < pack.GameMapButtons.Count; i++)
+            yield return (pack.GameMapButtons[i].Music ?? "", GameMapButton(pack, i));
+    }
+
+    /// <summary>A wallpaper: what it sounds like as it is picked, and the track it has while the PC is open (2.0.0).</summary>
+    internal static Spot Wallpaper(WallpaperDef w) => new(Loc.F("walk.wallpaper", "name", w.Key), $"wallpapers[{w.Key}]");
+
     // ── Places, in words and as paths ────────────────────────────────────
 
     private static Spot DialogueStart(DialogueDef d)
         => new(Loc.F("walk.dialogueStart", "name", d.Key), $"dialogues[{d.Key}]");
 
-    private static Spot DialogueNode(DialogueDef d, DialogueNodeDef node)
+    internal static Spot DialogueNode(DialogueDef d, DialogueNodeDef node)
         => new(Loc.F("walk.dialogueNode", "name", d.Key, "node", node.Id), $"dialogues[{d.Key}].nodes[id={node.Id}]");
 
     private static Spot Rule(UpdateRuleDef r)
         => new(Loc.F("walk.rule", "name", r.Key), $"integrationRules[{r.Key}]");
 
-    private static Spot Place(string words, PlaceDef p)
+    internal static Spot ActionSet(ActionSetDef set) => new(Loc.F("walk.actionSet", "name", set.Key), $"actionSets[{set.Key}]");
+
+    internal static Spot Place(string words, PlaceDef p)
         => new(Loc.F(words, "name", p.Key), $"places[{p.Key}]");
 
-    private static Spot Extension(ModPack pack, int i)
+    internal static Spot Extension(ModPack pack, int i)
         => new(Loc.F("walk.vanillaExtension", "name", pack.VanillaExtensions[i].Source),
                $"vanillaExtensions[{i}:{pack.VanillaExtensions[i].Source}]");
 
-    private static Spot MapButton(ModPack pack, int i)
+    internal static Spot MapButton(ModPack pack, int i)
         => new(Loc.F("walk.mapButton", "name", pack.MapButtons[i].Label), $"mapButtons[{i}]");
+
+    /// <summary>A change to one of the game's own map buttons, by the words the game has on it.</summary>
+    internal static Spot GameMapButton(ModPack pack, int i)
+        => new(Loc.F("walk.gameMapButton", "name", Rendering.GameMapButtons.Find(pack.GameMapButtons[i].Source)?.Words ?? pack.GameMapButtons[i].Source),
+               $"gameMapButtons[{pack.GameMapButtons[i].Source}]");
 
     private static Spot Quest(string words, QuestDef q)
         => new(Loc.F(words, "name", q.Key), $"quests[{q.Key}]");
@@ -264,7 +308,23 @@ public static class PackWalk
     private static Spot GameTask(string words, QuestDef q, VanillaTaskHookDef h)
         => new(Loc.F(words, "name", q.Key, "task", h.Task), $"quests[{q.Key}].vanillaTasks[{h.Task}]");
 
-    private static Spot Screen(UiDef ui) => new(Loc.F("walk.ui", "name", UiName(ui)), $"uis[{ui.Id}]");
+    internal static Spot Screen(UiDef ui) => new(Loc.F("walk.ui", "name", UiName(ui)), $"uis[{ui.Id}]");
+
+    /// <summary>A character, by the path the issue list goes to one by.</summary>
+    internal static Spot Character(CharacterDef c) => new(Loc.F("walk.character", "name", c.Key), $"characters[{c.Name}]");
+
+    /// <summary>A level an NPC stands in, by its token: one of the pack's places ("place:Key") or a game place it
+    /// extends (the extension's source).</summary>
+    internal static Spot Level(ModPack pack, string token)
+    {
+        if (token.StartsWith("place:", StringComparison.Ordinal))
+        {
+            string key = token.Substring("place:".Length);
+            return pack.Places.FirstOrDefault(p => p.Key == key) is { } place ? Place("walk.place", place) : Elsewhere;
+        }
+        int i = pack.VanillaExtensions.FindIndex(v => v.Source == token);
+        return i >= 0 ? Extension(pack, i) : Elsewhere;
+    }
 
     // ── Trees ─────────────────────────────────────────────────────────────
 
@@ -344,6 +404,12 @@ public static class PackWalk
         {
             var button = pack.MapButtons[i];
             yield return (() => button.Label, t => button.Label = t, MapButton(pack, i));
+        }
+
+        for (int i = 0; i < pack.GameMapButtons.Count; i++)
+        {
+            var button = pack.GameMapButtons[i];
+            yield return (() => button.Label, t => button.Label = t, GameMapButton(pack, i));
         }
 
         // A transition's black-screen words, wherever the transition is.

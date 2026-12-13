@@ -57,12 +57,12 @@ public sealed class VoiceCharacterPanelTests
             Assert.True(voice!.HasNoBust, "the new character is not the voice-only one just added");
             Assert.Null(vm.SelectedOutfit);
 
-            var picker = (ComboBox)window.FindName("PronounsPicker");
-            Assert.True(picker.IsVisible, "the pronouns box is not on screen for a voice-only character");
-            Assert.True(picker.IsEnabled, "the pronouns box is greyed for a character of the pack's own");
+            var picker = (Panel)window.FindName("PronounsPicker");
+            Assert.True(picker.IsVisible, "the pronouns are not on screen for a voice-only character");
+            Assert.True(picker.IsEnabled, "the pronouns are greyed for a character of the pack's own");
 
-            // Chosen through the box itself.
-            picker.SelectedItem = picker.Items.OfType<ComboBoxItem>().Single(i => Equals(i.Tag, Pronouns.Female));
+            // Chosen through the answers themselves (segments since 2.0.0).
+            picker.Children.OfType<RadioButton>().Single(r => Equals(r.Tag, Pronouns.Female)).IsChecked = true;
             WindowHarness.Pump();
             Assert.Equal(Pronouns.Female, voice.Model.Pronouns);
 
@@ -97,10 +97,10 @@ public sealed class VoiceCharacterPanelTests
             window.UpdateLayout();
             WindowHarness.Pump();
 
-            var picker = (ComboBox)window.FindName("PronounsPicker");
+            var picker = (Panel)window.FindName("PronounsPicker");
             Assert.True(picker.IsVisible, "the player's settings do not show");
             Assert.False(picker.IsEnabled, "the player's pronouns can be changed - they are the game's");
-            Assert.Equal(Pronouns.Male, (Pronouns)picker.SelectedValue);
+            Assert.Equal(Pronouns.Male, (Pronouns)picker.Children.OfType<RadioButton>().Single(r => r.IsChecked == true).Tag);
 
             Assert.False(((GroupBox)window.FindName("SpeechExpressionsBox")).IsVisible, "speech expressions show for the player");
             Assert.False(((ComboBox)window.FindName("DefaultOutfitPicker")).IsVisible, "the default outfit shows for the player");

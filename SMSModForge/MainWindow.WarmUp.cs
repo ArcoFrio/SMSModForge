@@ -57,6 +57,8 @@ public partial class MainWindow
             var p = page;
             todo.Enqueue(() => WarmPage(p));
         }
+        // The Map tab's map builds itself only when shown, so laying its tab out does not reach it.
+        todo.Enqueue(() => MapPreview.BuildAhead());
         void Next()
         {
             if (round != _warmRound) return;   // a newer round started: it does the work

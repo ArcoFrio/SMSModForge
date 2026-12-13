@@ -36,7 +36,11 @@ public sealed class MapButtonViewModel : ObservableObject
 
         Conditions = new ObservableCollection<NodeConditionViewModel>(
             model.Conditions.Select(c => new NodeConditionViewModel(c, RemoveCondition)));
+        ConditionsClip = new ConditionClip(() => Model.Conditions, Conditions, c => new NodeConditionViewModel(c, RemoveCondition));
     }
+
+    /// <summary>Copy, paste and overwrite for the conditions, as every condition list has them (2.0.0).</summary>
+    public ConditionClip ConditionsClip { get; }
 
     /// <summary>Removes this row from the parent map-buttons list.</summary>
     public RelayCommand RemoveCommand { get; }
@@ -79,6 +83,7 @@ public sealed class MapButtonViewModel : ObservableObject
             OnPropertyChanged();
             OnPropertyChanged(nameof(TargetDisplay));
             OnPropertyChanged(nameof(Display));
+            OnPropertyChanged(nameof(Where));
         }
     }
 
@@ -92,6 +97,7 @@ public sealed class MapButtonViewModel : ObservableObject
             OnPropertyChanged();
             OnPropertyChanged(nameof(DistrictDisplay));
             OnPropertyChanged(nameof(Display));
+            OnPropertyChanged(nameof(Where));
         }
     }
 
@@ -104,6 +110,7 @@ public sealed class MapButtonViewModel : ObservableObject
             Model.Label = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(Display));
+            OnPropertyChanged(nameof(Title));
         }
     }
 
@@ -111,6 +118,32 @@ public sealed class MapButtonViewModel : ObservableObject
     {
         get => Model.Music;
         set { Model.Music = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>A picture of the pack's on the button; "" = its ring's (2.0.0).</summary>
+    public string Picture
+    {
+        get => Model.Picture;
+        set
+        {
+            string v = value?.Trim() ?? "";
+            if (Model.Picture == v) return;
+            Model.Picture = v;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Its place in its ring, as written; "" = after the game's, where a pack's buttons go (2.0.0).</summary>
+    public string Place
+    {
+        get => Model.Place?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "";
+        set
+        {
+            int? v = int.TryParse(value?.Trim(), out int n) && n > 0 ? Math.Min(n, 99) : null;
+            if (Model.Place == v) return;
+            Model.Place = v;
+            OnPropertyChanged();
+        }
     }
 
     /// <summary>
@@ -121,11 +154,13 @@ public sealed class MapButtonViewModel : ObservableObject
     {
         get
         {
-            if (!PlaceTargetRef.TryParse(Target, out var r)) return "(unset)";
+            // Not chosen only when nothing is written: a target in another form is shown as it is, as its box shows it.
+            if (string.IsNullOrWhiteSpace(Target)) return Loc.T("mapButtons.notChosen");
+            if (!PlaceTargetRef.TryParse(Target, out var r)) return Target;
             return r.Kind switch
             {
                 PlaceTargetKind.Vanilla => Loc.F("target.arrow.vanilla", "name", VanillaPlaces.FindByGoName(r.Key)?.DisplayName ?? r.Key, "id", r.Key),
-                PlaceTargetKind.Self    => Loc.F("target.arrow.thisPack", "id", r.Key),
+                PlaceTargetKind.Self    => Loc.F("target.arrow.inPack", "pack", OptionGroups.PackName, "id", r.Key),
                 PlaceTargetKind.Pack    => Loc.F("target.arrow.otherPack", "pack", r.PackId, "id", r.Key),
                 _                       => Target,
             };
@@ -137,11 +172,17 @@ public sealed class MapButtonViewModel : ObservableObject
     {
         get
         {
-            if (string.IsNullOrEmpty(District)) return "(unset)";
+            if (string.IsNullOrEmpty(District)) return Loc.T("mapButtons.notChosen");
             var d = WorldMapDistricts.FindByGoName(District);
             return d.HasValue ? d.Value.DisplayName : District;
         }
     }
+
+    /// <summary>The button's words, as the list and its page's heading show them (2.0.0).</summary>
+    public string Title => string.IsNullOrWhiteSpace(Label) ? Loc.T("mapButtons.noLabel") : Label;
+
+    /// <summary>Under a row's words: the district it shows in and where it leads (2.0.0).</summary>
+    public string Where => DistrictDisplay + " → " + TargetDisplay;
 
     /// <summary>
     /// One-line summary used in the master list. Format:

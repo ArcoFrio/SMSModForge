@@ -88,7 +88,9 @@ public sealed class SetupWindow : Window
         // ...except over an earlier install that has the editor: updating only the
         // plugin there would leave the old editor behind, under the new version's name
         // in Windows' Apps list.
-        bool hadEditor = folderGuess != null && File.Exists(Path.Combine(folderGuess, Installer.EditorExe));
+        bool hadEditor = folderGuess != null
+                         && (File.Exists(Path.Combine(folderGuess, Installer.EditorExe))
+                             || File.Exists(Path.Combine(folderGuess, SMSModForge.Shared.EditorExe.Built)));
         PluginOnly = SetupLook.Choice("kind", _t.T("setup.kind.plugin"), _t.T("setup.kind.plugin.help"), !hadEditor);
         Everything = SetupLook.Choice("kind", _t.T("setup.kind.everything"), _t.T("setup.kind.everything.help"), hadEditor);
         _kindPage.Children.Add(SetupLook.Heading(_t.T("setup.kind.heading")));
@@ -276,7 +278,8 @@ public sealed class SetupWindow : Window
         string game = GamePath.Text.Trim(), folder = FolderPath.Text.Trim();
         bool editor = WithEditor;
         // Files that are running cannot be replaced: say which, and stay here.
-        string? busy = editor && Running(Path.Combine(folder, Installer.EditorExe)) ? "setup.closeEditor"
+        string? busy = editor && (Running(Path.Combine(folder, Installer.EditorExe))
+                                  || Running(Path.Combine(folder, SMSModForge.Shared.EditorExe.Built))) ? "setup.closeEditor"
                      : Running(Path.Combine(game, GameFolder.Exe)) ? "setup.closeGame" : null;
         if (busy != null)
         {
@@ -413,7 +416,7 @@ public sealed class SetupWindow : Window
     private void OpenEditor()
     {
         if (Program.Testing) return;
-        string exe = Path.Combine(FolderPath.Text.Trim(), Installer.EditorExe);
+        string exe = SMSModForge.Shared.EditorExe.In(FolderPath.Text.Trim());
         try { Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(exe)! }); }
         catch (Exception) { }
         Close();

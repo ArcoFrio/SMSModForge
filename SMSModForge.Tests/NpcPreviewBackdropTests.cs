@@ -47,6 +47,15 @@ public sealed class NpcPreviewBackdropTests : IDisposable
         }
     }
 
+    /// <summary>Until the preview has drawn more than five frames after <paramref name="before"/>, or three seconds:
+    /// how long it took.</summary>
+    private static double GoesOnDrawing(NpcPreview preview, int before)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (preview.FramesShown <= before + 5 && clock.Elapsed < TimeSpan.FromSeconds(3)) WindowHarness.Wait(TimeSpan.FromMilliseconds(50));
+        return clock.Elapsed.TotalSeconds;
+    }
+
     /// <summary>The preview as drawn: its pixels (BGRA), at its own size.</summary>
     private static (int w, int h, byte[] px) Drawn(NpcPreview preview)
     {
@@ -94,10 +103,12 @@ public sealed class NpcPreviewBackdropTests : IDisposable
                 // A minute: drawn on the card (SMSMODFORGE_TEST_RENDERER, 1.10.0) its first frame compiles the
                 // game's own program for this run - ten seconds and more beside other tests.
                 while (npc.FramesShown == applied && first.Elapsed < TimeSpan.FromSeconds(60)) WindowHarness.Wait(TimeSpan.FromMilliseconds(50));
+                // Then that it goes on drawing: more than five frames, given up to three seconds - a second was a
+                // rate, and beside eleven other testers the preview drew five (the full run of 2026-12-12).
                 int before = npc.FramesShown;
-                WindowHarness.Wait(TimeSpan.FromSeconds(1.5));
+                double took = GoesOnDrawing(npc, before);
                 Assert.True(npc.OverBackdrop, "the NPC preview does not draw over the backdrop");
-                Assert.True(npc.FramesShown > before + 5, $"the NPC preview drew {npc.FramesShown - before} frames over the backdrop in 1.5 s ({npc.LastFault})");
+                Assert.True(npc.FramesShown > before + 5, $"the NPC preview drew {npc.FramesShown - before} frames over the backdrop in {took:0.0} s ({npc.LastFault})");
                 var (w, h, px) = Drawn(npc);
                 int Grey(int x, int y)
                 {
@@ -132,9 +143,9 @@ public sealed class NpcPreviewBackdropTests : IDisposable
                 first.Restart();
                 while (npc.FramesShown == applied && first.Elapsed < TimeSpan.FromSeconds(10)) WindowHarness.Wait(TimeSpan.FromMilliseconds(50));
                 before = npc.FramesShown;
-                WindowHarness.Wait(TimeSpan.FromSeconds(1));
+                took = GoesOnDrawing(npc, before);
                 Assert.False(npc.OverBackdrop, "with None the NPC preview still draws over a backdrop");
-                Assert.True(npc.FramesShown > before + 5, $"with None the NPC preview drew {npc.FramesShown - before} frames in 1 s");
+                Assert.True(npc.FramesShown > before + 5, $"with None the NPC preview drew {npc.FramesShown - before} frames in {took:0.0} s");
                 (w, h, px) = Drawn(npc);
                 corner = new[] { Grey(4, 4), Grey(w - 5, 4), Grey(4, h - 5), Grey(w - 5, h - 5) };
                 _out.WriteLine($"with none: {w}x{h}, the corners {string.Join(", ", corner)} from the preview's grey");

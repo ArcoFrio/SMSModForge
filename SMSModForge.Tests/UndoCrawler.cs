@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
@@ -68,6 +69,12 @@ internal sealed class UndoCrawler
     /// <summary>Only list what would be edited.</summary>
     public bool CensusOnly;
 
+    /// <summary>For looking into one failure: SMSMODFORGE_UNDO_ONLY="an action Animate|[DisplayType]" walks only the
+    /// places and the controls named so.</summary>
+    private static readonly string[] Only = (Environment.GetEnvironmentVariable("SMSMODFORGE_UNDO_ONLY") ?? "").Split('|');
+    private static string OnlyWhere => Only[0];
+    private static string OnlyWhat => Only.Length > 1 ? Only[1] : "";
+
     // A press that never comes back is a window nobody can click (CLAUDE.md): said, and the run ended, rather
     // than left to look like a hang.
     private volatile string? _busyWith;
@@ -81,15 +88,89 @@ internal sealed class UndoCrawler
         _tabs = (TabControl)window.FindName("MainTabs");
         _dir = dir;
         _out = output;
+        // The window's thread, heard from at the highest priority: alive and busy (a stall of the walk's own
+        // waiting) or not answering at all (blocked) - said when the watch gives up.
+        _heartbeat = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(1) };
+        _heartbeat.Tick += (_, _) => _heard = DateTime.UtcNow;
+        _heartbeat.Start();
+        // A window waiting for a click ends the run at once; a step that is only slow is given ten minutes. Until
+        // 2.0.0 two minutes ended either: beside eleven other testers, six of the twelve ended on a step that was only
+        // slow (adding a record, mostly), and the rest of each one's share was never run.
+        _main = new System.Windows.Interop.WindowInteropHelper(window).Handle;
+        _thread = GetWindowThreadProcessId(_main, out _);
         _watch = new System.Threading.Timer(_ =>
         {
             string? busy = _busyWith;
-            if (busy != null && DateTime.UtcNow - _busySince > TimeSpan.FromSeconds(120))
-                Environment.FailFast("UndoCrawler: no answer for two minutes from: " + busy);
+            if (busy == null) return;
+            var took = DateTime.UtcNow - _busySince;
+            if (took > TimeSpan.FromSeconds(30) && ADialogIsUp() is { } up)
+                Environment.FailFast("UndoCrawler: a window waits for a click (" + up + ") after: " + busy + " | " + Why());
+            if (took > TimeSpan.FromMinutes(10))
+                Environment.FailFast("UndoCrawler: no answer for ten minutes from: " + busy + " | " + Why());
         }, null, 5000, 5000);
     }
 
-    public void Done() => _watch.Dispose();
+    private readonly IntPtr _main;
+    private readonly uint _thread;
+
+    /// <summary>A dialog over the walked window, asked from the watch's thread: the window greyed out under it, or a
+    /// message box of the window's thread on screen.</summary>
+    private string? ADialogIsUp()
+    {
+        if (_main != IntPtr.Zero && !IsWindowEnabled(_main)) return "the window is greyed out under another";
+        string? box = null;
+        EnumThreadWindows(_thread, (h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            var name = new StringBuilder(64);
+            GetClassName(h, name, name.Capacity);
+            if (name.ToString() != "#32770") return true;
+            var title = new StringBuilder(256);
+            GetWindowText(h, title, title.Capacity);
+            box = "a message box, \"" + title + "\"";
+            return false;
+        }, IntPtr.Zero);
+        return box;
+    }
+
+    private delegate bool EachWindow(IntPtr window, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumThreadWindows(uint thread, EachWindow each, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr window);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr window, StringBuilder name, int size);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int GetWindowText(IntPtr window, StringBuilder text, int size);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+
+    private readonly System.Windows.Threading.DispatcherTimer _heartbeat;
+    private DateTime _heard = DateTime.UtcNow;
+    private long _elsewhereAtStart, _cappedAtStart;
+
+    /// <summary>What a long step was doing: whether the window's thread answers, and how long the harness waited for
+    /// work on threads of the editor's own (WindowHarness.Pump: up to ten seconds a time).</summary>
+    private string Why()
+        => $"the window's thread last answered {(DateTime.UtcNow - _heard).TotalSeconds:0} s ago; "
+           + $"waited on the editor's own threads {(WindowHarness.ElsewhereMs - _elsewhereAtStart) / 1000.0:0.0} s this step, "
+           + $"given up at ten seconds {WindowHarness.ElsewhereCapped - _cappedAtStart} times (last with {WindowHarness.ElsewhereLast}); "
+           + $"now {WindowHarness.OnThreadsOfTheirOwn()}";
+
+    /// <summary>A step that took over half a minute, kept in a file beside the runs' (a passing test's output is not shown).</summary>
+    private void NoteIfSlow(string what, TimeSpan took)
+    {
+        if (took < TimeSpan.FromSeconds(30)) return;
+        try
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "SMSModForge-tests");
+            Directory.CreateDirectory(folder);
+            File.AppendAllText(Path.Combine(folder, "undo-slow-steps.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} pid {Environment.ProcessId} theme {Environment.GetEnvironmentVariable("SMSMODFORGE_TEST_THEME") ?? "Light"}: "
+                + $"{took.TotalSeconds:0} s on {what} | {Why()}{Environment.NewLine}");
+        }
+        catch (IOException) { }
+    }
+
+    public void Done() { _watch.Dispose(); _heartbeat.Stop(); }
 
     /// <summary>The window walked: for a walk that picks something in it as a person clicks (the place preview).</summary>
     public MainWindow Window => _window;
@@ -552,6 +633,7 @@ internal sealed class UndoCrawler
     /// then shows that has not been held to it already on this crawl.</summary>
     public void Explore(int tab, string label, Action select)
     {
+        if (OnlyWhere.Length > 0 && !label.Contains(OnlyWhere, StringComparison.Ordinal)) return;
         _setup = () =>
         {
             _tabs.SelectedIndex = tab;
@@ -574,11 +656,12 @@ internal sealed class UndoCrawler
             if (next == null) break;
             _done.Add(next.Signature);
             if (CensusOnly) { _out.WriteLine(_where + ": " + next.Signature + " = " + Shown(next)); continue; }
-            if (Leave(next)) { Skipped++; continue; }
+            if (Leave(next) || !next.Signature.Contains(OnlyWhat, StringComparison.Ordinal)) { Skipped++; continue; }
             _busyWith = _where + ": " + next.Signature;
             _busySince = DateTime.UtcNow;
+            (_elsewhereAtStart, _cappedAtStart) = (WindowHarness.ElsewhereMs, WindowHarness.ElsewhereCapped);
             try { Hold(next, targets); }
-            finally { _busyWith = null; }
+            finally { NoteIfSlow(_busyWith, DateTime.UtcNow - _busySince); _busyWith = null; }
         }
     }
 
@@ -601,8 +684,9 @@ internal sealed class UndoCrawler
                 if (Leave(next)) { Skipped++; continue; }
                 _busyWith = _where + ": " + next.Signature;
                 _busySince = DateTime.UtcNow;
+                (_elsewhereAtStart, _cappedAtStart) = (WindowHarness.ElsewhereMs, WindowHarness.ElsewhereCapped);
                 try { Hold(next, targets); }
-                finally { _busyWith = null; }
+                finally { NoteIfSlow(_busyWith, DateTime.UtcNow - _busySince); _busyWith = null; }
             }
         }
         finally { _setup = before; _where = where; }
@@ -618,6 +702,14 @@ internal sealed class UndoCrawler
             foreach (var fold in Descendants(host).OfType<Expander>().Where(e => e.IsVisible && !e.IsExpanded).ToList())
             {
                 fold.SetCurrentValue(Expander.IsExpandedProperty, true);
+                any = true;
+            }
+            // An optional field behind its tick (2.0.0, View/Optional) is ticked open, as a person does to fill it in.
+            foreach (var tick in Descendants(host).OfType<ToggleButton>()
+                         .Where(t => t.IsVisible && t.ReadLocalValue(SMSModForge.View.Optional.ValueProperty) != DependencyProperty.UnsetValue
+                                     && !SMSModForge.View.Optional.IsOpen(t)).ToList())
+            {
+                SMSModForge.View.Optional.Open(tick);
                 any = true;
             }
             if (!any) return;

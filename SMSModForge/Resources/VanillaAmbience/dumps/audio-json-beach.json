@@ -1,0 +1,42 @@
+{
+  "path": "5_Levels/14_Beach/Audio Source",
+  "active": false,
+  "enabled": true,
+  "playOnAwake": true,
+  "isPlaying": false,
+  "clip": "soundjay_beach_main-01",
+  "length": 168.045715,
+  "frequency": 44100,
+  "channels": 2,
+  "volume": 0.4,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "mixer": "CoreAudio",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "dopplerLevel": 1.0,
+  "spread": 0.0,
+  "priority": 128,
+  "mute": false,
+  "bypassEffects": false,
+  "world": [
+    0.014600873,
+    -0.2,
+    0.0
+  ],
+  "listener": "Main Camera",
+  "listenerWorld": [
+    0.0,
+    0.0,
+    -10.0
+  ],
+  "listenerDistance": 10.00201,
+  "fromCamera": [
+    0.014600873,
+    -0.2,
+    10.0
+  ]
+}

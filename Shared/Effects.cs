@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace SMSModForge.Shared
 {
@@ -48,9 +49,17 @@ namespace SMSModForge.Shared
         public const string PlayWhenField = "playWhen";
         public const string ConditionsField = "conditions";
         public const string UnderField = "under";
+        /// <summary>The effects of a pack with the same word here play together: whatever plays one plays them all, and stopping
+        /// one stops them all (2.0.0). Not for one that changes the game's.</summary>
+        public const string TogetherField = "together";
         /// <summary>An object's effect (after 1.10.0): how far from the object it plays, in the object's own units -
         /// the effect's local position under it. Empty = at the object.</summary>
         public const string LocalXField = "localX", LocalYField = "localY";
+        /// <summary>Where its particles start (after 1.10.1, the author: "I wanted to be able to change their effective area
+        /// by dragging instead, like we already do with the wet effect"): times as wide and as tall on the screen as the
+        /// effect's own. Empty = its own. Stretches each system's emitter shape (<see cref="AreaAxes"/>), never the
+        /// particles.</summary>
+        public const string AreaWidthField = "areaWidth", AreaHeightField = "areaHeight";
 
         // ── Actions ─────────────────────────────────────────────────────────────────────────────────
         public const string PlayAction = "PlayEffect";
@@ -99,6 +108,9 @@ namespace SMSModForge.Shared
         // ── Kinds of template ───────────────────────────────────────────────────────────────────────
         public const string VanillaPrefix = "vanilla:";
         public const string ForgePrefix = "forge:";
+        /// <summary>Any particle effect of the game's, changed where it is (2.0.0): "game:" and where the game keeps it, from the
+        /// scene's root. There is no copying one of these - the templates above are what an effect can be made from.</summary>
+        public const string GamePrefix = "game:";
 
         public enum Kind
         {
@@ -134,11 +146,13 @@ namespace SMSModForge.Shared
             Times = 8192,
             Text = 16384,
             Glow = 32768,
+            /// <summary>Where the particles start: <see cref="AreaWidthField"/>, <see cref="AreaHeightField"/>.</summary>
+            Area = 65536,
         }
 
         private const Settings Particle = Settings.Position | Settings.Layer | Settings.Scale | Settings.Texture | Settings.Color
                                           | Settings.Amount | Settings.Size | Settings.Speed | Settings.Lifetime | Settings.Gravity
-                                          | Settings.Seconds;
+                                          | Settings.Seconds | Settings.Area;
 
         public sealed class Template
         {
@@ -167,7 +181,11 @@ namespace SMSModForge.Shared
                 DefaultLayer = defaultLayer; CanChangeGames = canChangeGames; Texture = texture; Settings = settings;
             }
 
-            public bool IsVanilla => Id.StartsWith(VanillaPrefix, StringComparison.Ordinal);
+            public bool IsVanilla => Id.StartsWith(VanillaPrefix, StringComparison.Ordinal) || IsGames;
+
+            /// <summary>One of the game's effects by its place in the scene (<see cref="GamePrefix"/>), which a pack only
+            /// changes: it is in no list of templates, and has no words of its own.</summary>
+            public bool IsGames => Id.StartsWith(GamePrefix, StringComparison.Ordinal);
 
             /// <summary>The id without its prefix: the text keys' name for it (fx.template.campfire).</summary>
             public string Name => Id.Substring(Id.IndexOf(':') + 1);
@@ -190,6 +208,58 @@ namespace SMSModForge.Shared
 
         public const string FollowerPoints = VanillaPrefix + "followerPoints";
         public const string SubscriberPoints = VanillaPrefix + "subscriberPoints";
+        /// <summary>The game's pink flash (what its "kiss" signal shows) and its camera flash (what "flash" shows).</summary>
+        public const string PinkFlash = VanillaPrefix + "pinkFlash";
+        public const string CameraFlash = VanillaPrefix + "cameraFlash";
+
+        /// <summary>
+        /// The game's own screen flashes (after 1.10.1; measured 2026-12-08 in the game's scripts): what its scenes show
+        /// as they appear. The "kiss" signal's receiver (6_Effects/KissFlash) takes the canvas group of
+        /// <see cref="PinkPath"/> to <see cref="PinkPeak"/>, the "flash" signal's (6_Effects/Camera_Flash) that of
+        /// <see cref="WhitePath"/> to <see cref="WhitePeak"/>: up over <see cref="RiseSeconds"/>, then down to nothing
+        /// over <see cref="FallSeconds"/>, both eased QuadInOut in unscaled time, each waited for. The game plugin
+        /// plays them on those very objects; the editor draws them with these numbers.
+        /// </summary>
+        public static class GameFlashes
+        {
+            public const string PinkPath = "6_Effects/Effect_Canvas/Pink";
+            public const string WhitePath = "6_Effects/Effect_Canvas/White";
+            public const float PinkPeak = 0.3f, WhitePeak = 1f;
+            public const float RiseSeconds = 0.1f, FallSeconds = 2f;
+            /// <summary>Pink's own colour, as its Image stores it: r, g, b.</summary>
+            public static readonly float[] PinkColour = { 0.9590949f, 0.4764151f, 1f };
+            public static readonly float[] WhiteColour = { 1f, 1f, 1f };
+
+            public static bool Is(string template) => template == PinkFlash || template == CameraFlash;
+
+            public static float PeakOf(string template) => template == PinkFlash ? PinkPeak : WhitePeak;
+
+            public static float[] ColourOf(string template) => template == PinkFlash ? PinkColour : WhiteColour;
+
+            public static string PathOf(string template) => template == PinkFlash ? PinkPath : WhitePath;
+
+            /// <summary>Game Creator's QuadInOut.</summary>
+            public static float QuadInOut(float t)
+            {
+                if (t <= 0f) return 0f;
+                if (t >= 1f) return 1f;
+                return t < 0.5f ? 2f * t * t : 1f - (-2f * t + 2f) * (-2f * t + 2f) / 2f;
+            }
+
+            /// <summary>How far up the flash is <paramref name="seconds"/> after it starts (from nothing), as a share of
+            /// full: up to <paramref name="peak"/>, then back down to nothing.</summary>
+            public static float AlphaAt(float seconds, float peak)
+            {
+                if (seconds <= 0f) return 0f;
+                if (seconds < RiseSeconds) return peak * QuadInOut(seconds / RiseSeconds);
+                float down = seconds - RiseSeconds;
+                if (down >= FallSeconds) return 0f;
+                return peak * (1f - QuadInOut(down / FallSeconds));
+            }
+
+            /// <summary>How long the whole flash lasts.</summary>
+            public const float Seconds = RiseSeconds + FallSeconds;
+        }
 
         private const Settings PointSettings = Settings.Position | Settings.EndPosition | Settings.Scale | Settings.Texture
                                                | Settings.Color | Settings.Amount | Settings.Spread | Settings.Times;
@@ -205,6 +275,11 @@ namespace SMSModForge.Shared
             F("points", Kind.Points, Social, false, Front, "cfxr card heart", PointSettings),
             F("flash", Kind.Flash, Screen, false, Front, null, Settings.Color | Settings.Seconds),
             F("popup", Kind.Popup, Screen, false, Front, null, Settings.Position | Settings.Color | Settings.Size | Settings.Seconds | Settings.Text),
+
+            // The game's own screen flashes, as its scenes show them (GameFlashes). Played, there is nothing to set: they are the
+            // game's. Changed where they are (2.0.0), their colour is the author's, its alpha how strong.
+            new Template(PinkFlash, Kind.Flash, GameFlashes.PinkPath, Screen, false, Front, true, null, Settings.Color),
+            new Template(CameraFlash, Kind.Flash, GameFlashes.WhitePath, Screen, false, Front, true, null, Settings.Color),
 
             // The social points a Starmaker photo gets (Attractor_Canvas; PhotoBonus sets them off).
             new Template(FollowerPoints, Kind.Points, "Attractor_Canvas/Attractor_Follower", Social, false, Front, true, "Attractor_NewFollower", PointSettings),
@@ -229,7 +304,8 @@ namespace SMSModForge.Shared
             V("speedLines", "5_Levels/22_InsideCar/CFXR4 Wind Trails", Weather, true, Front, "Default-ParticleSystem"),
             V("bubbles", "5_Levels/59_Gasstation/gasstation bubbles", Weather, true, Behind, "cfxr bubble 2"),
             V("ripples", "5_Levels/144_HarborSewers/CFXR Water Ripples (Loop)", Weather, true, Behind, "Default-ParticleSystem"),
-            V("drip", "2_Bust_Manager/SuiteBeaDay/MBase1/Wet", Weather, true, Front, "Default-ParticleSystem"),
+            // Anna's towel's. Until 2.0.0 this named an object of the in-game suite's own pack, so in any other game it did nothing.
+            V("drip", "2_Bust_Manager/Anna_Towel/MBase1/Particle System", Weather, true, Front, "Default-ParticleSystem"),
             // Small at the game's scale - what the beach and the outdoor levels show far off, in a place's sky.
             V("seagulls", "5_Levels/14_Beach/Particle System (2)", Weather, true, Behind, "BirdFlapAnim"),
             V("leaves", "5_Levels/99_TropicalBeach/Particle System (1)", Weather, true, Behind, "equip_icon_leaf"),
@@ -249,12 +325,86 @@ namespace SMSModForge.Shared
             V("fightCloud", "5_Levels/81_Abandonedshack/CFXR2 Cartoon Fight Ground (Loop)", Celebration, true, Front, "cfxr smoke cloud x4"),
         };
 
+        /// <summary>
+        /// The id of the measured game particle system a template is, in the editor's VanillaAmbience/systems.json, or null
+        /// when none of the measured ones is that template's game object. The editor draws an effect with one of these with
+        /// the measured copy (the same player the place's own ambience uses), the effect's settings applied as the plugin
+        /// applies them to the game's system. Editor only: the plugin copies the game's own object whatever this says.
+        /// </summary>
+        public static string GameSystemOf(string template)
+        {
+            var all = GameSystemsOf(template);
+            return all != null ? all[0] : null;
+        }
+
+        /// <summary>
+        /// Every measured system a template's copy holds, the first the one its box is drawn for (where its particles start),
+        /// or null when the template is none of the measured ones. A template whose game object is one system is that system
+        /// (the seagulls, the car's wind trails); one whose object holds several is all of them, each where it stands in the
+        /// copy: vanilla:rain is the inside weather's Rain_Core (its falling rain and its drops), vanilla:snow the driving
+        /// scene's Snow_Core (its snow and its wind). Measured 2026-12-01: the driving snow and the car's wind trails differ
+        /// from the weather's own systems, so they are their own ids.
+        /// </summary>
+        public static string[] GameSystemsOf(string template)
+        {
+            switch (template)
+            {
+                case VanillaPrefix + "seagulls": return new[] { "seagulls" };
+                case VanillaPrefix + "rain": return new[] { "rainInside", "rainInsideDrops" };
+                case VanillaPrefix + "snow": return new[] { "snowDriving", "windDriving" };
+                case VanillaPrefix + "speedLines": return new[] { "windCar" };
+                default: return null;
+            }
+        }
+
+        /// <summary>
+        /// Which of a system's emitter-shape axes (0 x, 1 y, 2 z of its shape's scale) an effect's Area stretches: the one that
+        /// lies most along the screen's width, and of the other two the one most along its height. The shape is turned by its
+        /// own rotation and the system's, so its own x is not always the screen's: the game's rain is a rectangle laid flat
+        /// (90 degrees about x), its height going into the screen, and the wind's box is turned 91 degrees about the vertical,
+        /// its depth going across. <paramref name="alongX"/>[i] and <paramref name="alongY"/>[i] are how far the shape's axis i
+        /// points along the screen's x and y, once turned.
+        /// <para/>
+        /// The plugin turns the axes with the system's world rotation and the shape's (Unity's own), the editor with the
+        /// measured ones: both choose here, so both stretch the same axis.
+        /// </summary>
+        public static void AreaAxes(double[] alongX, double[] alongY, out int width, out int height)
+        {
+            width = 0;
+            for (int i = 1; i < 3; i++)
+                if (Math.Abs(alongX[i]) > Math.Abs(alongX[width]) + 1e-9) width = i;
+            height = width == 0 ? 1 : 0;
+            for (int i = 0; i < 3; i++)
+                if (i != width && Math.Abs(alongY[i]) > Math.Abs(alongY[height]) + 1e-9) height = i;
+        }
+
         public static Template Find(string id)
         {
             if (string.IsNullOrEmpty(id)) return null;
             foreach (var t in Catalog)
                 if (t.Id == id) return t;
+            if (id.Length > GamePrefix.Length && id.StartsWith(GamePrefix, StringComparison.Ordinal))
+                lock (Games)
+                {
+                    Template made;
+                    if (!Games.TryGetValue(id, out made))
+                        Games[id] = made = new Template(id, Kind.Particles, id.Substring(GamePrefix.Length), Screen, true, Front, true, null, Particle);
+                    return made;
+                }
             return null;
+        }
+
+        /// <summary>The templates made for the game's effects a pack changes by where they are, each once.</summary>
+        private static readonly Dictionary<string, Template> Games = new Dictionary<string, Template>(StringComparer.Ordinal);
+
+        /// <summary>The template an author changes the game's effect at <paramref name="path"/> with: one of the catalog's when it
+        /// is there and can be changed in place, so what its checkbox and the list of the game's effects make is the same
+        /// thing; else <see cref="GamePrefix"/> and the path.</summary>
+        public static string ChangeIdOf(string path)
+        {
+            foreach (var t in Catalog)
+                if (t.CanChangeGames && t.GamePath == path) return t.Id;
+            return GamePrefix + path;
         }
 
         /// <summary>The game's pictures a ModForge template can draw instead of a pack's own (the "game picture"

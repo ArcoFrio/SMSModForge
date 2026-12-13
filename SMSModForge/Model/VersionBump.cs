@@ -56,7 +56,9 @@ public static class VersionBump
         ("sfx", "key"),
         ("variables", "name"),
         ("mapButtons", "target"),
+        ("gameMapButtons", "source"),
         ("integrationRules", "key"),
+        ("actionSets", "key"),
         ("uis", "id"),
         ("vanillaExtensions", "source"),
     };

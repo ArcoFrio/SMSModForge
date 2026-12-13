@@ -57,6 +57,10 @@ public sealed class HarnessRendererTests : IDisposable
             Assert.True(WindowHarness.Until(() => place.LookPasses > 0, TimeSpan.FromSeconds(20)), "the look was never drawn over the place");
             Assert.True(place.CardDrawsScene == card, $"the place's scene is drawn by the card: {place.CardDrawsScene}; asked for: {asked ?? "the processor"} ({place.CardFailure})");
             Assert.Equal(card, place.LookOnCard);
+            // On the card, the window shows the card's own picture (after 1.10.1), nothing brought back - once the
+            // Direct3D 9 it is shown through is made, on a thread of its own.
+            Assert.True(WindowHarness.Until(() => place.LookShared == card, TimeSpan.FromSeconds(10)),
+                        $"the look is shown straight from the card: {place.LookShared}; asked for: {asked ?? "the processor"} ({place.SharedFailure})");
         });
     }
 }

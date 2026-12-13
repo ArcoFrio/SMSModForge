@@ -437,6 +437,7 @@ public sealed class NpcPlacementViewModel : ObservableObject, IDrifts
         ActiveConditions = new System.Collections.ObjectModel.ObservableCollection<NodeConditionViewModel>(
             model.ActiveConditions.Select(c => new NodeConditionViewModel(c, RemoveCondition)));
         AddActiveConditionCommand = new RelayCommand(() => AddActiveCondition());
+        ActiveConditionsClip = new ConditionClip(() => Model.ActiveConditions, ActiveConditions, c => new NodeConditionViewModel(c, RemoveCondition));
         // An NPC's children sit inside the NPCs subtree, so they may host NPCs too.
         Children = new System.Collections.ObjectModel.ObservableCollection<GameObjectViewModel>();
         foreach (var c in model.Children) Children.Add(new GameObjectViewModel(c, RemoveChild, true, Children, model.Children));
@@ -453,6 +454,10 @@ public sealed class NpcPlacementViewModel : ObservableObject, IDrifts
     /// <summary>Conditions that gate this NPC's active state.</summary>
     public System.Collections.ObjectModel.ObservableCollection<NodeConditionViewModel> ActiveConditions { get; }
     public RelayCommand AddActiveConditionCommand { get; }
+
+    /// <summary>Copy, paste and overwrite for the conditions, and their group, as every condition list has them
+    /// (2.0.0).</summary>
+    public ConditionClip ActiveConditionsClip { get; }
 
     public ComponentRowViewModel AddComponent()
     {

@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
@@ -58,15 +59,79 @@ internal static partial class GamePost
         /// height - 1) and the exposure after it.</summary>
         public (float x, float y, float z, float w) LutParams = (1f / 1024f, 1f / 32f, 31f, 1f);
 
+        /// <summary>Beautify's _Params: its colour tweaks read x (a sepia matrix's share) and y - both 0 under every
+        /// weather of 1.8E.</summary>
+        public (float x, float y, float z, float w) Params = (0f, 0f, 0.4995f, 1000.49951f);
+        /// <summary>Beautify's _ColorTemp: the colour temperature (kelvin) and how far it is blended in - read by
+        /// its colour tweaks.</summary>
+        public (float x, float y, float z, float w) ColorTemp = (6550f, 0f, 0f, 0f);
+
+        /// <summary>
+        /// Beautify's own LUT (BEAUTIFY_LUT, on only while a weather's Volume is - <see cref="ForWeather"/>): the
+        /// texture as the game's card reads it (RGBA floats, rows from the bottom; 8-bit, not sRGB, bilinear,
+        /// clamped, no mipmaps - measured), its size, and _LUTTex_TexelSize. Its share is
+        /// <see cref="FXColor"/>.w (lutIntensity). Null: no LUT.
+        /// </summary>
+        public float[]? Lut;
+        public int LutW, LutH;
+        public (float x, float y, float z, float w) LutTexelSize = (1f / 1024f, 1f / 32f, 1024f, 32f);
+
+        /// <summary>BEAUTIFY_LUT: the final pass reads Beautify's own LUT (<see cref="Lut"/>) - every weather's
+        /// Volume switches it on.</summary>
+        public bool UsesLut;
+        /// <summary>BEAUTIFY_COLOR_TWEAKS: the final pass's colour tweaks (sepia, saturation, tint, contrast,
+        /// brightness, the colour temperature) - the outside weathers' Volumes switch them on.</summary>
+        public bool ColorTweaks;
+        /// <summary>BEAUTIFY_BLOOM_PROP_THRESHOLDING: the bloom's "conservative" threshold (a soft knee, the
+        /// flares' kind) - the outside weathers'.</summary>
+        public bool BloomConservative;
+        /// <summary>BEAUTIFY_ANAMORPHIC_FLARES_USE_LAYER: the flares leave out what is drawn on the Default and UI
+        /// layers into Beautify's own picture of them (_AFSourceDepth) - every weather's (the Volumes let Beautify
+        /// have the depth texture). Measured in the game: only the game's particles and trails are in that picture (the
+        /// 2D renderer's sprites are not; the weather's wherever the scene hides them: Task 9c), so with none drawn it
+        /// changes nothing: the flares' program is then exactly the one without it (p17_ps_20638 multiplies by 1 where the
+        /// picture is empty). The preview draws that picture from its own game particles (GpuPlaceScene.FlaresLayer,
+        /// PlacePreview.FlaresLayerNow) and its flares' threshold leaves it out (<see cref="BloomAndFlares"/>).</summary>
+        public bool FlaresLeaveOutLayer;
+
+        /// <summary>Which of the final pass's compiled programs these settings run (its keywords): without
+        /// Beautify's LUT (the game's every frame), with it (the inside weathers), with it and the colour tweaks
+        /// (the outside ones).</summary>
+        internal ComposeProgram Compose => UsesLut ? (ColorTweaks ? ComposeProgram.LutTweaks : ComposeProgram.Lut) : ComposeProgram.Plain;
+
+        /// <summary>The material's keywords that no program here is for (a game update that turns another of
+        /// Beautify's effects on): the shipped settings' list must be empty (GamePostWeatherTests).</summary>
+        public System.Collections.Generic.List<string> UnreadKeywords { get; } = new();
+
         /// <summary>The final pass's uniforms, made once.</summary>
         internal float[]? ComposeCb;
 
+        /// <summary>The keywords the passes here have programs for: the game's every frame (Core_Volume), and
+        /// what its weathers' Volumes add.</summary>
+        private static readonly string[] ReadKeywords =
+        {
+            "BEAUTIFY_ACES_FITTED_TONEMAP", "BEAUTIFY_ANAMORPHIC_PROP_THRESHOLDING", "BEAUTIFY_BLOOM", "BEAUTIFY_VIGNETTING",
+            "BEAUTIFY_LUT", "BEAUTIFY_COLOR_TWEAKS", "BEAUTIFY_BLOOM_PROP_THRESHOLDING", "BEAUTIFY_ANAMORPHIC_FLARES_USE_LAYER",
+        };
+
         /// <summary>From post.json (backdrop-from-game.py: the game's materials'
-        /// values); anything missing keeps the value above.</summary>
+        /// values); anything missing keeps the value above. Beautify's LUT is a
+        /// picture beside the file (<see cref="ForWeather"/> loads it).</summary>
         public static Settings From(Newtonsoft.Json.Linq.JObject json)
         {
             var s = new Settings();
             var b = json["beautify"]?["values"];
+            if (json["beautify"]?["keywords"] is Newtonsoft.Json.Linq.JArray keywords)
+                foreach (var k in keywords.Select(k => (string?)k ?? ""))
+                {
+                    if (k == "BEAUTIFY_LUT") s.UsesLut = true;
+                    else if (k == "BEAUTIFY_COLOR_TWEAKS") s.ColorTweaks = true;
+                    else if (k == "BEAUTIFY_BLOOM_PROP_THRESHOLDING") s.BloomConservative = true;
+                    else if (k == "BEAUTIFY_ANAMORPHIC_FLARES_USE_LAYER") s.FlaresLeaveOutLayer = true;
+                    if (!ReadKeywords.Contains(k)) s.UnreadKeywords.Add(k);
+                }
+            // The colour tweaks alone: a program no weather of the game's runs, so none is here.
+            if (s.ColorTweaks && !s.UsesLut) s.UnreadKeywords.Add("BEAUTIFY_COLOR_TWEAKS without BEAUTIFY_LUT");   // English on purpose: a test's finding, never shown
             float[]? V(Newtonsoft.Json.Linq.JToken? t, string name) => t?[name]?.ToObject<float[]>();
             (float, float, float, float) V4(float[]? a, (float, float, float, float) d) => a is { Length: 4 } ? (a[0], a[1], a[2], a[3]) : d;
             if (V(b, "_Bloom") is { Length: 4 } bloom) { s.BloomIntensity = bloom[0]; s.BloomThreshold = bloom[3]; }
@@ -82,10 +147,91 @@ internal static partial class GamePost
             s.Vignetting = V4(V(b, "_Vignetting"), s.Vignetting);
             s.VignettingData = V4(V(b, "_VignettingData"), s.VignettingData);
             if (V(b, "_VignettingData2") is { Length: >= 1 } vd2) s.VignettingData2 = vd2[0];
+            s.Params = V4(V(b, "_Params"), s.Params);
+            s.ColorTemp = V4(V(b, "_ColorTemp") is { Length: 3 } t3 ? new[] { t3[0], t3[1], t3[2], 0f } : V(b, "_ColorTemp"), s.ColorTemp);
+            s.LutTexelSize = V4(V(b, "_LUTTex_TexelSize"), s.LutTexelSize);
             s.LutParams = V4(V(json["uberpost"]?["values"], "_Lut_Params"), s.LutParams);
             return s;
         }
+
+        /// <summary>The weathers' settings made so far, by form and kind (a pair, not the two run together: "OutsideR"
+        /// and "ain" is no weather, and must not be filed where Outside and Rain is).</summary>
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Form, string Kind), Settings?> _weathers = new();
+
+        /// <summary>The weathers' settings' folder: VanillaAmbience beside the editor.</summary>
+        internal static string WeatherFolder => System.IO.Path.Combine(AppContext.BaseDirectory, "VanillaAmbience");
+
+        /// <summary>
+        /// What the game's post-processing runs with while one of its weathers is on (2026-11-30, the place
+        /// preview's weather): <paramref name="form"/> "Outside" or "Inside", <paramref name="kind"/> "Rain" or
+        /// "Snow" - the Volume that form switches on (rainy_day_vol, Snowy_day_vol, Rain_Vol_Interior) over the
+        /// game's own Core_Volume, captured in the game (InGameSuiteTests.S35, Tools/Game/backdrop-from-game.py:
+        /// VanillaAmbience/grading-&lt;Form&gt;&lt;Kind&gt;.json and its LUT picture). Every Volume is Beautify's
+        /// alone: URP's grading (its table, UberPost) stays as it is - so the backdrop's table goes with these.
+        /// Null for any other form or kind, or a weather the game's Volume changes nothing for. Made once.
+        /// </summary>
+        public static Settings? ForWeather(string form, string kind)
+            => _weathers.GetOrAdd((form, kind), key =>
+            {
+                if (key.Form is not ("Outside" or "Inside") || key.Kind is not ("Rain" or "Snow")) return null;
+                string path = System.IO.Path.Combine(WeatherFolder, "grading-" + key.Form + key.Kind + ".json");
+                if (!System.IO.File.Exists(path)) return null;
+                return FromWeatherFile(path);
+            });
+
+        /// <summary>A grading-&lt;Form&gt;&lt;Kind&gt;.json and the LUT picture it names (8-bit RGB, rows from the
+        /// top, as backdrop-from-game.py writes it).</summary>
+        internal static Settings FromWeatherFile(string path)
+        {
+            var json = Newtonsoft.Json.Linq.JObject.Parse(System.IO.File.ReadAllText(path));
+            var s = From(json);
+            if (json["lut"] is Newtonsoft.Json.Linq.JObject lut && (string?)lut["file"] is { Length: > 0 } file)
+            {
+                string picture = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(path)!, file);
+                using var stream = System.IO.File.OpenRead(picture);
+                var frame = System.Windows.Media.Imaging.BitmapFrame.Create(stream, System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat,
+                                                                            System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                var bgra = new System.Windows.Media.Imaging.FormatConvertedBitmap(frame, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                int w = bgra.PixelWidth, h = bgra.PixelHeight;
+                var px = new byte[w * h * 4];
+                bgra.CopyPixels(px, w * 4, 0);
+                var table = new float[w * h * 4];
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        int i = ((h - 1 - y) * w + x) * 4, o = (y * w + x) * 4;
+                        table[o] = px[i + 2] / 255f; table[o + 1] = px[i + 1] / 255f; table[o + 2] = px[i] / 255f; table[o + 3] = 1f;
+                    }
+                s.Lut = table; s.LutW = w; s.LutH = h;
+                if (s.LutTexelSize.z != w || s.LutTexelSize.w != h)
+                    throw new System.IO.InvalidDataException($"{picture} is {w}x{h}, its _LUTTex_TexelSize says {s.LutTexelSize.z}x{s.LutTexelSize.w}");
+            }
+            // Its program reads the LUT: without its picture it would draw the colour wrong, not leave it out.
+            if (s.UsesLut && s.Lut == null) throw new System.IO.InvalidDataException(path + " runs Beautify's LUT but names no picture of it");
+            return s;
+        }
     }
+
+    /// <summary>The final pass's compiled programs (<see cref="Settings.Compose"/>).</summary>
+    internal enum ComposeProgram { Plain, Lut, LutTweaks }
+
+    /// <summary>Beautify's final pass at one pixel, in the program its settings run (the game's every frame, or a
+    /// weather's: GamePostWeatherProgram.g.cs) - the textures' third (S2) is its LUT.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void RunCompose<T>(Settings s, ref GameRegisters reg, float[] cb, ref T tex, in GameInputs v) where T : struct, IGameTextures
+    {
+        switch (s.Compose)
+        {
+            case ComposeProgram.Lut: GamePostProgram.ComposeLut(ref reg, cb, NoCb1, ref tex, in v); break;
+            case ComposeProgram.LutTweaks: GamePostProgram.ComposeLutTweaks(ref reg, cb, NoCb1, ref tex, in v); break;
+            default: GamePostProgram.Compose(ref reg, cb, NoCb1, ref tex, in v); break;
+        }
+    }
+
+    /// <summary>Beautify's LUT read as the game's card reads it (bilinear, clamped), or nothing without one.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static (float, float, float, float) LutAt(Settings s, float u, float v)
+        => s.Lut != null ? GameSampling.Bilinear(s.Lut, s.LutW, s.LutH, u, v) : (0f, 0f, 0f, 0f);
 
     // ── Storage, as the game's targets keep numbers ──────────────────────
 
@@ -140,13 +286,15 @@ internal static partial class GamePost
     }
 
     /// <summary>The compose pass reads the frame at its own pixels (sampler s1,
-    /// point) and bloom between them (s0, bilinear).</summary>
+    /// point), bloom between them (s0, bilinear) and, under a weather's Volume,
+    /// Beautify's LUT (s0).</summary>
     private struct ComposeTextures : IGameTextures
     {
         public Target Frame, Bloom;
+        public Settings Settings;
         public (float, float, float, float) S0(float u, float v) => GameSampling.Point(Frame.Px, Frame.W, Frame.H, u, v);
         public (float, float, float, float) S1(float u, float v) => GameSampling.Bilinear(Bloom.Px, Bloom.W, Bloom.H, u, v);
-        public (float, float, float, float) S2(float u, float v) => (0f, 0f, 0f, 0f);
+        public (float, float, float, float) S2(float u, float v) => LutAt(Settings, u, v);
         public (float, float, float, float) S3(float u, float v) => (0f, 0f, 0f, 0f);
     }
 
@@ -225,8 +373,12 @@ internal static partial class GamePost
     }
 
     /// <summary>The bloom and flares Beautify hands its final pass, from the
-    /// frame (BeautifyRendererFeature.DoBloomAndFlares).</summary>
-    internal static Target BloomAndFlares(Target frame, Settings s, bool flares = true)
+    /// frame (BeautifyRendererFeature.DoBloomAndFlares). Under settings that leave the flares' layer out
+    /// (<see cref="Settings.FlaresLeaveOutLayer"/>: a weather's), the flares' threshold is the game's program for it
+    /// (p17_ps_20638) over <paramref name="flaresLayer"/>: Beautify's picture of the Default and UI layers - the game's
+    /// particles and trails alone, over black, linear RGB bytes, the frame's size, rows from the bottom - which leaves out
+    /// every pixel where it is 0.01 or more. None given: nothing is drawn there, and the program is the one without it.</summary>
+    internal static Target BloomAndFlares(Target frame, Settings s, bool flares = true, Target? flaresLayer = null)
     {
         int levels = s.Iterations;
         float aspect = (float)frame.H / frame.W;
@@ -242,7 +394,11 @@ internal static partial class GamePost
         }
         var lumCb = Cb((140, s.BloomIntensity, 0f, 0f, s.BloomThreshold), (142, 0f, 0f, s.BloomMaxBrightness, 0f),
                        (143, s.BloomTint.r, s.BloomTint.g, s.BloomTint.b, s.BloomTint.a));
-        Blit(down[0], frame, null, Reads.Centre, lumCb, (ref GameRegisters r, float[] c, ref Pair t, in GameInputs v) => GamePostProgram.BloomLuminance(ref r, c, NoCb1, ref t, in v), half: true);
+        // The bloom's threshold: hard, or under the outside weathers' Volumes "conservative" (a soft knee).
+        if (s.BloomConservative)
+            Blit(down[0], frame, null, Reads.Centre, lumCb, (ref GameRegisters r, float[] c, ref Pair t, in GameInputs v) => GamePostProgram.BloomLuminanceConservative(ref r, c, NoCb1, ref t, in v), half: true);
+        else
+            Blit(down[0], frame, null, Reads.Centre, lumCb, (ref GameRegisters r, float[] c, ref Pair t, in GameInputs v) => GamePostProgram.BloomLuminance(ref r, c, NoCb1, ref t, in v), half: true);
         var none = Cb();
         for (int k = 0; k < levels; k++)
         {
@@ -272,7 +428,10 @@ internal static partial class GamePost
             fw /= 2;
         }
         var flCb = Cb((152, s.FlaresIntensity, s.FlaresThreshold, 0f, s.FlaresMaxBrightness));
-        Blit(fdown[0], frame, null, Reads.Centre, flCb, (ref GameRegisters r, float[] c, ref Pair t, in GameInputs v) => GamePostProgram.FlaresLuminance(ref r, c, NoCb1, ref t, in v), half: true);
+        if (flaresLayer != null && s.FlaresLeaveOutLayer)
+            Blit(fdown[0], frame, flaresLayer, Reads.Centre, flCb, (ref GameRegisters r, float[] c, ref Pair t, in GameInputs v) => GamePostProgram.FlaresLuminanceLayer(ref r, c, NoCb1, ref t, in v), half: true);
+        else
+            Blit(fdown[0], frame, null, Reads.Centre, flCb, (ref GameRegisters r, float[] c, ref Pair t, in GameInputs v) => GamePostProgram.FlaresLuminance(ref r, c, NoCb1, ref t, in v), half: true);
         fdown[0] = BlurOne(fdown[0], s.FlaresVertical);
         for (int n = 0; n < levels; n++)
         {
@@ -321,10 +480,10 @@ internal static partial class GamePost
     internal static (float r, float g, float b) ComposeAt(Target frame, Target? bloom, Settings s, int sx, int sy, float[] table)
     {
         var cb = s.ComposeCb ??= ComposeCb(s);
-        var tex = new ComposeTextures { Frame = frame, Bloom = bloom ?? NoBloom };
+        var tex = new ComposeTextures { Frame = frame, Bloom = bloom ?? NoBloom, Settings = s };
         var inputs = new GameInputs { v1x = (sx + 0.5f) / frame.W, v1y = (sy + 0.5f) / frame.H };
         var reg = new GameRegisters();
-        GamePostProgram.Compose(ref reg, cb, NoCb1, ref tex, in inputs);
+        RunCompose(s, ref reg, cb, ref tex, in inputs);
         float r = Small(reg.o0x, 6), g = Small(reg.o0y, 6), b = Small(reg.o0z, 5);
         return Grade(r, g, b, s, table);
     }
@@ -354,21 +513,24 @@ internal static partial class GamePost
     /// <summary>The constants of the bloom and flares passes (GpuPost runs them on the card).</summary>
     internal static float[] PassConstants(params (int reg, float x, float y, float z, float w)[] values) => Cb(values);
 
-    private static float[] ComposeCb(Settings s) => Cb((146, s.BloomIntensity, 0f, 0f, s.BloomThreshold), (148, s.FXColor.x, s.FXColor.y, s.FXColor.z, s.FXColor.w),
+    /// <summary>The final pass's constants: where the game's compiled programs read each of Beautify's values
+    /// (their parameter blobs: _Params 144, _Bloom 146, _FXColor 148, _ColorBoost 149, _TintColor 150, _Purkinje 151,
+    /// _ColorTemp 158, _LUTTex_TexelSize 161, _Vignetting 163, _VignettingData 164, _VignettingData2 165). The
+    /// program without the weathers' keywords reads none of 144, 158 or 161.</summary>
+    private static float[] ComposeCb(Settings s) => Cb((144, s.Params.x, s.Params.y, s.Params.z, s.Params.w),
+        (146, s.BloomIntensity, 0f, 0f, s.BloomThreshold), (148, s.FXColor.x, s.FXColor.y, s.FXColor.z, s.FXColor.w),
         (149, s.ColorBoost.x, s.ColorBoost.y, s.ColorBoost.z, s.ColorBoost.w), (150, s.TintColor.x, s.TintColor.y, s.TintColor.z, s.TintColor.w),
-        (151, s.Purkinje.x, s.Purkinje.y, s.Purkinje.z, s.Purkinje.w), (163, s.Vignetting.x, s.Vignetting.y, s.Vignetting.z, s.Vignetting.w),
+        (151, s.Purkinje.x, s.Purkinje.y, s.Purkinje.z, s.Purkinje.w), (158, s.ColorTemp.x, s.ColorTemp.y, s.ColorTemp.z, s.ColorTemp.w),
+        (161, s.LutTexelSize.x, s.LutTexelSize.y, s.LutTexelSize.z, s.LutTexelSize.w), (163, s.Vignetting.x, s.Vignetting.y, s.Vignetting.z, s.Vignetting.w),
         (164, s.VignettingData.x, s.VignettingData.y, s.VignettingData.z, s.VignettingData.w), (165, s.VignettingData2, 0f, 0f, 0f));
 
     /// <summary>The final pass over the frame, with the bloom: Beautify's output,
     /// in the camera's 11-11-10-bit floats.</summary>
     internal static Target Compose(Target frame, Target bloom, Settings s)
     {
-        var cb = Cb((146, s.BloomIntensity, 0f, 0f, s.BloomThreshold), (148, s.FXColor.x, s.FXColor.y, s.FXColor.z, s.FXColor.w),
-                    (149, s.ColorBoost.x, s.ColorBoost.y, s.ColorBoost.z, s.ColorBoost.w), (150, s.TintColor.x, s.TintColor.y, s.TintColor.z, s.TintColor.w),
-                    (151, s.Purkinje.x, s.Purkinje.y, s.Purkinje.z, s.Purkinje.w), (163, s.Vignetting.x, s.Vignetting.y, s.Vignetting.z, s.Vignetting.w),
-                    (164, s.VignettingData.x, s.VignettingData.y, s.VignettingData.z, s.VignettingData.w), (165, s.VignettingData2, 0f, 0f, 0f));
+        var cb = ComposeCb(s);
         var dest = new Target(frame.W, frame.H);
-        var tex = new ComposeTextures { Frame = frame, Bloom = bloom };
+        var tex = new ComposeTextures { Frame = frame, Bloom = bloom, Settings = s };
         Parallel.For(0, frame.H, y =>
         {
             float v = (y + 0.5f) / frame.H;
@@ -378,7 +540,7 @@ internal static partial class GamePost
                 var inputs = new GameInputs { v1x = u, v1y = v };
                 var reg = new GameRegisters();
                 var t = tex;
-                GamePostProgram.Compose(ref reg, cb, NoCb1, ref t, in inputs);
+                RunCompose(s, ref reg, cb, ref t, in inputs);
                 int o = (y * frame.W + x) * 4;
                 dest.Px[o] = reg.o0x; dest.Px[o + 1] = reg.o0y; dest.Px[o + 2] = reg.o0z;
                 ToFrameFormat(dest.Px, o);

@@ -24,7 +24,6 @@ scenes.game.keeps = 아래에서 비워 둔 것은 게임 그대로입니다. �
 scenes.game.noCatalog = 이 에디터에 게임 씬 목록이 없습니다(옆의 VanillaScenes 폴더). 에디터를 다시 설치하면 돌아옵니다.
 scenes.game.pictureKeeps = 비워 두면 게임 이미지가 그대로 남습니다.
 scenes.game.frameKeeps = 게임 씬에서는 둘 다 비워 두면 게임 프레임이 그대로 남습니다.
-scenes.game.sound.tip = 게임 자체의 소리, 또는 대신 Kiss, Flash, Silent. 누가 보여 주든 씬이 나타날 때마다 재생됩니다.
 scenes.game.sound.kiss = Kiss
 scenes.game.sound.flash = Flash
 scenes.game.sound.silent = Silent

@@ -154,6 +154,29 @@ internal static class WindowHarness
             throw new Exception("in the window: " + failure.Message, failure);
     }
 
+    /// <summary>
+    /// <see cref="Pump"/>, then the editor left idle until what it does at idle is done - the places' pictures and
+    /// the dialogues' speakers behind their rows (View.PlaceArt, View.DialogueBusts, 2.0.0), the characters' pictures (View.Controls.BustThumb), drawn a few at a time
+    /// while nothing else is waiting: what a person sees after a moment. Pump alone never reaches idle, so a test that does not ask never sees them drawn.
+    /// </summary>
+    public static void Idle()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        int still = 0, last = -1;
+        while (clock.Elapsed < TimeSpan.FromSeconds(30) && still < 3)
+        {
+            Pump();
+            var frame = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.SystemIdle);
+            Dispatcher.PushFrame(frame);
+            int now = SMSModForge.View.PlaceArt.DrawnCount + SMSModForge.View.DialogueBusts.DrawnCount
+                      + SMSModForge.View.Controls.BustThumb.ShownCount;
+            // The rows' pictures in the Characters list are cut off the window's thread (View/Controls/BustThumb).
+            still = now == last && SMSModForge.View.Controls.BustThumb.Pending == 0 ? still + 1 : 0;
+            last = now;
+        }
+    }
+
     /// <summary>Let everything queued run: layout, bindings, container
     /// generation, and the Input-priority work the editor defers.</summary>
     public static void Pump()
@@ -174,6 +197,7 @@ internal static class WindowHarness
         // Work the editor does on threads of its own (1.10.0) - the speller's answers, the previews' pictures - back
         // before a test reads what it gives, as a person waits a moment for the picture.
         var until = DateTime.UtcNow.AddSeconds(10);
+        var waited = System.Diagnostics.Stopwatch.StartNew();
         while (Elsewhere() && DateTime.UtcNow < until)
         {
             var frame = new DispatcherFrame();
@@ -181,11 +205,22 @@ internal static class WindowHarness
             Dispatcher.PushFrame(frame);
             if (Elsewhere()) System.Threading.Thread.Sleep(5);
         }
+        ElsewhereMs += waited.ElapsedMilliseconds;
+        if (Elsewhere()) { ElsewhereCapped++; ElsewhereLast = OnThreadsOfTheirOwn(); }
     }
 
     private static bool Elsewhere()
         => SMSModForge.Services.Speller.Pending > 0
            || SMSModForge.View.Controls.JigglePreview.PendingLoads > 0;
+
+    /// <summary>What the window waits for on threads of its own now - for saying why a test was slow.</summary>
+    internal static string OnThreadsOfTheirOwn()
+        => $"speller {SMSModForge.Services.Speller.Pending}, bust pictures {SMSModForge.View.Controls.JigglePreview.PendingLoads}";
+
+    /// <summary>All the time <see cref="Pump"/> has waited for that work in this process, how many times it gave up
+    /// at ten seconds with it still going, and what was going then: a stall says which it was.</summary>
+    internal static long ElsewhereMs, ElsewhereCapped;
+    internal static string ElsewhereLast = "";
 
     /// <summary>
     /// Open or close a dropdown, and return once it has. With Windows'

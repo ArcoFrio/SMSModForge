@@ -382,6 +382,116 @@ public sealed class PlaceObjects
         Bin.Clear();
     }
 
+    // ── Moving one (the hierarchy's drag, after 1.10.1) ─────────────────
+
+    /// <summary>
+    /// Whether <paramref name="row"/> can be moved inside <paramref name="to"/> - an object, a character (what rides
+    /// on it), or null for the place's top - and if not, why (DESIGN-HIERARCHY-DRAG.md). The game's own objects stay
+    /// where the game has them, as does anything bound to one by name: the pack reaches them by their place in the
+    /// game's tree. A copy made beside its original is not in this place at all. Characters stand only on an object
+    /// in the NPCs part, so neither one nor an object carrying one leaves it. A sibling of the same name would leave
+    /// a path that names either.
+    /// </summary>
+    internal MoveRefusal CanMove(object row, object? to)
+    {
+        switch (KindOf(row))
+        {
+            case Kind.NpcRoot: return MoveRefusal.NpcRoot;
+            case Kind.GameLight or Kind.GameObject: return MoveRefusal.GameOwned;
+            case Kind.None: return MoveRefusal.GameOwned;
+        }
+        if (row is GameObjectViewModel g)
+        {
+            if (g.Model.Bind) return MoveRefusal.Bound;
+            if (g.Model.IsCopy && g.Model.CopyBeside) return MoveRefusal.CopyBeside;
+            if (!g.CanTakeOut || Find(g) == null) return MoveRefusal.GameOwned;
+            if (ReferenceEquals(to, g) || IsUnder(to, g)) return MoveRefusal.IntoItself;
+            if (to is not GameObjectViewModel and not NpcPlacementViewModel and not null) return MoveRefusal.GameOwned;
+            bool inNpcs = to switch { GameObjectViewModel o => o.IsInNpcSubtree, NpcPlacementViewModel => true, _ => false };
+            if (!inNpcs && CarriesCharacter(g)) return MoveRefusal.CharactersOnlyInNpcs;
+            return NamesUnder(to, row).Contains(g.Model.Name ?? "") ? MoveRefusal.NameTaken : MoveRefusal.None;
+        }
+        var p = (NpcPlacementViewModel)row;
+        if (Find(p) is not { Node: not null }) return MoveRefusal.GameOwned;
+        switch (to)
+        {
+            case NpcPlacementViewModel: return MoveRefusal.NotOnCharacter;
+            case GameObjectViewModel host when host.CanHostNpcs:
+                return NamesUnder(host, row).Contains(Label(p)) ? MoveRefusal.NameTaken : MoveRefusal.None;
+            default: return MoveRefusal.CharactersOnlyInNpcs;
+        }
+    }
+
+    /// <summary>
+    /// <paramref name="row"/> moved inside <paramref name="to"/> (see <see cref="CanMove"/>): the same object - or
+    /// character - taken out of where it hangs and given to its new parent at <paramref name="gap"/>, the place in
+    /// the parent's list (its objects, or its characters for a character) as the list was before the move. Nothing
+    /// renamed, nothing to the bin. The row made for it there, or null when it cannot go.
+    /// </summary>
+    internal object? Move(object row, object? to, int gap)
+    {
+        if (CanMove(row, to) != MoveRefusal.None || Find(row) is not { } from) return null;
+        if (row is GameObjectViewModel g)
+        {
+            bool sameList = to switch
+            {
+                GameObjectViewModel o => ReferenceEquals(from.Node, o),
+                NpcPlacementViewModel n => ReferenceEquals(from.Npc, n),
+                _ => from.Node == null && from.Npc == null,
+            };
+            if (sameList && from.Index < gap) gap--;
+            var def = g.Model;
+            g.TakeOut();
+            return PutObject(def, to, gap, rename: false);
+        }
+        var p = (NpcPlacementViewModel)row;
+        var host = (GameObjectViewModel)to!;
+        if (ReferenceEquals(from.Node, host) && from.Index < gap) gap--;
+        var model = p.Model;
+        p.TakeOut();
+        return host.AddNpcAt(model, gap);
+    }
+
+    /// <summary>Whether <paramref name="what"/> is somewhere under <paramref name="row"/>.</summary>
+    private static bool IsUnder(object? what, GameObjectViewModel row)
+    {
+        if (what == null) return false;
+        foreach (var child in row.Children)
+            if (ReferenceEquals(child, what) || IsUnder(what, child)) return true;
+        foreach (var npc in row.Npcs)
+        {
+            if (ReferenceEquals(npc, what)) return true;
+            foreach (var child in npc.Children)
+                if (ReferenceEquals(child, what) || IsUnder(what, child)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a character stands on the object or anywhere under it.</summary>
+    private static bool CarriesCharacter(GameObjectViewModel row)
+        => row.Npcs.Count > 0 || row.Children.Any(CarriesCharacter) || row.Npcs.Any(n => n.Children.Any(CarriesCharacter));
+
+    /// <summary>What the hierarchy - and a path - calls a character: its own name, or its NPC's when it has none.</summary>
+    private static string Label(NpcPlacementViewModel p) => string.IsNullOrWhiteSpace(p.Model.Name) ? p.Model.Npc ?? "" : p.Model.Name;
+
+    /// <summary>The names a path reaches under <paramref name="parent"/> (null: the top) - its objects' and its
+    /// characters' - leaving <paramref name="moving"/> out, which is no clash with itself. Case apart, as a paste keeps
+    /// names apart: a game's level seeds the game's objects into the pack's by name whatever the case.</summary>
+    private HashSet<string> NamesUnder(object? parent, object moving)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        IEnumerable<GameObjectViewModel> objects = parent switch
+        {
+            GameObjectViewModel o => o.Children,
+            NpcPlacementViewModel n => n.Children,
+            _ => _top,
+        };
+        foreach (var o in objects) if (!ReferenceEquals(o, moving)) names.Add(o.Model.Name ?? "");
+        if (parent is GameObjectViewModel host)
+            foreach (var n in host.Npcs) if (!ReferenceEquals(n, moving)) names.Add(Label(n));
+        return names;
+    }
+
     // ── Putting things in ───────────────────────────────────────────────
 
     private object PutObject(GameObjectDef def, object? under, int index, bool rename) => under switch
@@ -536,6 +646,10 @@ public sealed class PlaceObjects
         return next == null ? (null, null, false) : (next, null, true);
     }
 }
+
+/// <summary>Why a row of the hierarchy cannot be moved where it was dropped (<see cref="PlaceObjects.CanMove"/>); each
+/// is a text <c>preview.place.drag.&lt;name&gt;</c> the drag shows by the pointer.</summary>
+public enum MoveRefusal { None, GameOwned, Bound, CopyBeside, NpcRoot, IntoItself, CharactersOnlyInNpcs, NotOnCharacter, NameTaken }
 
 /// <summary>A row of a place's recycle bin: what it holds, called as it was, and what it was under.</summary>
 public sealed class BinnedObjectViewModel

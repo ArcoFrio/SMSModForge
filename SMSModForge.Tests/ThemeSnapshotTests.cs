@@ -68,13 +68,16 @@ public sealed class ThemeSnapshotTests : IDisposable
         pack.Scenes.Add(new SceneDef { Key = "beach_kiss", DisplayName = "Beach kiss", Sound = SceneSoundMode.Kiss });
         pack.Scenes.Add(new SceneDef { Key = "beach_hug", DisplayName = "Beach hug" });
         pack.Scenes.Add(new SceneDef { Key = "cave_rest", DisplayName = "Cave rest" });
-        pack.SceneFolders.Add(new UnitFolderDef { Name = "Beach", Items = { "beach_kiss", "beach_hug" } });
+        // Coloured (2.0.0, G3): its row takes the colour, the rows inside it a fainter one.
+        pack.SceneFolders.Add(new UnitFolderDef { Name = "Beach", Color = "#E06C75", Items = { "beach_kiss", "beach_hug" } });
 
         pack.Sfx.Add(new SfxDef { Key = "door", DisplayName = "Door", AudioPath = "Audio/door.wav", TextPatterns = new() { "*door*" } });
         pack.Sfx.Add(new SfxDef { Key = "smooch", DisplayName = "Smooch", AudioPath = "Audio/door.wav", TextPatterns = new() { "*smooch*" } });
         pack.Music.Add(new MusicDef { Key = "rain", DisplayName = "Neon Rain", AudioPath = "Audio/rain.mp3" });
 
-        pack.Variables.Add(new PackVariableDef { Name = "affection", Type = PackVariableType.Int, DefaultValue = "0" });
+        // Noted, so its optional Note is open beside its tick (2.0.0, G5); metSarah's is shut.
+        pack.Variables.Add(new PackVariableDef { Name = "affection", Type = PackVariableType.Int, DefaultValue = "0",
+                                                 Description = "How much Sarah likes you." });
         pack.Variables.Add(new PackVariableDef { Name = "metSarah", Type = PackVariableType.Bool, DefaultValue = "false" });
 
         var d = new DialogueDef { Key = "chat", DisplayName = "Chat at the cave", Priority = 5 };
@@ -98,10 +101,34 @@ public sealed class ThemeSnapshotTests : IDisposable
         d.Nodes.Add(new DialogueNodeDef { Id = 4, Text = "Maybe later.", Actor = "player" });
         d.RootNodeIds.Add(1);
         pack.Dialogues.Add(d);
-        pack.Dialogues.Add(new DialogueDef { Key = "pier_talk", DisplayName = "Pier talk" });
+        // Spoken by two of the game's own people, so its row has their busts behind it (2.0.0, View/DialogueBusts).
+        var pier = new DialogueDef { Key = "pier_talk", DisplayName = "Pier talk" };
+        pier.Nodes.Add(new DialogueNodeDef { Id = 1, Actor = VanillaCharacters.Find("Anna")!.Key, Text = "The boats are in.", Children = { 2 } });
+        pier.Nodes.Add(new DialogueNodeDef { Id = 2, Actor = VanillaCharacters.Find("Claudia")!.Key, Text = "Then we wait." });
+        pier.RootNodeIds.Add(1);
+        pack.Dialogues.Add(pier);
 
-        pack.MapButtons.Add(new MapButtonDef { Label = "To the cave", Target = "cave" });
+        pack.MapButtons.Add(new MapButtonDef { Label = "To the cave", Target = "self:cave", District = "Seaside" });
+        pack.MapButtons.Add(new MapButtonDef { Label = "Pier at night", Target = "vanilla:14_Beach", District = "Foundry" });
+        pack.MapLook = new MapLookDef { FadeSeconds = 0.5f, RingRadius = 140f };
         return pack;
+    }
+
+    /// <summary>The buttons of one of a list's rows, drawn as while the mouse is on it.</summary>
+    private static void ShowRowTools(MainWindow w, string list, int row)
+    {
+        var rows = new List<System.Windows.Controls.Control>();
+        void Find(DependencyObject at)
+        {
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(at); i++)
+            {
+                var child = System.Windows.Media.VisualTreeHelper.GetChild(at, i);
+                if (child is System.Windows.Controls.TreeViewItem or System.Windows.Controls.ListBoxItem) rows.Add((System.Windows.Controls.Control)child);
+                Find(child);
+            }
+        }
+        Find((DependencyObject)w.FindName(list));
+        if (rows.ElementAtOrDefault(row) is { } on && on.Template?.FindName("rowTools", on) is UIElement tools) tools.Visibility = Visibility.Visible;
     }
 
     private sealed record State(string Name, int Tab, Action<MainWindow, MainViewModel>? Then = null);
@@ -118,11 +145,37 @@ public sealed class ThemeSnapshotTests : IDisposable
         new("03-npcs", 2),
         new("04-places", 3),
         new("05-mapbuttons", 4),
+        // The Map tab (2.0.0, M1/M2): a button's card picked, its ring open on the map; and the card the map shows
+        // for a ring's button under the pointer.
+        new("05b-map-button", 4, (w, vm) => vm.SelectedMapButton = vm.MapButtons.FirstOrDefault()),
+        new("05c-map-card", 4, (w, vm) =>
+        {
+            vm.SelectedMapButton = vm.MapButtons.FirstOrDefault();
+            WindowHarness.Pump();
+            w.UpdateLayout();
+            var map = (SMSModForge.View.Controls.WorldMapPreview)w.FindName("MapPreview");
+            var ring = vm.SelectedMapButton?.District;
+            var first = ring == null ? null : map.RingButtonNames(ring).FirstOrDefault(b => b != "Return");
+            if (ring != null && first != null && map.RingButtonHit(ring, first) is { } hit) map.PointAt(hit, true);
+        }),
+        // The game's own buttons under the pack's (2.0.0, R4): one of each kind changed, its card where its row was.
+        new("05d-game-map", 4, (w, vm) =>
+        {
+            vm.ChangeGameMapButton("Radial_Buttons/Seaside/Sofia").Label = "Beach House";
+            vm.ChangeGameMapButton("District_Buttons/Suburbs").X = -300;
+        }),
+        new("05e-game-map-place", 4, (w, vm) =>
+        {
+            var place = vm.ChangeGameMapButton("Radial_Buttons/Seaside/Sofia");
+            place.Label = "Beach House";
+            place.Target = "vanilla:14_Beach";
+            place.Music = "Beach";
+        }),
         new("06-dialogues", 5, (w, vm) =>
         {
             vm.SelectedDialogue = vm.Dialogues.FirstOrDefault(x => x.Key == "chat") ?? vm.Dialogues.FirstOrDefault();
             // Selected in the tree too: a selected row is what went white on white.
-            vm.SelectedDialogueTreeItem = LeafOf(vm.DialogueTree, vm.SelectedDialogue);
+            if (vm.SelectedDialogue != null && vm.DialogueTree.FindLeaf(vm.SelectedDialogue) is { } leaf) vm.DialogueTree.Selected = leaf;
             WindowHarness.Pump();
             if (vm.SelectedDialogue != null)
             {
@@ -147,25 +200,49 @@ public sealed class ThemeSnapshotTests : IDisposable
             if (vm.SelectedDialogue != null) vm.SelectedNode = vm.SelectedDialogue.Nodes.FirstOrDefault();
             vm.GameLookNodeRows = true;
         }),
+        // A list's filters (2.0.0, G10): the dialogues' panel open with a speaker picked, then shut with the pick
+        // left under the search box. Undone before every state (below), so no other picture is filtered.
+        new("07b-dialogues-filters", 5, (w, vm) =>
+        {
+            var filter = vm.DialogueTree.Filter;
+            filter.IsOpen = true;
+            WindowHarness.Pump();
+            if (filter.Facets.FirstOrDefault()?.Options.FirstOrDefault() is { } first) first.IsOn = true;
+        }),
+        new("07c-dialogues-filtered", 5, (w, vm) =>
+        {
+            var filter = vm.DialogueTree.Filter;
+            filter.IsOpen = true;
+            WindowHarness.Pump();
+            if (filter.Facets.FirstOrDefault()?.Options.FirstOrDefault() is { } first) first.IsOn = true;
+            filter.IsOpen = false;
+        }),
         new("08-scenes", 6),
         new("09-music", 7),
         new("10-sfx", 8),
         new("11-wallpapers", 9),
         new("12-ui", MainTab.Ui),
+        // A screen picked, its objects under the list; and a list's rows with their own buttons, as while the mouse is on one.
+        new("12b-ui-objects", MainTab.Ui, (w, vm) =>
+        {
+            vm.SelectedUi = vm.Uis.FirstOrDefault(u => !u.IsVanillaBased) ?? vm.Uis.FirstOrDefault();
+            if (vm.SelectedUi?.Nodes.FirstOrDefault() is { } first) { first.IsSelected = true; first.IsExpanded = true; }
+            WindowHarness.Pump();
+            w.UpdateLayout();
+            ShowRowTools(w, "UiTree", 1);
+        }),
         new("13-quests", MainTab.Quests),
+        new("13b-quest-tasks", MainTab.Quests, (w, vm) =>
+        {
+            vm.SelectedQuest = vm.Quests.OrderByDescending(q => q.TaskRows.Count).FirstOrDefault();
+            WindowHarness.Pump();
+            ((FrameworkElement)w.FindName("QuestTaskList")).BringIntoView();
+            w.UpdateLayout();
+            ShowRowTools(w, "QuestTaskList", 0);
+        }),
         new("14-variables", MainTab.Variables),
         new("15-integration", MainTab.Integration),
     };
-
-    private static DialogueTreeItem? LeafOf(System.Collections.Generic.IEnumerable<DialogueTreeItem> level, DialogueViewModel? dialogue)
-    {
-        foreach (var item in level)
-        {
-            if (item is DialogueLeafNode leaf && ReferenceEquals(leaf.Dialogue, dialogue)) return leaf;
-            if (item is DialogueFolderNode folder && LeafOf(folder.Children, dialogue) is { } found) return found;
-        }
-        return null;
-    }
 
     [Fact]
     public void EveryThemeInEveryState()
@@ -214,12 +291,15 @@ public sealed class ThemeSnapshotTests : IDisposable
                     foreach (var state in states)
                     {
                         vm.GameLookNodeRows = false;
+                        vm.DialogueTree.Filter.IsOpen = false;
+                        vm.DialogueTree.Filter.ClearAllCommand.Execute(null);
                         tabs.SelectedIndex = state.Tab;
                         WindowHarness.Pump();
                         state.Then?.Invoke(window, vm);
                         WindowHarness.Pump();
                         window.UpdateLayout();
-                        WindowHarness.Pump();
+                        // As a person sees it after a moment: the places' pictures behind their rows are drawn at idle.
+                        WindowHarness.Idle();
 
                         string file = Path.Combine(themeDir, state.Name + ".png");
                         Save(Render((FrameworkElement)window.Content, window.Background), file);
@@ -282,7 +362,11 @@ public sealed class ThemeSnapshotTests : IDisposable
         using (var dc = visual.RenderOpen())
         {
             if (background != null) dc.DrawRectangle(background, null, new Rect(0, 0, w, h));
-            dc.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top },
+            // Pinned to the root's own box: left to the brush, the picture starts where anything is drawn, and in
+            // EX a glow past the window's left edge moved the whole of it 12 pixels right of where the window says
+            // its parts are (2.0.0, MarkerRingTests).
+            dc.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.None, AlignmentX = AlignmentX.Left, AlignmentY = AlignmentY.Top,
+                                                     ViewboxUnits = BrushMappingMode.Absolute, Viewbox = new Rect(0, 0, w, h) },
                              null, new Rect(0, 0, w, h));
         }
         var bmp = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
@@ -331,7 +415,7 @@ public sealed class ThemeSnapshotTests : IDisposable
         return bmp;
     }
 
-    private static void CopyTree(string from, string to)
+    internal static void CopyTree(string from, string to)
     {
         foreach (var dir in Directory.GetDirectories(from, "*", SearchOption.AllDirectories))
             Directory.CreateDirectory(dir.Replace(from, to));

@@ -273,6 +273,7 @@ namespace SMSModForge.PackPlugin
             var bust = bustManager.FindChildIgnoreCase(entry.CurrentBustKey)?.gameObject;
             if (bust == null) return;
             if (!bust.activeSelf) bust.SetActive(true);
+            ObjectAnimations.NowIn(actorKey, bust);
             // Activate the speaker's Mouth — the vanilla mouth animation only
             // runs while this GO is active, and busts can ship with it off.
             // Mirrors the host mod's OnDialogueLineStart, which did

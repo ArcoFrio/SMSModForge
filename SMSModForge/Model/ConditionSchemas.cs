@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using SMSModForge.Localization;
+using SMSModForge.Shared;
 
 namespace SMSModForge.Model;
 
@@ -27,6 +29,8 @@ public static class ConditionSchemas
             new ParamSchema("comparison", "param.label.comparison", ParamType.Choice, "equals",
                 "condition.variableCompare.comparison.tip"),
             new ParamSchema("value", "param.label.value", ParamType.String, "",
+                "condition.variableCompare.value.tip"),
+            new ParamSchema("valueTo", "param.label.value", ParamType.String, "",
                 "condition.variableCompare.value.tip"),
         },
         [NodeConditionTypes.VariableEquals] = new[]
@@ -204,6 +208,70 @@ public static class ConditionSchemas
             new ParamSchema("state", "param.label.weatherIs", ParamType.Choice, "BadWeather",
                 "condition.weather.state.tip",
                 new[] { "Raining", "Snowing", "BadWeather" }),
+        },
+
+        // ── The calendar, and what a save remembers of it (2.0.0) ─────
+        [NodeConditionTypes.Day] = new[]
+        {
+            new ParamSchema(GameDay.LookParam, "param.label.lookAt", ParamType.Choice, GameDay.Weekday,
+                "condition.day.look.tip", GameDay.Looks),
+            new ParamSchema(GameDay.DaysParam, "param.label.onDays", ParamType.Ticks, "", "condition.day.days.tip",
+                GameDay.Weekdays, shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.Weekday }),
+            new ParamSchema(GameDay.SeasonsParam, "param.label.inSeasons", ParamType.Ticks, "", "condition.day.seasons.tip",
+                GameDay.Seasons, shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.Season }),
+            new ParamSchema(GameDay.FromParam, "param.label.fromDay", ParamType.Int, "1", "condition.day.from.tip",
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.SeasonDay }),
+            new ParamSchema(GameDay.ToParam, "param.label.toDay", ParamType.Int, "", "condition.day.to.tip",
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.SeasonDay }),
+            new ParamSchema(GameDay.SpecialParam, "param.label.specialDay", ParamType.Choice, GameDay.AnySpecial, "condition.day.special.tip",
+                new[] { GameDay.AnySpecial }.Concat(GameDay.SpecialDays.Select(d => d.Key)).ToArray(),
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.Special }),
+            new ParamSchema(DayLog.SourceParam, "param.label.source", ParamType.Choice, "pack",
+                "action.playDialogue.source.tip", new[] { "pack", "vanilla" },
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.SinceConversation }),
+            new ParamSchema(DayLog.DialogueParam, "param.label.dialogue", ParamType.DialogueRef, "",
+                "condition.conversationPlayed.dialogue.tip", shownWhen: DayLog.SourceParam, shownWhenValues: new[] { "pack" }),
+            new ParamSchema(DayLog.ConversationParam, "param.label.conversation", ParamType.GameConversationRef, "",
+                "condition.conversationPlayed.conversation.tip", shownWhen: DayLog.SourceParam, shownWhenValues: new[] { "vanilla" }),
+            new ParamSchema(GameDay.NameParam, "param.label.variable", ParamType.PackVarRef, "", "condition.day.variable.tip",
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.SinceVariable }),
+            new ParamSchema(GameDay.AmountParam, "param.label.howMany", ParamType.Choice, GameDay.AtLeast, "condition.day.amount.tip", GameDay.Amounts,
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.SinceStart, GameDay.SinceConversation, GameDay.SinceVariable }),
+            new ParamSchema(GameDay.CountParam, "param.label.daysCount", ParamType.Int, "1", "condition.day.count.tip",
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.SinceStart, GameDay.SinceConversation, GameDay.SinceVariable }),
+            new ParamSchema(GameDay.EveryParam, "param.label.everyDays", ParamType.Int, "2", "condition.day.every.tip",
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.Every }),
+            new ParamSchema(GameDay.StartParam, "param.label.startingDay", ParamType.Int, "1", "condition.day.start.tip",
+                shownWhen: GameDay.LookParam, shownWhenValues: new[] { GameDay.Every }),
+        },
+        [NodeConditionTypes.ConversationPlayed] = new[]
+        {
+            new ParamSchema(DayLog.SourceParam, "param.label.source", ParamType.Choice, "pack",
+                "action.playDialogue.source.tip", new[] { "pack", "vanilla" }),
+            new ParamSchema(DayLog.DialogueParam, "param.label.dialogue", ParamType.DialogueRef, "",
+                "condition.conversationPlayed.dialogue.tip", shownWhen: DayLog.SourceParam, shownWhenValues: new[] { "pack" }),
+            new ParamSchema(DayLog.ConversationParam, "param.label.conversation", ParamType.GameConversationRef, "",
+                "condition.conversationPlayed.conversation.tip", shownWhen: DayLog.SourceParam, shownWhenValues: new[] { "vanilla" }),
+            new ParamSchema(DayLog.PlayedParam, "param.label.when", ParamType.Choice, DayLog.Ever,
+                "condition.conversationPlayed.played.tip", DayLog.PlayedChoices),
+            new ParamSchema(GameDay.AmountParam, "param.label.howMany", ParamType.Choice, GameDay.AtLeast, "", GameDay.Amounts,
+                shownWhen: DayLog.PlayedParam, shownWhenValues: new[] { DayLog.Times }),
+            new ParamSchema(GameDay.CountParam, "param.label.times", ParamType.Int, "1", "condition.conversationPlayed.count.tip",
+                shownWhen: DayLog.PlayedParam, shownWhenValues: new[] { DayLog.Times }),
+        },
+
+        // ── The PC, and what else is installed (2.0.0) ────────────────
+        [NodeConditionTypes.PcWallpaperIs] = new[]
+        {
+            new ParamSchema(PcWallpaper.SelectParam, "param.label.isSelected", ParamType.Choice, PcWallpaper.Named,
+                "condition.pcWallpaperIs.select.tip", PcWallpaper.Choices),
+            new ParamSchema(PcWallpaper.WallpaperParam, "param.label.wallpaper", ParamType.WallpaperRef, "",
+                "condition.pcWallpaperIs.wallpaper.tip", shownWhen: PcWallpaper.SelectParam, shownWhenValues: new[] { PcWallpaper.Named }),
+        },
+        [NodeConditionTypes.PackInstalled] = new[]
+        {
+            new ParamSchema(InstalledPack.PackParam, "param.label.packId", ParamType.PackRef, "", "condition.packInstalled.pack.tip"),
+            new ParamSchema(InstalledPack.VersionParam, "param.label.minVersion", ParamType.String, "", "condition.packInstalled.minVersion.tip"),
         },
     };
 

@@ -13,6 +13,10 @@ namespace SMSModForge.Rendering.Gpu;
 /// the sizes <see cref="GamePost.BloomAndFlares"/> runs them - its compose,
 /// URP's grading and the screen's sRGB, into the preview's bytes
 /// (Programs/Post.hlsl). One per preview.
+/// <para/>
+/// The settings are the backdrop's (<see cref="PreviewBackdrop.Post"/>: the game's every frame), or a weather's
+/// when the parts carry one (<see cref="BackdropRender.PostParts.Weather"/>: its Volume over them, Beautify's own
+/// LUT and the programs its keywords pick - GamePostWeatherProgram); URP's grading table is the backdrop's either way.
 /// </summary>
 internal sealed class GpuPost : IDisposable
 {
@@ -20,18 +24,22 @@ internal sealed class GpuPost : IDisposable
     private readonly GpuDevice _gpu;
     private readonly ID3D11ComputeShader _blit, _present;
     private readonly GpuConstants _cb0, _cb1, _blitCb, _presentCb;
-    private readonly ID3D11Buffer _output, _outputBack, _srgb;
-    private readonly ID3D11UnorderedAccessView _outputView;
+    private readonly ID3D11Buffer _srgb;
+    // The frame's bytes: made again for a frame of another size (a bust's is wider than an NPC's, after 1.10.1).
+    private ID3D11Buffer _output, _outputBack;
+    private ID3D11UnorderedAccessView _outputView;
+    private int _outputPixels;
     private readonly ID3D11ShaderResourceView _srgbView;
     private readonly GpuTexture _noBloom;
-    private GpuTexture? _frame, _table;
-    private float[]? _tableOf;
+    private GpuTexture? _frame, _table, _lut;
+    private float[]? _tableOf, _lutOf;
     private readonly Dictionary<(int, int, int), GpuTexture> _targets = new();
 
     private GpuPost(GpuDevice gpu)
     {
         _gpu = gpu;
-        string source = GpuPrograms.Source("Post").Replace("#include \"GamePostProgram\"", GpuPrograms.Source("GamePostProgram"));   // English on purpose: HLSL source text, not words
+        string source = GpuPrograms.Source("Post").Replace("#include \"GamePostProgram\"", GpuPrograms.Source("GamePostProgram"))   // English on purpose: HLSL source text, not words
+                                                  .Replace("#include \"GamePostWeatherProgram\"", GpuPrograms.Source("GamePostWeatherProgram"));   // English on purpose: HLSL source text, not words
         _blit = gpu.Kernel(source, "Blit", "Post");
         _present = gpu.Kernel(source, "Present", "Post");
         _cb0 = new GpuConstants(gpu, 178 * 4);
@@ -39,10 +47,8 @@ internal sealed class GpuPost : IDisposable
         _cb1.Upload(gpu, new float[20]);
         _blitCb = new GpuConstants(gpu, 8);
         _presentCb = new GpuConstants(gpu, 20);
-        _output = gpu.NewBuffer(new BufferDescription((uint)(N * N * 4), BindFlags.UnorderedAccess, ResourceUsage.Default,
-                                                                CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 4));
-        _outputView = gpu.Device.CreateUnorderedAccessView(_output);
-        _outputBack = gpu.Device.CreateBuffer(new BufferDescription((uint)(N * N * 4), BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+        (_output, _outputView, _outputBack) = OutputFor(gpu, N * N);
+        _outputPixels = N * N;
         var table = BackdropRender.SrgbTable;
         var words = new uint[table.Length];
         for (int i = 0; i < words.Length; i++) words[i] = table[i];
@@ -57,6 +63,47 @@ internal sealed class GpuPost : IDisposable
         // one made empty held whatever the card's memory held (1.9.1: the bust preview with
         // its bloom off came out washed over now and then, beside other previews).
         _noBloom = GpuTexture.Create<ushort>(gpu, 1, 1, Format.R16G16B16A16_Float, false, new ushort[4]);
+        // No LUT: nothing the game's every-frame programs read, bound so the slot is never empty.
+        _noLut = GpuTexture.Create<float>(gpu, 1, 1, Format.R32G32B32A32_Float, false, new float[4]);
+    }
+
+    private readonly GpuTexture _noLut;
+
+    private static (ID3D11Buffer, ID3D11UnorderedAccessView, ID3D11Buffer) OutputFor(GpuDevice gpu, int pixels)
+    {
+        var output = gpu.NewBuffer(new BufferDescription((uint)(pixels * 4), BindFlags.UnorderedAccess, ResourceUsage.Default,
+                                                         CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 4));
+        var view = gpu.Device.CreateUnorderedAccessView(output);
+        var back = gpu.Device.CreateBuffer(new BufferDescription((uint)(pixels * 4), BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+        return (output, view, back);
+    }
+
+    /// <summary>The frame's bytes for <paramref name="pixels"/> pixels. The caller holds the device's gate.</summary>
+    private void OutputOf(int pixels)
+    {
+        if (pixels == _outputPixels) return;
+        _outputView.Dispose(); _output.Dispose(); _outputBack.Dispose();
+        (_output, _outputView, _outputBack) = OutputFor(_gpu, pixels);
+        _outputPixels = pixels;
+    }
+
+    /// <summary>The settings a look runs with: a weather's, when the parts carry one, else the backdrop's.</summary>
+    private static GamePost.Settings PostOf(BackdropScene scene, BackdropRender.PostParts parts) => parts.Weather ?? scene.Backdrop.Post;
+
+    /// <summary>The final pass's program for these settings (Post.hlsl's ComposeId).</summary>
+    private static int ComposeIdOf(GamePost.Settings s) => s.Compose switch { GamePost.ComposeProgram.LutTweaks => 2, GamePost.ComposeProgram.Lut => 1, _ => 0 };
+
+    /// <summary>Beautify's LUT on the card for these settings (made again only when it changes), or none.</summary>
+    private GpuTexture LutFor(GamePost.Settings s)
+    {
+        if (s.Lut == null) return _noLut;
+        if (!ReferenceEquals(_lutOf, s.Lut))
+        {
+            _lut?.Dispose();
+            _lut = GpuTexture.Create<float>(_gpu, s.LutW, s.LutH, Format.R32G32B32A32_Float, false, s.Lut);
+            _lutOf = s.Lut;
+        }
+        return _lut!;
     }
 
     /// <summary>One for a preview, or null when the PC has no card to draw on.</summary>
@@ -75,14 +122,16 @@ internal sealed class GpuPost : IDisposable
     }
 
     private enum Reads { Centre, BlurAcross, BlurUpDown, Cross }
-    private enum Program { BloomLuminance, Resample, ResampleAndCombine, FlaresLuminance, FlaresResample, Combine, Blur }
+    private enum Program { BloomLuminance, Resample, ResampleAndCombine, FlaresLuminance, FlaresResample, Combine, Blur, BloomLuminanceConservative, FlaresLuminanceLayer }
 
-    private void Blit(GpuTexture dest, GpuTexture src, GpuTexture? second, Reads reads, float[] cb0, Program program)
+    /// <param name="secondFromTop">The second picture's rows are from the top (one the card drew: the flares' layer), the
+    /// passes' from the bottom: read it upside down.</param>
+    private void Blit(GpuTexture dest, GpuTexture src, GpuTexture? second, Reads reads, float[] cb0, Program program, bool secondFromTop = false)
     {
         var ctx = _gpu.Context;
         _cb0.Upload(_gpu, cb0);
         float U(int v) => BitConverter.Int32BitsToSingle(v);
-        _blitCb.Upload(_gpu, new[] { U(dest.W), U(dest.H), U((int)reads), U((int)program), 1f / src.W, 1f / src.H, U(0), 0f });
+        _blitCb.Upload(_gpu, new[] { U(dest.W), U(dest.H), U((int)reads), U((int)program), 1f / src.W, 1f / src.H, U(0), U(secondFromTop ? 1 : 0) });
         ctx.CSSetShader(_blit);
         ctx.CSSetConstantBuffer(0, _cb0.Buffer); ctx.CSSetConstantBuffer(1, _cb1.Buffer); ctx.CSSetConstantBuffer(2, _blitCb.Buffer);
         ctx.CSSetShaderResource(0, src.Read); ctx.CSSetShaderResource(1, (second ?? src).Read);
@@ -93,8 +142,11 @@ internal sealed class GpuPost : IDisposable
     }
 
     /// <summary>Beautify's bloom and flares from the frame on the card, as
-    /// <see cref="GamePost.BloomAndFlares"/>: the target its final pass reads.</summary>
-    private GpuTexture BloomAndFlares(GpuTexture frame, GamePost.Settings s, bool flares)
+    /// <see cref="GamePost.BloomAndFlares"/>: the target its final pass reads. Under settings that leave the flares' layer out
+    /// (a weather's: <see cref="GamePost.Settings.FlaresLeaveOutLayer"/>), the flares' threshold is the game's program for it
+    /// (p17_ps_20638) over <paramref name="flaresLayer"/>, what is drawn on that layer (none given: nothing is, and the program
+    /// is the one without it times 1).</summary>
+    private GpuTexture BloomAndFlares(GpuTexture frame, GamePost.Settings s, bool flares, GpuTexture? flaresLayer = null, bool flaresLayerFromTop = false)
     {
         int levels = s.Iterations;
         float aspect = (float)frame.H / frame.W;
@@ -109,7 +161,8 @@ internal sealed class GpuPost : IDisposable
         }
         var lumCb = GamePost.PassConstants((140, s.BloomIntensity, 0f, 0f, s.BloomThreshold), (142, 0f, 0f, s.BloomMaxBrightness, 0f),
                                            (143, s.BloomTint.r, s.BloomTint.g, s.BloomTint.b, s.BloomTint.a));
-        Blit(down[0], frame, null, Reads.Centre, lumCb, Program.BloomLuminance);
+        // The bloom's threshold: hard, or under the outside weathers' Volumes "conservative" (GamePost.BloomAndFlares).
+        Blit(down[0], frame, null, Reads.Centre, lumCb, s.BloomConservative ? Program.BloomLuminanceConservative : Program.BloomLuminance);
         var none = GamePost.PassConstants();
         for (int k = 0; k < levels; k++)
         {
@@ -146,7 +199,8 @@ internal sealed class GpuPost : IDisposable
             Blit(temp, t, null, s.FlaresVertical ? Reads.BlurUpDown : Reads.BlurAcross, none, Program.Blur);
             return temp;
         }
-        Blit(fdown[0], frame, null, Reads.Centre, flCb, Program.FlaresLuminance);
+        if (flaresLayer != null && s.FlaresLeaveOutLayer) Blit(fdown[0], frame, flaresLayer, Reads.Centre, flCb, Program.FlaresLuminanceLayer, flaresLayerFromTop);
+        else Blit(fdown[0], frame, null, Reads.Centre, flCb, Program.FlaresLuminance);
         fdown[0] = BlurOne(fdown[0], 5);
         for (int n = 0; n < levels; n++)
         {
@@ -199,26 +253,29 @@ internal sealed class GpuPost : IDisposable
                 _table = GpuTexture.Create<float>(_gpu, tw, th, Format.R32G32B32A32_Float, false, b.GradingTable);
                 _tableOf = b.GradingTable;
             }
-            var bloom = parts.Bloom ? BloomAndFlares(frame, b.Post, parts.Flares) : _noBloom;
+            var post = PostOf(scene, parts);
+            var bloom = parts.Bloom ? BloomAndFlares(frame, post, parts.Flares) : _noBloom;
 
-            _cb0.Upload(_gpu, GamePost.ComposeConstants(b.Post));
+            _cb0.Upload(_gpu, GamePost.ComposeConstants(post));
             float U(int v) => BitConverter.Int32BitsToSingle(v);
-            var lut = b.Post.LutParams;
+            var lut = post.LutParams;
+            int fw = scene.Width, fh = scene.Height;
+            OutputOf(fw * fh);
             _presentCb.Upload(_gpu, new[] { U(scene.Left), U(scene.FrameBottom), U(parts.Colour ? 1 : 0), U(parts.Bloom ? 1 : 0), lut.x, lut.y, lut.z, lut.w,
-                                            U(N), U(N), U(0), 0f, 0f, 0f, 0f, 0f, U(0), 0f, 0f, 0f });
+                                            U(fw), U(fh), U(0), 0f, 0f, 0f, 0f, 0f, U(0), U(ComposeIdOf(post)), 0f, 0f });
             _blitCb.Upload(_gpu, new[] { U(0), U(0), U(0), U(0), 0f, 0f, U(1), 0f });   // the compose pass reads the frame by the texel
             ctx.CSSetShader(_present);
             ctx.CSSetConstantBuffer(0, _cb0.Buffer); ctx.CSSetConstantBuffer(1, _cb1.Buffer);
             ctx.CSSetConstantBuffer(2, _blitCb.Buffer); ctx.CSSetConstantBuffer(3, _presentCb.Buffer);
             ctx.CSSetShaderResource(0, frame.Read); ctx.CSSetShaderResource(1, bloom.Read);
-            ctx.CSSetShaderResource(2, _table!.Read); ctx.CSSetShaderResource(3, _srgbView);
+            ctx.CSSetShaderResource(2, _table!.Read); ctx.CSSetShaderResource(3, _srgbView); ctx.CSSetShaderResource(4, LutFor(post).Read);
             ctx.CSSetUnorderedAccessView(1, _outputView);
-            ctx.Dispatch(N / 16, N / 16, 1);
+            ctx.Dispatch((uint)((fw + 15) / 16), (uint)((fh + 15) / 16), 1);
             ctx.CSSetUnorderedAccessView(1, null);
             ctx.CSSetShaderResource(0, null); ctx.CSSetShaderResource(1, null);
             ctx.CopyResource(_outputBack, _output);
             var map = ctx.Map(_outputBack, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
-            try { Marshal.Copy(map.DataPointer, output, 0, N * N * 4); }
+            try { Marshal.Copy(map.DataPointer, output, 0, fw * fh * 4); }
             finally { ctx.Unmap(_outputBack, 0); }
         }
     }
@@ -272,18 +329,19 @@ internal sealed class GpuPost : IDisposable
                 _table = GpuTexture.Create<float>(_gpu, tw, th, Format.R32G32B32A32_Float, false, b.GradingTable);
                 _tableOf = b.GradingTable;
             }
-            var bloom = parts.Bloom ? BloomAndFlares(_lookFrame, b.Post, parts.Flares) : _noBloom;
-            _cb0.Upload(_gpu, GamePost.ComposeConstants(b.Post));
+            var post = PostOf(scene, parts);
+            var bloom = parts.Bloom ? BloomAndFlares(_lookFrame, post, parts.Flares) : _noBloom;
+            _cb0.Upload(_gpu, GamePost.ComposeConstants(post));
             float U(int v) => BitConverter.Int32BitsToSingle(v);
-            var lut = b.Post.LutParams;
+            var lut = post.LutParams;
             _presentCb.Upload(_gpu, new[] { U(0), U(0), U(parts.Colour ? 1 : 0), U(parts.Bloom ? 1 : 0), lut.x, lut.y, lut.z, lut.w,
-                                            U(w), U(h), U(1), b.Post.BloomIntensity, 0f, 0f, 0f, 0f, U(0), 0f, 0f, 0f });
+                                            U(w), U(h), U(1), post.BloomIntensity, 0f, 0f, 0f, 0f, U(0), U(ComposeIdOf(post)), 0f, 0f });
             _blitCb.Upload(_gpu, new[] { U(0), U(0), U(0), U(0), 0f, 0f, U(1), 0f });
             ctx.CSSetShader(_present);
             ctx.CSSetConstantBuffer(0, _cb0.Buffer); ctx.CSSetConstantBuffer(1, _cb1.Buffer);
             ctx.CSSetConstantBuffer(2, _blitCb.Buffer); ctx.CSSetConstantBuffer(3, _presentCb.Buffer);
             ctx.CSSetShaderResource(0, _lookFrame.Read); ctx.CSSetShaderResource(1, bloom.Read);
-            ctx.CSSetShaderResource(2, _table!.Read); ctx.CSSetShaderResource(3, _srgbView);
+            ctx.CSSetShaderResource(2, _table!.Read); ctx.CSSetShaderResource(3, _srgbView); ctx.CSSetShaderResource(4, LutFor(post).Read);
             ctx.CSSetUnorderedAccessView(1, _lookOutView!);
             ctx.Dispatch((uint)((w + 15) / 16), (uint)((h + 15) / 16), 1);
             ctx.CSSetUnorderedAccessView(1, null);
@@ -295,7 +353,7 @@ internal sealed class GpuPost : IDisposable
         }
     }
 
-    private GpuTexture? _viewScene;
+    private GpuTexture? _viewScene, _flaresLayer;
     private ID3D11Buffer? _viewOut, _viewBack;
     private ID3D11UnorderedAccessView? _viewOutView;
     private float[]? _viewFloats;
@@ -309,7 +367,7 @@ internal sealed class GpuPost : IDisposable
     /// </summary>
     public void LookOverView(byte[]? screenPbgra, int sw, int sh, byte[] viewPbgra, int vw, int vh, float ax, float bx, float ay, float by,
                              BackdropScene scene, BackdropRender.PostParts parts, byte[] output, PlaceLights? lights = null,
-                             byte[]? screenLit = null, byte[]? viewLit = null, WetDrops.Over? drops = null)
+                             byte[]? screenLit = null, byte[]? viewLit = null, WetDrops.Over? drops = null, GamePost.Target? flaresLayer = null)
     {
         var b = scene.Backdrop;
         var decode = scene.Decode;
@@ -373,7 +431,19 @@ internal sealed class GpuPost : IDisposable
                 _viewScene = GpuTexture.Create<float>(_gpu, vw, vh, Format.R32G32B32A32_Float, false);
             }
             _viewScene.Upload<float>(_gpu, view);
-            LookFromCard(_viewScene, screenFrame, vw, vh, ax, bx, ay, by, scene, parts, output);
+            GpuTexture? layer = null;
+            if (flaresLayer != null && screenFrame != null)
+            {
+                // The processor's picture of the flares' layer (rows from the bottom, as the passes' are).
+                if (_flaresLayer == null || _flaresLayer.W != flaresLayer.W || _flaresLayer.H != flaresLayer.H)
+                {
+                    _flaresLayer?.Dispose();
+                    _flaresLayer = GpuTexture.Create<float>(_gpu, flaresLayer.W, flaresLayer.H, Format.R32G32B32A32_Float, false);
+                }
+                _flaresLayer.Upload<float>(_gpu, flaresLayer.Px);
+                layer = _flaresLayer;
+            }
+            LookFromCard(_viewScene, screenFrame, vw, vh, ax, bx, ay, by, scene, parts, output, null, layer, false);
         }
     }
 
@@ -385,23 +455,31 @@ internal sealed class GpuPost : IDisposable
     /// camera's format (rows from the top), <paramref name="screenFrame"/> the
     /// whole screen at the game's size (rows from the bottom; null for no bloom) -
     /// the bloom from the screen, the compose and the grading at every pixel of
-    /// the view, back into <paramref name="output"/>. The caller holds the
+    /// the view, back into <paramref name="output"/> - or, given
+    /// <paramref name="into"/> (after 1.10.1), into that picture the window
+    /// shows, finished, and nothing brought back. The caller holds the
     /// device's gate.
     /// </summary>
     internal void LookFromCard(GpuTexture viewScene, GpuTexture? screenFrame, int vw, int vh, float ax, float bx, float ay, float by,
-                               BackdropScene scene, BackdropRender.PostParts parts, byte[] output)
+                               BackdropScene scene, BackdropRender.PostParts parts, byte[]? output, GpuSharedPicture? into = null,
+                               GpuTexture? flaresLayer = null, bool flaresLayerFromTop = false)
     {
+        if (into == null && output == null) throw new ArgumentNullException(nameof(output));   // English on purpose: a programming error, never shown
+        if (into != null && (into.Width != vw || into.Height != vh))
+            throw new ArgumentException("a picture of another size than the view", nameof(into));   // English on purpose: a programming error, never shown
         var b = scene.Backdrop;
         {
             var ctx = _gpu.Clean();
             bool withBloom = parts.Bloom && screenFrame != null;
-            var bloom = withBloom ? BloomAndFlares(screenFrame!, b.Post, parts.Flares) : _noBloom;
+            var post = PostOf(scene, parts);
+            var bloom = withBloom ? BloomAndFlares(screenFrame!, post, parts.Flares, flaresLayer, flaresLayerFromTop) : _noBloom;
             if (_viewOut == null || _viewOutW != vw || _viewOutH != vh)
             {
-                _viewOutView?.Dispose(); _viewOut?.Dispose(); _viewBack?.Dispose();
-                _viewOut = _gpu.NewBuffer(new BufferDescription((uint)(vw * vh * 4), BindFlags.UnorderedAccess, ResourceUsage.Default,
+                _viewOutRead?.Dispose(); _viewOutView?.Dispose(); _viewOut?.Dispose(); _viewBack?.Dispose();
+                _viewOut = _gpu.NewBuffer(new BufferDescription((uint)(vw * vh * 4), BindFlags.UnorderedAccess | BindFlags.ShaderResource, ResourceUsage.Default,
                                                                           CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 4));
                 _viewOutView = _gpu.Device.CreateUnorderedAccessView(_viewOut);
+                _viewOutRead = _gpu.Device.CreateShaderResourceView(_viewOut);
                 _viewBack = _gpu.Device.CreateBuffer(new BufferDescription((uint)(vw * vh * 4), BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
                 _viewOutW = vw; _viewOutH = vh;
             }
@@ -412,36 +490,104 @@ internal sealed class GpuPost : IDisposable
                 _table = GpuTexture.Create<float>(_gpu, tw, th, Format.R32G32B32A32_Float, false, b.GradingTable);
                 _tableOf = b.GradingTable;
             }
-            _cb0.Upload(_gpu, GamePost.ComposeConstants(b.Post));
+            _cb0.Upload(_gpu, GamePost.ComposeConstants(post));
             float U(int v) => BitConverter.Int32BitsToSingle(v);
-            var lut = b.Post.LutParams;
+            var lut = post.LutParams;
             _presentCb.Upload(_gpu, new[] { U(0), U(0), U(parts.Colour ? 1 : 0), U(withBloom ? 1 : 0), lut.x, lut.y, lut.z, lut.w,
-                                            U(vw), U(vh), U(1), b.Post.BloomIntensity, ax, bx, ay, by, U(1), 0f, 0f, 0f });
+                                            U(vw), U(vh), U(1), post.BloomIntensity, ax, bx, ay, by, U(1), U(ComposeIdOf(post)), 0f, 0f });
             _blitCb.Upload(_gpu, new[] { U(0), U(0), U(0), U(0), 0f, 0f, U(1), 0f });
             ctx.CSSetShader(_present);
             ctx.CSSetConstantBuffer(0, _cb0.Buffer); ctx.CSSetConstantBuffer(1, _cb1.Buffer);
             ctx.CSSetConstantBuffer(2, _blitCb.Buffer); ctx.CSSetConstantBuffer(3, _presentCb.Buffer);
             ctx.CSSetShaderResource(0, viewScene.Read); ctx.CSSetShaderResource(1, bloom.Read);
-            ctx.CSSetShaderResource(2, _table!.Read); ctx.CSSetShaderResource(3, _srgbView);
+            ctx.CSSetShaderResource(2, _table!.Read); ctx.CSSetShaderResource(3, _srgbView); ctx.CSSetShaderResource(4, LutFor(post).Read);
             ctx.CSSetUnorderedAccessView(1, _viewOutView!);
             ctx.Dispatch((uint)((vw + 15) / 16), (uint)((vh + 15) / 16), 1);
             ctx.CSSetUnorderedAccessView(1, null);
             ctx.CSSetShaderResource(0, null); ctx.CSSetShaderResource(1, null);
+            long b0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (into != null)
+            {
+                // Into the window's picture, and finished before the window reads it: another device's, which nothing
+                // else waits for.
+                ShowInto(ctx, into, vw, vh);
+                _gpu.Finish();
+                System.Threading.Interlocked.Add(ref ViewTimes.Card, System.Diagnostics.Stopwatch.GetTimestamp() - b0);
+                System.Threading.Interlocked.Increment(ref ViewTimes.Count);
+                return;
+            }
+            if (SplitTimesForTests) _gpu.Finish();
+            long b1 = System.Diagnostics.Stopwatch.GetTimestamp();
             ctx.CopyResource(_viewBack!, _viewOut!);
             var map = ctx.Map(_viewBack!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
-            try { Marshal.Copy(map.DataPointer, output, 0, vw * vh * 4); }
+            long b2 = System.Diagnostics.Stopwatch.GetTimestamp();
+            try { Marshal.Copy(map.DataPointer, output!, 0, vw * vh * 4); }
             finally { ctx.Unmap(_viewBack!, 0); }
+            long b3 = System.Diagnostics.Stopwatch.GetTimestamp();
+            System.Threading.Interlocked.Add(ref ViewTimes.Card, b1 - b0);
+            System.Threading.Interlocked.Add(ref ViewTimes.Back, b2 - b1);
+            System.Threading.Interlocked.Add(ref ViewTimes.Copy, b3 - b2);
+            System.Threading.Interlocked.Increment(ref ViewTimes.Count);
         }
     }
 
+    /// <summary>Where the end of a look over a view goes, summed over every preview (Stopwatch ticks) - for the
+    /// performance tests (after 1.10.1, the author: "what's so different between full screen and normal previews that
+    /// I get such an FPS drop on full screen, even with a powerful GPU?"): the card finishing the look (only with
+    /// <see cref="SplitTimesForTests"/>, which waits for it first; otherwise it is in Back), bringing it back to where
+    /// the processor reads it, and copying it out from there.</summary>
+    internal sealed class Times
+    {
+        public long Card, Back, Copy;
+        public int Count;
+        public void Clear() { Card = Back = Copy = 0; Count = 0; }
+    }
+
+    internal static readonly Times ViewTimes = new();
+
+    private ID3D11ShaderResourceView? _viewOutRead;
+    private ID3D11VertexShader? _showVertex;
+    private ID3D11PixelShader? _showPixel;
+    private GpuConstants? _showCb;
+
+    /// <summary>The look's bytes, as the last pass wrote them, into the picture the window shows: one triangle over
+    /// it, each pixel its own byte for byte (Programs/Show.hlsl).</summary>
+    private void ShowInto(ID3D11DeviceContext ctx, GpuSharedPicture into, int vw, int vh)
+    {
+        if (_showPixel == null)
+        {
+            string source = GpuPrograms.Source("Show");
+            _showVertex = _gpu.Vertex(source, "ShowVertex", "Show");
+            _showPixel = _gpu.Pixel(source, "ShowPixel", "Show");
+            _showCb = new GpuConstants(_gpu, 4);
+        }
+        _showCb!.Upload(_gpu, new[] { BitConverter.Int32BitsToSingle(vw), 0f, 0f, 0f });
+        ctx.OMSetRenderTargets(into.Target);
+        ctx.RSSetViewport(0f, 0f, vw, vh);
+        ctx.IASetInputLayout(null);
+        ctx.IASetPrimitiveTopology(Vortice.Direct3D.PrimitiveTopology.TriangleList);
+        ctx.VSSetShader(_showVertex);
+        ctx.PSSetShader(_showPixel);
+        ctx.PSSetConstantBuffer(0, _showCb.Buffer);
+        ctx.PSSetShaderResource(0, _viewOutRead!);
+        ctx.Draw(3, 0);
+        ctx.PSSetShaderResource(0, null);
+        ctx.ClearState();
+    }
+
+    /// <summary>Wait for the card to finish what it was given before the look is brought back, so the two are timed
+    /// apart - for the performance tests.</summary>
+    internal static volatile bool SplitTimesForTests;
+
     /// <summary>For tests: the bloom and flares the final pass would read, back from the card.</summary>
-    internal float[] BloomForTests(GamePost.Target frame, GamePost.Settings s, bool flares, out int w, out int h)
+    internal float[] BloomForTests(GamePost.Target frame, GamePost.Settings s, bool flares, out int w, out int h, GamePost.Target? flaresLayer = null)
     {
         lock (_gpu.Gate)
         {
             _gpu.Clean();
             using var f = GpuTexture.Create<float>(_gpu, frame.W, frame.H, Format.R32G32B32A32_Float, false, frame.Px);
-            var bloom = BloomAndFlares(f, s, flares);
+            using var layer = flaresLayer != null ? GpuTexture.Create<float>(_gpu, flaresLayer.W, flaresLayer.H, Format.R32G32B32A32_Float, false, flaresLayer.Px) : null;
+            var bloom = BloomAndFlares(f, s, flares, layer);
             w = bloom.W; h = bloom.H;
             // The half floats as the target keeps them, widened here.
             using var back = new GpuReadback(_gpu, w, h, Format.R16G16B16A16_Float);
@@ -458,10 +604,11 @@ internal sealed class GpuPost : IDisposable
         lock (_gpu.Gate)
         {
             foreach (var t in _targets.Values) t.Dispose();
-            _frame?.Dispose(); _table?.Dispose(); _noBloom.Dispose();
+            _frame?.Dispose(); _table?.Dispose(); _noBloom.Dispose(); _lut?.Dispose(); _noLut.Dispose();
             _outputView.Dispose(); _output.Dispose(); _outputBack.Dispose();
             _lookFrame?.Dispose(); _lookOutView?.Dispose(); _lookOut?.Dispose(); _lookBack?.Dispose();
-            _viewScene?.Dispose(); _viewOutView?.Dispose(); _viewOut?.Dispose(); _viewBack?.Dispose();
+            _viewScene?.Dispose(); _flaresLayer?.Dispose(); _viewOutRead?.Dispose(); _viewOutView?.Dispose(); _viewOut?.Dispose(); _viewBack?.Dispose();
+            _showCb?.Dispose();
             _srgbView.Dispose(); _srgb.Dispose();
             _cb0.Dispose(); _cb1.Dispose(); _blitCb.Dispose(); _presentCb.Dispose();
         }

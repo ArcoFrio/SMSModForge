@@ -101,7 +101,13 @@ public class TranslationScreenTests
                     WindowHarness.Pump();
                 }
 
-                foreach (string w in PackWords(vm)) data.Add(w);
+                // A record's name heads its page in capitals in EX (2.0.0, Theme.RecordName): the pack's own word still.
+                foreach (string w in PackWords(vm))
+                {
+                    data.Add(w);
+                    data.Add(w.ToUpperInvariant());
+                    data.Add(w.ToUpper(System.Globalization.CultureInfo.CurrentCulture));
+                }
 
                 // Word by word, a text made only of names the game or the pack
                 // uses passes as theirs. That rule cannot tell "Random" the
@@ -252,6 +258,7 @@ public class TranslationScreenTests
            && !packStrings.Contains(text)
            && !GameToken.IsMatch(text)
            && Words.Matches(text).Any(m => m.Value.Length >= 2)
+           && !GameNames.Contains(text)
            && !NodeActionTypes.All.Contains(text) && !NodeConditionTypes.All.Contains(text)
            && text != NodeActionViewModel.VariableFamilyType && text != NodeConditionViewModel.VariableFamilyType;
 
@@ -274,6 +281,10 @@ public class TranslationScreenTests
                     yield return m.Value;
     }
 
+    /// <summary>The game's own names, whole: one of them shown alone is the game's, even where an English text is
+    /// the same word (the Map tab's "Forest", the game's "Shower" track). Filled by <see cref="GameWords"/>.</summary>
+    private static readonly HashSet<string> GameNames = new(StringComparer.Ordinal);
+
     /// <summary>The game's own names, which are shown as the game spells them.</summary>
     private static HashSet<string> GameWords()
     {
@@ -281,6 +292,7 @@ public class TranslationScreenTests
         void Add(string? s)
         {
             if (string.IsNullOrEmpty(s)) return;
+            GameNames.Add(s);
             foreach (Match m in Words.Matches(s)) set.Add(m.Value);
         }
         foreach (var p in VanillaPlaces.All) { Add(p.DisplayName); Add(p.GoName); }
@@ -288,6 +300,30 @@ public class TranslationScreenTests
         foreach (var d in WorldMapDistricts.All) { Add(d.DisplayName); Add(d.GoName); }
         foreach (var q in VanillaQuests.All) { Add(q.Name); Add(q.Title); }
         foreach (string n in VanillaMusic.All) Add(n);
+        // The game's recordings, by their file names, and the objects that play each (2.0.0): the Music and Sounds
+        // tabs show them as the game names them.
+        foreach (string n in VanillaMusic.AllSongs) Add(n);
+        foreach (var r in VanillaSounds.Recordings)
+        {
+            Add(r.Name);
+            foreach (var (path, _) in r.By) Add(path);
+        }
+        // The game's effects, people and map buttons, where they stand in the game (2.0.0): the Fx, NPCs and Map
+        // tabs list them by the game's names for them.
+        foreach (var e in VanillaEffects.All) Add(e.Path);
+        foreach (var p in GamePeople.All) { Add(p.Level); Add(p.Path); Add(p.Name); Add(p.Under); }
+        if (SMSModForge.Rendering.WorldMapData.Game is { } map)
+        {
+            foreach (var (ring, buttons) in map.Rings)
+            {
+                Add(ring);
+                // A button with no label of its own is shown by its level's name, as the game's buttons read.
+                foreach (var (button, level) in buttons) { Add(button); Add(level); Add(NavigatorLabels.Fallback(level)); }
+            }
+            foreach (string path in map.Scripts.Keys) { Add(path); Add(path[(path.LastIndexOf('/') + 1)..]); }
+        }
+        // The words on the game's own map buttons, as the game draws them ("Comic Store").
+        foreach (var b in SMSModForge.Rendering.GameMapButtons.All) { Add(b.Name); Add(b.Words); Add(b.Heading); }
         // The lamp every place of a pack's is lit by is the game's own object, named as the game names it (1.10.0).
         Add(TemplateLight.ObjectName);
         // A language is named as its own speakers write it - "Español",

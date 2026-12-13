@@ -193,6 +193,7 @@ public sealed class SceneViewModel : ObservableObject, IDerivesKey
             Model.VanillaFrame = normalised;
             OnPropertyChanged();
             OnPropertyChanged(nameof(ChangeSummary));
+            RaiseFrameKind();
         }
     }
 
@@ -207,18 +208,143 @@ public sealed class SceneViewModel : ObservableObject, IDerivesKey
         get => Model.CustomFrameSprite ?? "";
         set
         {
-            string? normalised = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            // Emptied while a frame of the pack's own is the choice, it stays the choice: empty, not gone.
+            string? normalised = string.IsNullOrWhiteSpace(value) ? (Model.CustomFrameSprite != null ? "" : null) : value.Trim();
             if (Model.CustomFrameSprite == normalised) return;
             Model.CustomFrameSprite = normalised;
             OnPropertyChanged();
             OnPropertyChanged(nameof(ChangeSummary));
+            RaiseFrameKind();
         }
+    }
+
+    /// <summary>
+    /// Which frame the scene has (after 1.10.1, the author: "Could we make the Vanilla vs Custom frames a toggle
+    /// actually? Showing both fields at all times looks a bit confusing"): one of the game's frames, or a picture of
+    /// the pack's own. Read from the scene itself - a frame of the pack's own is chosen while
+    /// <see cref="SceneDef.CustomFrameSprite"/> is there at all, empty while no picture is picked yet - so a step of
+    /// the history puts the choice back with the rest.
+    /// <para/>
+    /// Only the chosen one is kept: the game takes the pack's own frame whenever both are set, so a game frame left
+    /// beside it was a choice that did nothing. What the other one held comes back if the author switches back.
+    /// </summary>
+    public bool FrameIsOwn
+    {
+        get => Model.CustomFrameSprite != null;
+        set
+        {
+            if (value == FrameIsOwn) return;
+            if (value)
+            {
+                if (!string.IsNullOrWhiteSpace(Model.VanillaFrame)) _gameFrameWas = Model.VanillaFrame;
+                Model.VanillaFrame = null;
+                Model.CustomFrameSprite = _ownFrameWas ?? "";
+            }
+            else
+            {
+                if (!string.IsNullOrWhiteSpace(Model.CustomFrameSprite)) _ownFrameWas = Model.CustomFrameSprite;
+                Model.CustomFrameSprite = null;
+                Model.VanillaFrame = _gameFrameWas;
+            }
+            OnPropertyChanged(nameof(VanillaFrame));
+            OnPropertyChanged(nameof(CustomFrameSprite));
+            OnPropertyChanged(nameof(ChangeSummary));
+            RaiseFrameKind();
+        }
+    }
+
+    /// <summary>The other side of <see cref="FrameIsOwn"/>, for the toggle's other half.</summary>
+    public bool FrameIsGame
+    {
+        get => !FrameIsOwn;
+        set { if (value) FrameIsOwn = false; }
+    }
+
+    private string? _gameFrameWas, _ownFrameWas;
+
+    private void RaiseFrameKind()
+    {
+        OnPropertyChanged(nameof(FrameIsOwn));
+        OnPropertyChanged(nameof(FrameIsGame));
     }
 
     public SceneSoundMode Sound
     {
         get => Model.Sound;
-        set { Model.Sound = value; OnPropertyChanged(); OnPropertyChanged(nameof(GameSound)); OnPropertyChanged(nameof(ChangeSummary)); }
+        set { Model.Sound = value; RaiseShow(); }
+    }
+
+    // ── What it does as it appears (2026-12-08) ─────────────────────
+    //
+    // Its sound and its effect, chosen apart (Shared.SceneShow). The boxes
+    // hold tokens (SceneShowOptions): a sound is "mode:Kiss" or "clip:<name>",
+    // an effect a template id or one of the pack's effects ("" for none).
+
+    /// <summary>The Sound box's choice.</summary>
+    public string SoundToken
+    {
+        get
+        {
+            if (!string.IsNullOrEmpty(Model.SoundClip)) return SceneShowOptions.ClipToken + Model.SoundClip;
+            // On one of the pack's own scenes None keeps the prototype's trigger, which raises "kiss": the same as
+            // Kiss, so it shows as Kiss (and is left as it is until another is picked).
+            var mode = Model.Sound == SceneSoundMode.None && !IsGameScene ? SceneSoundMode.Kiss : Model.Sound;
+            return SceneShowOptions.ModeToken + mode;
+        }
+        set
+        {
+            // Null is a box letting go while its list is made again, never a choice.
+            if (string.IsNullOrEmpty(value) || value == SoundToken) return;
+            string? clip = null;
+            SceneSoundMode mode;
+            if (value.StartsWith(SceneShowOptions.ClipToken, System.StringComparison.Ordinal))
+            {
+                clip = value.Substring(SceneShowOptions.ClipToken.Length);
+                if (clip.Length == 0) return;
+                mode = SceneSoundMode.Silent;
+            }
+            else if (!value.StartsWith(SceneShowOptions.ModeToken, System.StringComparison.Ordinal)
+                     || !System.Enum.TryParse(value.Substring(SceneShowOptions.ModeToken.Length), out mode)) return;
+            // The effect stays what it was (until now it came with the sound), and is written only where it is not
+            // the one the new sound brings anyway.
+            string effect = EffectToken;
+            Model.SoundClip = clip;
+            Model.Sound = mode;
+            Model.Effect = effect == ImpliedEffect ? null : effect;
+            RaiseShow();
+        }
+    }
+
+    /// <summary>The effect the sound brings when the scene names none: the pink flash with Kiss, the camera's with
+    /// Flash, the game scene's own with None.</summary>
+    private string ImpliedEffect
+        => Shared.SceneShow.EffectOf(Shared.SceneShow.SignalOf(Model.Sound.ToString(), SceneShowOptions.OwnSignal(this)));
+
+    /// <summary>The Effect box's choice ("" for none).</summary>
+    public string EffectToken
+    {
+        get => Model.Effect ?? ImpliedEffect;
+        set
+        {
+            if (value == null || value == EffectToken) return;
+            // The one the sound brings is not written: a scene names an effect only where it differs.
+            Model.Effect = value == ImpliedEffect ? null : value;
+            RaiseShow();
+        }
+    }
+
+    /// <summary>The first choice in a game scene's Sound box: keep the game's, saying what that is.</summary>
+    public string GameSoundLabel => GameSoundWord.Length == 0
+        ? Loc.T("scenes.game.soundKeepPlain")
+        : Loc.F("scenes.game.soundKeep", "sound", GameSoundWord);
+
+    /// <summary>Both boxes asked again: after a choice, and after their lists were made again under them.</summary>
+    public void RaiseShow()
+    {
+        OnPropertyChanged(nameof(Sound));
+        OnPropertyChanged(nameof(SoundToken));
+        OnPropertyChanged(nameof(EffectToken));
+        OnPropertyChanged(nameof(ChangeSummary));
     }
 
     /// <summary>Whether showing this scene counts as taking a Starmaker photo
@@ -312,39 +438,6 @@ public sealed class SceneViewModel : ObservableObject, IDerivesKey
         _ => Loc.T("scenes.game.sound.none"),
     };
 
-    /// <summary>One choice in a game scene's sound box.</summary>
-    public sealed record SoundChoice(SceneSoundMode Mode, string Label)
-    {
-        public override string ToString() => Label;
-    }
-
-    /// <summary>
-    /// The sound box for one of the game's scenes: keep the game's (saying
-    /// what that is), or one of the three a scene of the pack's own has.
-    /// </summary>
-    public System.Collections.Generic.IReadOnlyList<SoundChoice> GameSoundChoices => new[]
-    {
-        new SoundChoice(SceneSoundMode.None, GameSoundWord.Length == 0
-            ? Loc.T("scenes.game.soundKeepPlain")
-            : Loc.F("scenes.game.soundKeep", "sound", GameSoundWord)),
-        new SoundChoice(SceneSoundMode.Kiss, Loc.T("scenes.game.sound.kiss")),
-        new SoundChoice(SceneSoundMode.Flash, Loc.T("scenes.game.sound.flash")),
-        new SoundChoice(SceneSoundMode.Silent, Loc.T("scenes.game.sound.silent")),
-    };
-
-    /// <summary>
-    /// The sound box's choice. By the choice rather than by its value: the list is
-    /// made again whenever another scene is picked (the first choice names that
-    /// scene's sound), and a box selecting by value let go of its selection when
-    /// its list changed under it. A choice is a record, so the one in the new list
-    /// is equal to the one selected.
-    /// </summary>
-    public SoundChoice? GameSound
-    {
-        get => System.Linq.Enumerable.FirstOrDefault(GameSoundChoices, c => c.Mode == Model.Sound);
-        set { if (value != null && value.Mode != Model.Sound) Sound = value.Mode; }
-    }
-
     /// <summary>
     /// What this changes of the game's scene, in a few words for its row in the
     /// list: "picture, frame", or "no change" - which still lets the pack show
@@ -360,7 +453,10 @@ public sealed class SceneViewModel : ObservableObject, IDerivesKey
             if (!string.IsNullOrWhiteSpace(Model.SceneSprite)) parts.Add(Loc.T("scenes.game.change.picture"));
             if (!string.IsNullOrWhiteSpace(Model.CustomFrameSprite) || !string.IsNullOrWhiteSpace(Model.VanillaFrame))
                 parts.Add(Loc.T("scenes.game.change.frame"));
-            if (Model.Sound != SceneSoundMode.None) parts.Add(Loc.T("scenes.game.change.sound"));
+            if (Model.Sound != SceneSoundMode.None || !string.IsNullOrEmpty(Model.SoundClip)) parts.Add(Loc.T("scenes.game.change.sound"));
+            // An effect named that is not the one the game's own sound brings.
+            string own = Shared.SceneShow.EffectOf(SceneShowOptions.OwnSignal(this));
+            if (Model.Effect != null && Model.Effect != own) parts.Add(Loc.T("scenes.game.change.effect"));
             if (Model.StarmakerPhoto && !IsGamePhoto) parts.Add(Loc.T("scenes.game.change.photo"));
             return parts.Count == 0 ? Loc.T("scenes.game.change.none") : string.Join(", ", parts);
         }
@@ -377,8 +473,7 @@ public sealed class SceneViewModel : ObservableObject, IDerivesKey
         OnPropertyChanged(nameof(OffersStarmakerPhoto));
         OnPropertyChanged(nameof(GameName));
         OnPropertyChanged(nameof(GameShownBy));
-        OnPropertyChanged(nameof(GameSoundChoices));
-        OnPropertyChanged(nameof(GameSound));
-        OnPropertyChanged(nameof(ChangeSummary));
+        OnPropertyChanged(nameof(GameSoundLabel));
+        RaiseShow();
     }
 }

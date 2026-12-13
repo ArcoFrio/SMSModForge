@@ -183,7 +183,7 @@ public sealed class TransitionsActionTests
     {
         string runtime = Plugin("ActionRuntime.cs");
         Assert.DoesNotContain("WaitCoroutine", runtime);
-        Assert.Contains("ActionSequence.Resume(actions, i + 1, ctx, wait)", runtime);
+        Assert.Contains("ActionSequence.Resume(actions, i + 1, ctx, wait", runtime);
         Assert.Contains("_hold = TransitionRuntime.Play(", runtime);
 
         string sequence = Plugin("ActionSequence.cs");

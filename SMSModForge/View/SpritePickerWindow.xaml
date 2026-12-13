@@ -20,7 +20,8 @@
             <Button Content="{l:T spritePicker.cancel}" Width="84" IsCancel="True"/>
         </StackPanel>
 
-        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" Opacity="0.7"
+        <!-- The theme's muted words, made to read on the window in every theme (the text at 70% did not on Sandstone). -->
+        <TextBlock DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" Foreground="{DynamicResource Theme.TextMuted}"
                    Text="{l:T spritePicker.everySpriteGameHas}"/>
 
         <TextBox x:Name="SearchBox" DockPanel.Dock="Top" Margin="0,0,0,8"

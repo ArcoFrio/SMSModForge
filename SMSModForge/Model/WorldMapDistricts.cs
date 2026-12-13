@@ -29,6 +29,13 @@ public static class WorldMapDistricts
         new("NeonRow",  "Neon Row (Nightlife)"),
         new("Shopside", "Shopside (Shopping)"),
         new("Foundry",  "Foundry (Harbor)"),
+        // The game's other rings (2.0.0): a pack's button goes into one as it does into those above.
+        new("Badlands",  "Badlands"),
+        new("Downtown",  "Downtown"),
+        new("Evergreen", "Evergreen"),
+        new("Plainview", "Plainview"),
+        new("Suburbs",   "Suburbs"),
+        new("TheHills",  "The Hills"),
     };
 
     public static District? FindByGoName(string goName)

@@ -11,9 +11,21 @@ namespace SMSModForge.View.Converters;
 /// fixed ceiling alone let the dialogue cheatsheet outgrow the tree beside it
 /// in a short window once it had more to say (1.8.0).
 /// </summary>
-public sealed class ShareOfConverter : IValueConverter
+/// <remarks>As a multi-binding, the share is bound too: the length, then the share, and the parameter is the
+/// ceiling alone - a row's picture strip, as long as its row's own share says (2.0.0, View/PlaceArt.Share).</remarks>
+public sealed class ShareOfConverter : IValueConverter, IMultiValueConverter
 {
     public static readonly ShareOfConverter Instance = new();
+
+    public object Convert(object?[] values, Type targetType, object? parameter, CultureInfo culture)
+    {
+        double share = values.Length > 1 && values[1] is double s ? s : 1;
+        return Convert(values.Length > 0 ? values[0] : null, targetType,
+                       share.ToString(CultureInfo.InvariantCulture) + "," + (parameter as string ?? "Infinity"), culture);
+    }
+
+    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture)
+        => throw new NotSupportedException();
 
     public object Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
     {

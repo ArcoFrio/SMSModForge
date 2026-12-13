@@ -129,6 +129,27 @@ public enum ParamType
 
     /// <summary>One of the pack's effects, by key (the FX tab, 1.10.0).</summary>
     EffectRef,
+
+    /// <summary>One of the pack's sets of actions, by key (2.0.0).</summary>
+    ActionSetRef,
+
+    /// <summary>One of the PC's wallpapers: the pack's by key, the game's by the name its object has (2.0.0). Combobox
+    /// bound to <c>MainViewModel.WallpaperOptions</c>.</summary>
+    WallpaperRef,
+
+    /// <summary>Another pack's id (2.0.0). Typed, or picked from the packs this editor has opened.</summary>
+    PackRef,
+
+    /// <summary>A percentage of something that can be more than all of it - a loudness, a speed - or <c>$variable</c>
+    /// (2.0.0). Unlike <see cref="Percent"/>, a chance, nothing is refused as it is typed.</summary>
+    Share,
+
+    /// <summary>A colour, <c>#RRGGBB</c> (2.0.0): a box to write it in, a square of it, and the wheel.</summary>
+    Color,
+
+    /// <summary>Any number of the schema's <see cref="ParamSchema.FixedOptions"/>, a tick each, stored with commas
+    /// between them in the options' own order (2.0.0).</summary>
+    Ticks,
 }
 
 /// <summary>
@@ -186,6 +207,10 @@ public sealed class ParamSchema
     /// <summary><c>choice.comparison.greaterThan</c> for "greater than".</summary>
     public static string ChoiceKey(string param, string option)
     {
+        // What can be cleared is what can be played: one text for both.
+        if (param == Shared.CameraMoves.ClearParam && option != Shared.CameraMoves.Everything) param = Shared.CameraMoves.MoveParam;
+        // Animate's shake of the head is the camera's: one text for what both can do.
+        if (param == Shared.ObjectMoves.MoveParam) param = Shared.CameraMoves.MoveParam;
         var sb = new System.Text.StringBuilder("choice.").Append(param).Append('.');
         bool upper = false, first = true;
         foreach (char c in option ?? "")
@@ -241,6 +266,34 @@ public sealed class ParamSchema
     /// <summary>The values <see cref="ShownWhen"/>'s param shows this row for.
     /// Compared case-insensitively.</summary>
     public string[] ShownWhenValues { get; }
+
+    /// <summary>A second sibling that has to agree too, or null: how long a movement lasts belongs to some of the
+    /// movements, and only to one that is played once.</summary>
+    public string? AlsoShownWhen { get; private set; }
+
+    /// <summary>The values <see cref="AlsoShownWhen"/>'s param shows this row for.</summary>
+    public string[] AlsoShownWhenValues { get; private set; } = System.Array.Empty<string>();
+
+    /// <summary>This field, and only while another sibling holds one of these values as well.</summary>
+    public ParamSchema And(string key, params string[] values)
+    {
+        AlsoShownWhen = key;
+        AlsoShownWhenValues = values;
+        return this;
+    }
+
+    /// <summary>
+    /// Whether this field is there, by what its siblings hold: what the rows, Validate and the sentence of a row all ask.
+    /// </summary>
+    /// <param name="valueOf">What a sibling holds, its starting value when nothing was written.</param>
+    /// <param name="isShown">Whether a sibling is there itself: a field that belongs to a choice of one that is not there,
+    /// is not there either.</param>
+    public bool IsShown(System.Func<string, string> valueOf, System.Func<string, bool> isShown)
+        => Agrees(ShownWhen, ShownWhenValues, valueOf, isShown) && Agrees(AlsoShownWhen, AlsoShownWhenValues, valueOf, isShown);
+
+    private static bool Agrees(string? key, string[] values, System.Func<string, string> valueOf, System.Func<string, bool> isShown)
+        => string.IsNullOrEmpty(key)
+           || isShown(key) && System.Array.Exists(values, v => string.Equals(v, valueOf(key), System.StringComparison.OrdinalIgnoreCase));
 
     public ParamSchema(string key, string label, ParamType type,
                        string defaultValue = "", string tooltip = "",

@@ -276,6 +276,38 @@ public sealed class UiPreviewDrawingTests
     }
 
     [Fact]
+    public void Paragraphs_stand_as_far_apart_as_the_games_object_says()
+    {
+        if (!VanillaUiLibrary.IsAvailable) return;
+        var set = VanillaUiLibrary.Assets.Font("Curse Casual SDF")!;
+        double Tall(string text, string style, double wrap = 0) => UiTextBlock.Measure(set.Font, text, UiTextStyle.Parse(style), 20, wrap, TextAlign.Left, 0, 0, null).Height;
+        // Their units are hundredths of the size: 47.1 at 20 is 9.42.
+        Assert.Equal(9.42, Tall("One\nTwo", "Normal") - Tall("One\nTwo", "Normal, Paragraphs -47.1"), 2);
+        // Controls: one line has none to move, and a line broken for want of room is no paragraph's end.
+        Assert.Equal(Tall("One", "Normal"), Tall("One", "Normal, Paragraphs -47.1"));
+        Assert.True(Tall("One Two", "Normal", 45) > 1.5 * Tall("One", "Normal"), "control: the two words are on one line");
+        Assert.Equal(Tall("One Two", "Normal", 45), Tall("One Two", "Normal, Paragraphs -47.1", 45));
+
+        // From the game's own object to the UI tab's.
+        var vanilla = VanillaUiLibrary.Node(VanillaUiCatalog.Find("vanillaui:9_MainCanvas/Desktop"))!;
+        var label = Flatten(VanillaUiSeed.FromBase(vanilla)).Single(n => n.Text?.Value == "Subscribe\nStar");
+        Assert.Equal(-47.1, UiTextStyle.Parse(label.Text!.GameStyle).ParagraphSpacing, 3);
+    }
+
+    /// <summary>A coloured picture of the game's as the game shows it. Until 2.0.0 every larger one was shipped with its linear
+    /// values for its colours, and this red was (240,35,22).</summary>
+    [Fact]
+    public void The_games_pictures_have_the_games_colours()
+    {
+        if (!VanillaUiLibrary.IsAvailable) return;
+        var picture = VanillaUiLibrary.Assets.Sprite("9t8re5lh_32")!;
+        int i = (picture.Height / 9 * picture.Width + picture.Width / 2) * 4;
+        Assert.InRange(picture.Pixels[i + 2], 244, 254);
+        Assert.InRange(picture.Pixels[i + 1], 99, 111);
+        Assert.InRange(picture.Pixels[i], 76, 88);
+    }
+
+    [Fact]
     public void An_object_the_game_rests_invisible_is_not_drawn()
     {
         if (!VanillaUiLibrary.IsAvailable) return;
@@ -284,6 +316,24 @@ public sealed class UiPreviewDrawingTests
 
         box.GameTint = "#FFFFFF00";
         Assert.Equal(0, Lit(Draw(Screen(box))).Width);
+    }
+
+    /// <summary>An image of the game's with no picture is a box of its colour: the bar along the top of its PC's desktop.</summary>
+    [Fact]
+    public void A_plain_box_of_the_games_is_drawn_until_the_object_has_a_picture()
+    {
+        if (!VanillaUiLibrary.IsAvailable) return;
+        var box = Box("Bar", 100, 100);
+        box.Image = null;
+        Assert.Equal(0, Lit(Draw(Screen(box))).Width);       // the control: a pack's own object with no picture draws nothing
+        box.GameBox = "#D6D6D6FF";
+        Assert.InRange(Lit(Draw(Screen(box))).Width, 99, 101);
+        box.GameTint = "#FFFFFF00";
+        Assert.Equal(0, Lit(Draw(Screen(box))).Width);
+
+        var vanilla = VanillaUiLibrary.Node(VanillaUiCatalog.Find("vanillaui:9_MainCanvas/Payout"))!;
+        Assert.Contains(Flatten(VanillaUiSeed.FromBase(vanilla)), n => n.GameBox.Length > 0);
+        Assert.DoesNotContain(Flatten(VanillaUiSeed.CopyOf(vanilla)), n => n.GameBox.Length > 0);   // the plugin builds a copy without it
     }
 
     [Fact]

@@ -70,13 +70,15 @@ public sealed class GpuPostTests
             if (BitConverter.SingleToInt32Bits(card[i]) == BitConverter.SingleToInt32Bits(cpu.Px[i])) { exact++; continue; }
             double rel = Math.Abs(card[i] - cpu.Px[i]) / Math.Max(1e-3, Math.Abs(cpu.Px[i]));
             worst = Math.Max(worst, rel);
-            if (rel > 0.002) overRelative++;          // two half-float steps
+            if (rel > 0.0025) overRelative++;         // two half-float steps and a half
         }
-        _out.WriteLine($"{frameName}, flares {flares}: {w}x{h}; {exact} of {card.Length} values the processor's to the bit, worst {worst:P3} relative, {overRelative} over 0.2%");
+        _out.WriteLine($"{frameName}, flares {flares}: {w}x{h}; {exact} of {card.Length} values the processor's to the bit, worst {worst:P3} relative, {overRelative} over 0.25%");
         // Direct3D's division and roots can tip a value across a half float's
         // step (measured 2026-11-16: 96-99.6% to the bit, the rest within two
         // steps); a store rounding the wrong way showed as every value up to 1%
-        // low, which this catches.
+        // low, which this catches. Two steps and a half: the processor's value
+        // is a full float, as much as half a step off the half's own (the room
+        // retaken from the game in 2.0.0 had two values 2.26 steps off, 0.221%).
         Assert.True(exact > card.Length * 0.95, $"only {exact} of {card.Length} values are the processor's");
         Assert.Equal(0, overRelative);
     }
@@ -113,5 +115,83 @@ public sealed class GpuPostTests
         if (bloom) Assert.True(controlOff > 1000, "control: the card's frame without the bloom passes for the processor's with it");
         Assert.True(overOne <= cpu.Length / 10000, $"the card's preview is more than a level from the processor's at {overOne} bytes");
         Assert.True(same > cpu.Length * 0.99, $"only {same} of {cpu.Length} bytes are the processor's");
+    }
+
+    /// <summary>
+    /// A weather's colour Volume on the card (2026-11-30, GamePost.Settings.ForWeather): Beautify's programs its
+    /// keywords pick (the final pass with its LUT, with its colour tweaks; the conservative bloom threshold) and its
+    /// LUT, as on the processor - the bloom value for value, the preview's bytes within a level, over the shipped
+    /// room and the hot spots. Control: the card with the weather is not the processor without it.
+    /// </summary>
+    [Theory]
+    [InlineData("Outside", "Rain")]
+    [InlineData("Outside", "Snow")]
+    [InlineData("Inside", "Rain")]
+    [InlineData("Inside", "Snow")]
+    public void TheCardsWeatherIsTheProcessors(string form, string kind)
+    {
+        using var post = GpuPost.TryCreate();
+        Assert.True(post != null, "no graphics card device: " + GpuDevice.SharedFailure);
+        var s = GamePost.Settings.ForWeather(form, kind);
+        Assert.True(s != null, $"no shipped settings for {form} {kind}");
+        var hot = HotSpots();
+        var cpuBloom = GamePost.BloomAndFlaresFast(hot, s!, true, new GamePost.Work());
+        var cardBloom = post!.BloomForTests(hot, s!, true, out _, out _);
+        int exact = Enumerable.Range(0, cardBloom.Length).Count(i => BitConverter.SingleToInt32Bits(cardBloom[i]) == BitConverter.SingleToInt32Bits(cpuBloom.Px[i]));
+        int overRelative = Enumerable.Range(0, cardBloom.Length).Count(i => Math.Abs(cardBloom[i] - cpuBloom.Px[i]) / Math.Max(1e-3, Math.Abs(cpuBloom.Px[i])) > 0.002);
+
+        var scene = Scene();
+        var target = BackdropRender.Scene(scene);
+        var parts = new BackdropRender.PostParts(true, true, true, s);
+        const int N = BackdropRender.FrameSize;
+        var cpu = new byte[N * N * 4];
+        BackdropRender.Present(target, scene, parts, cpu, new GamePost.Work());
+        var card = new byte[N * N * 4];
+        post.Present(target, scene, parts, card);
+        int same = 0, overOne = 0;
+        for (int i = 0; i < cpu.Length; i++)
+        {
+            int d = Math.Abs(cpu[i] - card[i]);
+            if (d == 0) same++;
+            if (d > 1) overOne++;
+        }
+        var clear = new byte[N * N * 4];
+        BackdropRender.Present(target, scene, BackdropRender.PostParts.All, clear, new GamePost.Work());
+        int controlOff = Enumerable.Range(0, cpu.Length).Count(i => Math.Abs(card[i] - clear[i]) > 1);
+        _out.WriteLine($"{form} {kind} ({s!.Compose}, conservative bloom {s.BloomConservative}): bloom {exact} of {cardBloom.Length} values the processor's to the bit, "
+                       + $"{overRelative} over 0.2%; preview {same} of {cpu.Length} bytes the processor's, {overOne} more than a level off; "
+                       + $"against the processor without the weather {controlOff} bytes over a level");
+        Assert.True(controlOff > cpu.Length / 10, "control: the card's frame with the weather passes for the processor's without it");
+        Assert.True(exact > cardBloom.Length * 0.95, $"only {exact} of {cardBloom.Length} bloom values are the processor's");
+        Assert.Equal(0, overRelative);
+        Assert.True(overOne <= cpu.Length / 10000, $"the card's preview is more than a level from the processor's at {overOne} bytes");
+        Assert.True(same > cpu.Length * 0.99, $"only {same} of {cpu.Length} bytes are the processor's");
+    }
+
+    /// <summary>
+    /// The card's flares leave the flares' layer out as the processor's do (p17_ps_20638 under every weather's Volume, Task 9c):
+    /// over the hot spots with a layer of discs, the bloom value for value within two half-float steps, as the bloom without the
+    /// layer is. Control: the card without the layer is not the processor with it.
+    /// </summary>
+    [Theory]
+    [InlineData("Outside", "Snow")]
+    [InlineData("Inside", "Rain")]
+    public void TheCardsFlaresLeaveTheLayerOutAsTheProcessorsDo(string form, string kind)
+    {
+        using var post = GpuPost.TryCreate();
+        Assert.True(post != null, "no graphics card device: " + GpuDevice.SharedFailure);
+        var s = GamePost.Settings.ForWeather(form, kind)!;
+        var hot = HotSpots();
+        var layer = GamePostFastTests.FlaresLayer();
+        var cpu = GamePost.BloomAndFlaresFast(hot, s, true, new GamePost.Work(), layer);
+        var card = post!.BloomForTests(hot, s, true, out _, out _, layer);
+        var cardWithout = post.BloomForTests(hot, s, true, out _, out _);
+        int exact = Enumerable.Range(0, card.Length).Count(i => BitConverter.SingleToInt32Bits(card[i]) == BitConverter.SingleToInt32Bits(cpu.Px[i]));
+        int over = Enumerable.Range(0, card.Length).Count(i => Math.Abs(card[i] - cpu.Px[i]) / Math.Max(1e-3, Math.Abs(cpu.Px[i])) > 0.002);
+        int overWithout = Enumerable.Range(0, card.Length).Count(i => Math.Abs(cardWithout[i] - cpu.Px[i]) / Math.Max(1e-3, Math.Abs(cpu.Px[i])) > 0.002);
+        _out.WriteLine($"{form} {kind}: {exact} of {card.Length} values the processor's to the bit, {over} over 0.2%; the card without the layer {overWithout} over 0.2%");
+        Assert.True(overWithout > card.Length / 200, $"control: the card without the layer is within 0.2% of the processor with it at all but {overWithout} values");
+        Assert.True(exact > card.Length * 0.95, $"only {exact} of {card.Length} values are the processor's");
+        Assert.Equal(0, over);
     }
 }

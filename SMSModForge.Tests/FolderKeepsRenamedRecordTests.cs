@@ -60,8 +60,10 @@ public sealed class FolderKeepsRenamedRecordTests : IDisposable
         {
             var vm = Opened(window, 6);
             vm.SceneTree.AddFolder();                       // selected: the new folder
-            string folder = ((UnitFolderNode)vm.SceneTree.Selected!).Name;
-            vm.AddSceneCommand.Execute(null);
+            var made = (UnitFolderNode)vm.SceneTree.Selected!;
+            string folder = made.Name;
+            // In it, as its own "+" puts one (2.0.0: the bar's Add puts a new one at the top).
+            vm.SceneTree.AddInto(made, () => vm.AddSceneCommand.Execute(null));
             WindowHarness.Pump();
             var scene = vm.SelectedScene!;
             string born = scene.Key;
@@ -111,8 +113,9 @@ public sealed class FolderKeepsRenamedRecordTests : IDisposable
                 WindowHarness.Pump();
                 c.Tree.Selected = null;
                 c.Tree.AddFolder();
-                string folder = ((UnitFolderNode)c.Tree.Selected!).Name;
-                c.Add();
+                var made = (UnitFolderNode)c.Tree.Selected!;
+                string folder = made.Name;
+                c.Tree.AddInto(made, c.Add);
                 WindowHarness.Pump();
                 var record = c.Added();
                 string born = c.Key(record);
@@ -136,7 +139,7 @@ public sealed class FolderKeepsRenamedRecordTests : IDisposable
         {
             var vm = Opened(window, 5);
             vm.AddDialogueFolderCommand.Execute(null);
-            vm.AddDialogueCommand.Execute(null);
+            vm.DialogueTree.AddInto((UnitFolderNode)vm.DialogueTree.Selected!, () => vm.AddDialogueCommand.Execute(null));
             WindowHarness.Pump();
             var dialogue = vm.SelectedDialogue!;
             string born = dialogue.Key;
@@ -150,7 +153,7 @@ public sealed class FolderKeepsRenamedRecordTests : IDisposable
             ((TabControl)window.FindName("MainTabs")).SelectedIndex = MainTab.Integration;
             WindowHarness.Pump();
             vm.AddIntegrationFolderCommand.Execute(null);
-            vm.AddIntegrationRuleCommand.Execute(null);
+            vm.IntegrationTree.AddInto((UnitFolderNode)vm.IntegrationTree.Selected!, () => vm.AddIntegrationRuleCommand.Execute(null));
             WindowHarness.Pump();
             var rule = vm.SelectedIntegrationRule!;
             born = rule.Key;

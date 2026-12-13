@@ -84,12 +84,11 @@ public sealed class SidebarSelectionTests
             vm.RefreshVanillaDialogues();
             WindowHarness.Pump();
 
-            var row = vm.DialogueTree.SelectMany(Flatten).OfType<DialogueLeafNode>()
-                        .Single(n => ReferenceEquals(n.Dialogue, mine));
+            var row = vm.DialogueTree.FindLeaf(mine)!;
 
             for (int round = 0; round < 3; round++)
             {
-                vm.SelectedDialogueTreeItem = row;
+                vm.DialogueTree.Selected = row;
                 WindowHarness.Pump();
                 Assert.Same(mine, vm.SelectedDialogue);
                 Assert.Null(vm.SelectedVanillaDialogue);
@@ -129,15 +128,5 @@ public sealed class SidebarSelectionTests
             Assert.True(rows[1].IsSelected);
             Assert.Same(((UnitLeafNode)rows[1]).Item, vm.SelectedPlace);
         });
-    }
-
-    private static System.Collections.Generic.IEnumerable<DialogueTreeItem> Flatten(
-        DialogueTreeItem item)
-    {
-        yield return item;
-        if (item is DialogueFolderNode folder)
-            foreach (var child in folder.Children)
-                foreach (var deeper in Flatten(child))
-                    yield return deeper;
     }
 }

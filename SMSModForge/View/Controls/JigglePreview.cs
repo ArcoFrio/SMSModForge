@@ -279,7 +279,18 @@ public sealed class JigglePreview : Image
 
     /// <summary>Why the last frame that failed failed - for tests.</summary>
     internal Exception? LastFault { get; private set; }
-    private readonly byte[] _jiggleOutput = new byte[JiggleShader.RenderStride * JiggleShader.RenderSize];
+    private readonly byte[] _jiggleOutput = new byte[FrameStride * JiggleShader.RenderSize];
+
+    /// <summary>
+    /// The picture across (after 1.10.1): the bust's square and <see cref="Rendering.BackdropScene.BustMargin"/>
+    /// each side, so what its jiggle carries past its art's sides shows, as the game draws it there (the author: "What
+    /// I wanted was for the movement to flow as normal, even past the borders set before" - "We can go with widening
+    /// the frame"). Over a backdrop the frame is the game's screen that much wider round the bust.
+    /// </summary>
+    public const int FrameWidth = JiggleShader.RenderSize + 2 * Rendering.BackdropScene.BustMargin;
+    internal const int FrameStride = FrameWidth * 4;
+    /// <summary>Where the bust's square starts in the picture.</summary>
+    public const int BustX = Rendering.BackdropScene.BustMargin;
 
     // Over a backdrop (1.9.1): the frame in linear light, the intro's
     // silhouette beside it, and the body's alpha as the fake GI reads it.
@@ -368,6 +379,10 @@ public sealed class JigglePreview : Image
     /// </summary>
     public const double FixedSize = JiggleShader.RenderSize;
 
+    /// <summary>The display width at zoom 1: the picture's (<see cref="FrameWidth"/>); its height is
+    /// <see cref="FixedSize"/>.</summary>
+    public const double FixedWidth = FrameWidth;
+
     public JigglePreview()
     {
         // A tooltip that outlived its owner sits over the one thing an
@@ -377,7 +392,7 @@ public sealed class JigglePreview : Image
         Localization.LocText.Follow(this, PublishExpressionChoices);
 
         IntroNow = () => _introClock.Elapsed.TotalSeconds;
-        _bitmap = new WriteableBitmap(JiggleShader.RenderSize, JiggleShader.RenderSize, 96, 96, PixelFormats.Pbgra32, null);
+        _bitmap = new WriteableBitmap(FrameWidth, JiggleShader.RenderSize, 96, 96, PixelFormats.Pbgra32, null);
         Source = _bitmap;
         // Stretch.None displays the bitmap at its natural pixel size. Combined
         // with Width=Height=RenderSize, that's exactly one device pixel per
@@ -450,7 +465,7 @@ public sealed class JigglePreview : Image
         double zoom = Zoom <= 0 ? 1 : Zoom;
         double side = FixedSize * zoom;
 
-        Width = MinWidth = MaxWidth = side;
+        Width = MinWidth = MaxWidth = FixedWidth * zoom;
         Height = MinHeight = MaxHeight = side;
 
         Stretch = zoom == 1 ? Stretch.None : Stretch.Uniform;
@@ -988,7 +1003,29 @@ public sealed class JigglePreview : Image
         // by default), so displacing them here would show motion that does not
         // happen. Still composited AFTER the shader pass rather than layered
         // into it: that keeps them undeformed, which is the point.
-        BustComposer.Composite(output, overlay);
+        BustComposer.Composite(output, FrameWidth, BustX, overlay);
+    }
+
+    private byte[]? _stripsOf;
+    private float _stripsStrength = float.NaN, _stripsNoise = float.NaN;
+    private (Shared.EdgeStrips over, Shared.EdgeStrips alone) _strips;
+
+    /// <summary>
+    /// The strips past a bust's art where the game draws it too (Shared/PastTheEdgeRule, as the plugin's PastTheEdge
+    /// reckons them for its sprite): as the rule has them, for the frame over a backdrop (BackdropRender.Body tests
+    /// a point's uv against them); and the same strips reaching <see cref="BustX"/> screen pixels past the art each
+    /// side and none up or down, for the picture alone - the shader's output then covers exactly the picture.
+    /// Made again only for another art or another jiggle's reach.
+    /// </summary>
+    internal (Shared.EdgeStrips over, Shared.EdgeStrips alone) StripsFor(byte[] art, JiggleParams jiggle)
+    {
+        if (ReferenceEquals(_stripsOf, art) && _stripsStrength == jiggle.Strength && _stripsNoise == jiggle.NoiseStrength) return _strips;
+        var rule = JiggleShader.StripsOf(art, JiggleShader.Size, JiggleShader.Size, jiggle);
+        const int texelsPast = BustX * JiggleShader.Size / JiggleShader.RenderSize;
+        var alone = new Shared.EdgeStrips(JiggleShader.Size, JiggleShader.Size, texelsPast, 0, rule.Rects);
+        _strips = (rule, alone);
+        _stripsOf = art; _stripsStrength = jiggle.Strength; _stripsNoise = jiggle.NoiseStrength;
+        return _strips;
     }
 
     /// <summary>All-zero mask: alpha 0 everywhere, so every displacement term
@@ -1007,9 +1044,9 @@ public sealed class JigglePreview : Image
         try
         {
             _bitmap.WritePixels(
-                new Int32Rect(0, 0, JiggleShader.RenderSize, JiggleShader.RenderSize),
-                new byte[JiggleShader.RenderStride * JiggleShader.RenderSize],
-                JiggleShader.RenderStride, 0);
+                new Int32Rect(0, 0, FrameWidth, JiggleShader.RenderSize),
+                new byte[FrameStride * JiggleShader.RenderSize],
+                FrameStride, 0);
         }
         finally { _bitmap.Unlock(); }
         _bitmapCleared = true;
@@ -1082,17 +1119,22 @@ public sealed class JigglePreview : Image
         byte[]? mouth = MouthOverlayForThisFrame(nowMs / 1000.0);
         byte[]? bodyAlpha = bodyShows && silhouette <= 0f
             ? null
-            : _bodyAlpha ??= new byte[JiggleShader.RenderSize * JiggleShader.RenderSize];
+            : _bodyAlpha ??= new byte[FrameWidth * JiggleShader.RenderSize];
         var output = _jiggleOutput;
+        // Where the game draws the bust past its art's edges (Shared/PastTheEdgeRule): over a backdrop as the rule
+        // has them, alone as far as the picture reaches past the art (its margin, in art texels).
+        var (past, alonePast) = StripsFor(baseSnap, jiggle);
 
         // Over a backdrop: the game's screen around the bust, the room behind,
         // breathing moving the bust over it (whole pixels: the Pixel Perfect
         // Camera), its fake GI - but not at Low, the cheapest that still shows
         // the bust as it is.
-        var scene = SceneOverride ?? Services.PreviewBackdropManager.Current.Scene;
+        var scene = SceneOverride ?? Services.PreviewBackdropManager.Current.BustScene;
+        // The picture is the bust's wide frame: a scene of another width (none in the editor) draws it alone.
+        if (scene != null && (scene.Width != FrameWidth || scene.Height != JiggleShader.RenderSize)) scene = null;
         OverBackdrop = scene != null;
         int bustBottom = 0;
-        float shadowY = 0f;
+        float shadowY = 0f, shadowX = 0f;
         Rendering.GameLamp? lamp = null;
         Rendering.FakeGi? gi = null;
         Rendering.FakeGi.Art? giArt = null;
@@ -1104,6 +1146,7 @@ public sealed class JigglePreview : Image
             // The shadow follows the bust's own place, not the whole pixel the
             // Pixel Perfect Camera draws it at: the caster's transform.
             shadowY = (float)(scene.Backdrop.BustRestBottom + breath) + Rendering.BackdropRender.FrameSize / 2f;
+            shadowX = scene.BustLeft + Rendering.BackdropRender.FrameSize / 2f;
             lamp = scene.Lamp;
             if (lamp != null)
             {
@@ -1121,8 +1164,12 @@ public sealed class JigglePreview : Image
                 }
                 giArt = _giArt;
             }
-            _linear ??= new float[Rendering.BackdropRender.FrameSize * Rendering.BackdropRender.FrameSize * 4];
-            _coverage ??= new float[Rendering.BackdropRender.FrameSize * Rendering.BackdropRender.FrameSize];
+            if (_linear?.Length != scene.Width * scene.Height * 4)
+            {
+                _linear = new float[scene.Width * scene.Height * 4];
+                _coverage = new float[scene.Width * scene.Height];
+                _linearSilhouette = null;
+            }
             if (silhouette > 0f) _linearSilhouette ??= new float[_linear.Length];
             if (!ReferenceEquals(_sceneOf, scene)) { _scene = Rendering.BackdropRender.Scene(scene); _sceneOf = scene; }
         }
@@ -1169,13 +1216,13 @@ public sealed class JigglePreview : Image
                 {
                     if (lamp != null)
                     {
-                        lamp.Shadow.Draw(caster!, scene.Left + Rendering.BackdropRender.FrameSize / 2f, shadowY, 2f, rendererAlpha, shadowTexture!);
+                        lamp.Shadow.Draw(caster!, shadowX, shadowY, 2f, rendererAlpha, shadowTexture!);
                         wholeOnCard.Draw(lamp, shadowTexture!, scene, baseSnap, maskSnap, jiggle, tint, time, gi != null, bustBottom, bodyShows, silhouette,
-                                         expression, mouth, blink, parts, JiggleShader.GameZoom, output, drops);
+                                         expression, mouth, blink, parts, JiggleShader.GameZoom, output, drops, past);
                     }
                     else
                         wholeOnCard.DrawNoLamp(scene, baseSnap, maskSnap, jiggle, tint, time, gi != null, bustBottom, bodyShows, silhouette,
-                                               expression, mouth, blink, parts, JiggleShader.GameZoom, output, drops);
+                                               expression, mouth, blink, parts, JiggleShader.GameZoom, output, drops, past);
                     DrewOnCard = true;
                     return;
                 }
@@ -1183,7 +1230,7 @@ public sealed class JigglePreview : Image
                 // the background the fake GI reads, copied from it.
                 if (lamp != null)
                 {
-                    lamp.Shadow.Draw(caster!, scene.Left + Rendering.BackdropRender.FrameSize / 2f, shadowY, 2f, rendererAlpha, shadowTexture!);
+                    lamp.Shadow.Draw(caster!, shadowX, shadowY, 2f, rendererAlpha, shadowTexture!);
                     lamp.Room(shadowTexture, sceneTarget!, shadowBackground!, scene.Backdrop.BackgroundWidth, scene.Backdrop.BackgroundHeight);
                     gi?.UseBackground(shadowBackground!);
                 }
@@ -1194,10 +1241,11 @@ public sealed class JigglePreview : Image
                 var card = useCard ? (_gpuBody ??= Rendering.Gpu.GpuBody.TryCreate()) : null;
                 if (card != null)
                     card.Draw(baseSnap, maskSnap, jiggle, tint, time, scene.Gi, gi != null, scene.Left, scene.FrameBottom, bustBottom,
-                              linear!, bodyShows, linearSilhouette, silhouette, scene.Decode, JiggleShader.GameZoom);
+                              linear!, bodyShows, linearSilhouette, silhouette, scene.Decode, JiggleShader.GameZoom, scene.Margin, past);
                 else
                     Rendering.BackdropRender.Body(baseSnap, maskSnap, jiggle, tint, time, gi, giArt, scene.Left, scene.FrameBottom, bustBottom,
-                                                  linear!, bodyShows, linearSilhouette, silhouette, exactGlow, scene.Decode, JiggleShader.GameZoom);
+                                                  linear!, bodyShows, linearSilhouette, silhouette, exactGlow, scene.Decode, JiggleShader.GameZoom,
+                                                  scene.Margin, past);
                 DrewOnCard = card != null;
                 // Into the camera's target as the game draws them, each blend kept
                 // as the target keeps it: body, face, silhouette, then the lamps.
@@ -1247,12 +1295,13 @@ public sealed class JigglePreview : Image
             // On the graphics card when that draws the previews (the game's program, its fake GI off).
             // Sampled as the quality says (Ultra the game's 2x2 a pixel, fewer below).
             var alone = useCard ? (_gpuAlone ??= Rendering.Gpu.GpuAlone.TryCreate()) : null;
+            // The picture reaches past the art each side (FrameWidth): u from -margin to 1 + margin across it.
             if (alone != null)
                 alone.Draw(baseSnap, maskSnap, JiggleShader.Size, JiggleShader.Size, jiggle, tint, time, output,
-                           JiggleShader.RenderSize, JiggleShader.RenderSize, sampling);
+                           FrameWidth, JiggleShader.RenderSize, sampling, past: alonePast);
             else
                 JiggleShader.Render(baseSnap, maskSnap, JiggleShader.Size, JiggleShader.Size, jiggle, tint, time, output,
-                                    JiggleShader.RenderSize, JiggleShader.RenderSize, sampling);
+                                    FrameWidth, JiggleShader.RenderSize, sampling, alonePast);
             DrewOnCard = alone != null;
 
             // During the fade-in the silhouette takes the displaced body's shape,
@@ -1272,7 +1321,7 @@ public sealed class JigglePreview : Image
             if (bodyAlpha != null) IntroFade.DrawSilhouette(output, bodyAlpha, silhouette);
 
             // A wet outfit's drops, over the bust (they ride its breathing, as the game's do).
-            if (drops != null) Rendering.WetDrops.BlendAlone(output, JiggleShader.RenderSize, drops);
+            if (drops != null) Rendering.WetDrops.BlendAlone(output, JiggleShader.RenderSize, drops, FrameWidth, BustX);
 
             // Breathing, inside the picture as over a backdrop: the whole bust a
             // whole pixel at a time (the game's Pixel Perfect Camera), up by bob.
@@ -1292,8 +1341,8 @@ public sealed class JigglePreview : Image
                     try
                     {
                         _bitmap.WritePixels(
-                            new Int32Rect(0, 0, JiggleShader.RenderSize, JiggleShader.RenderSize),
-                            output, JiggleShader.RenderStride, 0);
+                            new Int32Rect(0, 0, FrameWidth, JiggleShader.RenderSize),
+                            output, FrameStride, 0);
                     }
                     finally { _bitmap.Unlock(); }
                     _bitmapCleared = false;
@@ -1337,7 +1386,7 @@ public sealed class JigglePreview : Image
         {
             var b = scene.Backdrop;
             double ppu = b.ScreenHeight / 10.8;
-            var e = Rendering.WetDrops.OnBust(scene.Left, bustBottom, N, b.ScreenHeight, ppu, seed, kind);
+            var e = Rendering.WetDrops.OnBust(scene.BustLeft, bustBottom, N, b.ScreenHeight, ppu, seed, kind);
             LastEmitter = e;
             return Rendering.WetDrops.OnBustAt(t, e, b.ScreenWidth * Rendering.WetDrops.PixelsPerUnit / ppu, b.ScreenHeight * Rendering.WetDrops.PixelsPerUnit / ppu);
         }
@@ -1390,7 +1439,8 @@ public sealed class JigglePreview : Image
     /// </summary>
     internal static void BreatheRows(byte[] output, int bob)
     {
-        const int N = JiggleShader.RenderSize, stride = JiggleShader.RenderStride;
+        const int N = JiggleShader.RenderSize;
+        int stride = output.Length / N;   // the picture's row, whatever its width
         if (bob == 0) return;
         bob = Math.Clamp(bob, -N, N);
         if (bob > 0)

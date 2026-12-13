@@ -113,6 +113,10 @@ public sealed class UiNodeViewModel : ObservableObject
             Model.ActiveConditions, ActiveConditions, RemoveActiveCondition, ConditionContext.Polled));
         AddClickConditionCommand = new RelayCommand(() => AddCondition(
             Model.ClickConditions, ClickConditions, RemoveClickCondition, ConditionContext.OneShot));
+        ActiveConditionsClip = new ConditionClip(() => Model.ActiveConditions, ActiveConditions,
+            c => new NodeConditionViewModel(c, RemoveActiveCondition, context: ConditionContext.Polled), Bubble);
+        ClickConditionsClip = new ConditionClip(() => Model.ClickConditions, ClickConditions,
+            c => new NodeConditionViewModel(c, RemoveClickCondition, context: ConditionContext.OneShot), Bubble);
 
         // The same clipboard slots the dialogue, rule and level-hook editors
         // use, so an action list moves freely between all of them.
@@ -264,6 +268,11 @@ public sealed class UiNodeViewModel : ObservableObject
     public RelayCommand AddActionCommand { get; }
     public RelayCommand AddActiveConditionCommand { get; }
     public RelayCommand AddClickConditionCommand { get; }
+
+    /// <summary>Copy, paste and overwrite for the conditions, and their group, as every condition list has them
+    /// (2.0.0).</summary>
+    public ConditionClip ActiveConditionsClip { get; }
+    public ConditionClip ClickConditionsClip { get; }
 
     /// <summary>Whether this object decides its own visibility.</summary>
     public bool IsGated => Model.ActiveConditions.Count > 0;

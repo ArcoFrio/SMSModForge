@@ -111,6 +111,10 @@ public sealed class ScenePreviewGifTests : IDisposable
 
             var art = ArtLayer(preview);
             var seen = new List<Color> { PixelOf(art) };
+            // Whether the look that saw each frame came more than most of a frame after the look before it.
+            var late = new List<bool> { false };
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double lastLook = 0;
 
             // The timer runs at the GIF's own rate, and this one carries no
             // delay field - so a tenth of a second per frame, the number every
@@ -123,14 +127,21 @@ public sealed class ScenePreviewGifTests : IDisposable
             // then failed on a preview that was animating perfectly. It passed
             // alone and failed in the full suite, which is the worst way for a
             // test to be wrong. Keep the interval well under the frame.
+            //
+            // Even so, a stall longer than a frame happens on a machine busy with something else (2.0.0's pre-release
+            // run: the picture stepped from red past green while the test was held up). A frame seen after such a
+            // stall may be more than one on; only a frame seen in time is held to being the next.
             for (int i = 0; i < 30; i++)
             {
                 WindowHarness.Wait(TimeSpan.FromMilliseconds(25));
                 var now = PixelOf(art);
-                if (now != seen[^1]) seen.Add(now);
+                double at = clock.Elapsed.TotalMilliseconds;
+                bool stalled = at - lastLook > 90;
+                lastLook = at;
+                if (now != seen[^1]) { seen.Add(now); late.Add(stalled); }
             }
 
-            _out.WriteLine("frames seen: " + string.Join(" -> ", seen.Select(c => c.ToString())));
+            _out.WriteLine("frames seen: " + string.Join(" -> ", seen.Select((c, i) => c + (late[i] ? " (after a stall)" : ""))));
 
             // It moved at all, which is the thing the video layer does not do.
             Assert.True(seen.Count > 1, "the preview never changed frame");
@@ -139,11 +150,15 @@ public sealed class ScenePreviewGifTests : IDisposable
             // through the wrong frames looks identical to a working one until
             // somebody checks.
             Assert.All(seen, c => Assert.Contains(c, Sequence));
+            int heldToOrder = 0;
             for (int i = 1; i < seen.Count; i++)
             {
+                if (late[i]) continue;
                 int was = Array.IndexOf(Sequence, seen[i - 1]);
                 Assert.Equal(Sequence[(was + 1) % Sequence.Length], seen[i]);
+                heldToOrder++;
             }
+            Assert.True(heldToOrder > 0, "every frame was seen after a stall, so their order went unchecked");
         });
     }
 

@@ -97,6 +97,70 @@ public sealed class BrushEngineTests
         Assert.True(At(corner, 51, 61) > At(corner, 53, 61));
     }
 
+    // ───────────────────────── brush and eraser alike (after 1.10.1)
+
+    /// <summary>One soft dab (radius 20, hardness 0) at the middle of pixel (100, 100) on a layer all at
+    /// <paramref name="under"/> (0 to 255): the row through it, from the centre outwards.</summary>
+    private static byte[] Dab(byte under, float opacity, bool cap, bool erase)
+    {
+        var original = Enumerable.Repeat(under, MaskBuffer.Size * MaskBuffer.Size).ToArray();
+        var channel = (byte[])original.Clone();
+        var stroke = Buffer();
+        var (x0, y0, x1, y1) = BrushEngine.Stamp(stroke, 100.5f, 100.5f, 20f, 0f, 1f);
+        BrushEngine.ApplyStrokeBuffer(channel, original, stroke, x0, y0, x1, y1, opacity, cap, erase);
+        return Enumerable.Range(100, 23).Select(x => channel[100 * MaskBuffer.Size + x]).ToArray();
+    }
+
+    /// <summary>
+    /// Every stroke fades over the brush's whole soft edge, brush and eraser alike, capped or not (the
+    /// author, after 1.10.1: "Can we normalize the eraser with the brush?"): from the centre out, the share
+    /// of its change a stroke makes is the share of full a brush at 100% paints on nothing. Where it covers
+    /// fully it does what it always did (<paramref name="centre"/>). Until then a stroke stronger than the
+    /// room it had reached full or nothing part way out and cut its edge off there - the eraser at 100%
+    /// over 40% above all, the common way to take paint off. The first row is the control: a brush on
+    /// nothing, as it always was.
+    /// </summary>
+    [Theory]
+    [InlineData(0, 0.2f, false, false, 51)]     // the brush at 20% on nothing
+    [InlineData(102, 1f, false, true, 0)]       // the eraser at 100% over 40%: nothing at the centre
+    [InlineData(102, 0.2f, false, true, 51)]    // the eraser at 20% over 40%
+    [InlineData(153, 1f, false, false, 255)]    // the brush at 100% over 60%
+    [InlineData(77, 0.5f, true, false, 128)]    // capped: the brush up to 50% over 30%
+    [InlineData(153, 0.2f, true, true, 51)]     // capped: the eraser down to 20% over 60%
+    public void EveryStrokeFadesOverTheBrushsWholeSoftEdge(int under, float opacity, bool cap, bool erase, int centre)
+    {
+        var brush = Dab(0, 1f, false, false);
+        var row = Dab((byte)under, opacity, cap, erase);
+        _out.WriteLine("brush at 100%: " + string.Join(" ", brush));
+        _out.WriteLine("this stroke:   " + string.Join(" ", row));
+        Assert.Equal(centre, row[0]);
+        Assert.Equal(under, row[21]);
+        // Each byte is rounded, the centre's too: a byte either way of the change, and the brush's own.
+        double span = row[0] - under;
+        for (int d = 0; d < row.Length; d++)
+        {
+            double paints = brush[d] / 255.0, share = (row[d] - under) / span;
+            Assert.True(Math.Abs(paints - share) < 1.0 / Math.Abs(span) + 0.005,
+                $"{d} px out the brush paints {paints:P1} of full, this stroke makes {share:P1} of its change");
+        }
+    }
+
+    /// <summary>
+    /// Capped, the brush paints up to Opacity and the eraser takes paint down to it, and a stroke over
+    /// paint already past the cap leaves it as it is, brush and eraser alike (the author, after 1.10.1:
+    /// the eraser's cap was 1 - Opacity, so at 20% it took paint down to 80% and left anything under that
+    /// alone). The controls: past the cap the other way, each does change it.
+    /// </summary>
+    [Fact]
+    public void CappedTheBrushGoesUpToOpacity_AndTheEraserDownToIt()
+    {
+        Assert.Equal(51, Dab(204, 0.2f, true, true)[0]);                      // the eraser at 20%, over 80%: down to 20%
+        Assert.Equal(153, Dab(255, 0.6f, true, true)[0]);                     // the eraser at 60%, over full: down to 60%
+        Assert.All(Dab(128, 0.6f, true, true), v => Assert.Equal(128, v));    // the eraser at 60%, over 50%: left alone
+        Assert.All(Dab(204, 0.5f, true, false), v => Assert.Equal(204, v));   // the brush at 50%, over 80%: left alone
+        Assert.Equal(128, Dab(51, 0.5f, true, false)[0]);                     // the brush at 50%, over 20%: up to 50%
+    }
+
     // ───────────────────────── the soften brush (1.9.1)
 
     /// <summary>A hard edge softened to N comes out a fade N pixels wide, from 2%

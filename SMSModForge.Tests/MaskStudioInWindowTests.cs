@@ -412,6 +412,109 @@ public sealed class MaskStudioInWindowTests : IDisposable
         });
     }
 
+    private static string NameOf(DependencyObject d)
+        => d.GetType().Name + (d is FrameworkElement { Name.Length: > 0 } fe ? "#" + fe.Name
+                               : d is ContentControl { Content: string s } ? " '" + s + "'" : "");
+
+    /// <summary>
+    /// The painter's keys work wherever the keyboard is (the author, after 1.10.1: "I also wanted the hotkeys to
+    /// work whether I have the canvas or the UI focused"): on the canvas, on every control of the painter - a
+    /// slider just dragged, a tool's button, a layer, a tick, a closed list, the preview's buttons - and on the
+    /// window around it. Until then they worked on the canvas and on buttons only: a slider or a list, which a
+    /// click leaves the keyboard on, kept them, so after dragging Size, B and E did nothing. Pressed down WPF's own
+    /// route (RealKeys), each leaving the keyboard where it was; Esc closes the painter from a slider too.
+    /// The controls: in a box being typed in, the keys are the box's, and once the painter has closed, its keys
+    /// are gone from the window.
+    /// </summary>
+    [Fact]
+    public void ThePaintersKeysWorkWhereverTheKeyboardIs()
+    {
+        WindowHarness.Run(window =>
+        {
+            var vm = APack(window, "Characters");
+            vm.SelectedCharacter = vm.Characters.First(c => c.Model.Key == "anna");
+            vm.SelectedOutfit = vm.SelectedCharacter.Outfits.First(o => o.Key == "casual");
+            WindowHarness.Pump();
+            Click(window, "EditMaskButton");
+            var studio = ((MainWindow)window).CurrentMaskStudio!;
+            WindowHarness.Pump();
+            window.UpdateLayout();
+            RealKeys.Watch(window);
+            var eraser = (System.Windows.Controls.Primitives.ToggleButton)studio.FindName("ToolEraserBtn");
+            var size = (Slider)studio.FindName("SizeSlider");
+
+            void KeysWorkOn(FrameworkElement place)
+            {
+                Assert.True(Keyboard.Focus(place) == place && ReferenceEquals(Keyboard.FocusedElement, place),
+                    $"the keyboard would not go on {NameOf(place)}: what follows would prove nothing");
+                studio.SetTool(MaskStudio.Tool.Brush);
+                size.Value = 20;
+                Assert.True(RealKeys.Press(place, Key.E), $"E on {NameOf(place)} went nowhere");
+                Assert.True(eraser.IsChecked == true, $"E on {NameOf(place)} did not take the eraser");
+                Assert.True(RealKeys.Press(place, Key.OemCloseBrackets), $"] on {NameOf(place)} went nowhere");
+                Assert.Equal(22, size.Value);
+                Assert.True(RealKeys.Press(place, Key.B), $"B on {NameOf(place)} went nowhere");
+                Assert.True(eraser.IsChecked == false, $"B on {NameOf(place)} did not take the brush");
+                Assert.Same(place, Keyboard.FocusedElement);
+            }
+
+            // Every control of the painter the keyboard can go on.
+            var places = Descendants<FrameworkElement>(studio)
+                .Where(c => c.Focusable && c.IsVisible && c.IsEnabled && c is not System.Windows.Controls.Primitives.TextBoxBase)
+                .ToList();
+            _out.WriteLine($"{places.Count} places in the painter: " + string.Join(", ", places.Select(NameOf)));
+            foreach (var needed in new[] { "CanvasHost", "SizeSlider", "HardnessSlider", "OpacitySlider", "ToolEraserBtn",
+                                           "ActiveG", "CapToggle", "CopyFromList", "SaveButton" })
+                Assert.Contains(places, c => c.Name == needed);
+            foreach (var place in places) KeysWorkOn(place);
+
+            // And on the window around it, outside the painter: everything there the keyboard can go on but a menu.
+            bool InPainter(DependencyObject d)
+            {
+                for (var p = d; p != null; p = VisualTreeHelper.GetParent(p))
+                    if (ReferenceEquals(p, studio)) return true;
+                return false;
+            }
+            var around = Descendants<FrameworkElement>((DependencyObject)window.Content)
+                .Where(c => c.Focusable && c.IsVisible && c.IsEnabled && !InPainter(c)
+                            && c is not (System.Windows.Controls.Primitives.TextBoxBase or MenuItem or System.Windows.Controls.Primitives.MenuBase))
+                .ToList();
+            _out.WriteLine($"{around.Count} places round the painter: " + string.Join(", ", around.Select(NameOf)));
+            Assert.NotEmpty(around);
+            foreach (var place in around) KeysWorkOn(place);
+            var strip = around.First();
+
+            // The control: in a box being typed in, in the window round the painter, the keys are the box's.
+            DependencyObject at = strip;
+            while (at is not Panel { IsItemsHost: false }) at = VisualTreeHelper.GetParent(at);
+            var row = (Panel)at;
+            var box = new TextBox { Width = 80 };
+            row.Children.Add(box);
+            window.UpdateLayout();
+            Assert.True(Keyboard.Focus(box) == box, "the keyboard would not go in the box");
+            studio.SetTool(MaskStudio.Tool.Brush);
+            size.Value = 20;
+            RealKeys.Press(box, Key.E);
+            RealKeys.Press(box, Key.OemCloseBrackets);
+            Assert.True(eraser.IsChecked == false, "E typed in a box took the eraser");
+            Assert.Equal(20, size.Value);
+            row.Children.Remove(box);
+
+            // Esc from a slider closes the painter, as from the canvas.
+            Assert.True(Keyboard.Focus(size) == size);
+            Assert.True(RealKeys.Press(size, Key.Escape), "Esc on the slider went nowhere");
+            WindowHarness.Pump();
+            Assert.Null(((MainWindow)window).CurrentMaskStudio);
+
+            // The control: closed, its keys are gone from the window - E on the tabs is nobody's.
+            WindowHarness.Wait(TimeSpan.FromMilliseconds(100));
+            WindowHarness.Pump();
+            RealKeys.Elsewhere(window);
+            Assert.False(RealKeys.Press(window, Key.E), "E on the tabs was taken after the painter closed");
+            Assert.True(eraser.IsChecked == false, "the closed painter took E");
+        });
+    }
+
     [Fact]
     public void SavingWritesTheMaskBesideTheArt_AndTheOutfitPointsAtIt()
     {
@@ -431,6 +534,12 @@ public sealed class MaskStudioInWindowTests : IDisposable
             Assert.True(studio.Save());
             Assert.True(File.Exists(target));
             Assert.Equal("Busts/annaMask.png", vm.SelectedOutfit!.Model.MaskSprite);
+            // Its field says the file is there at once (2.0.0, Arco: a new mask "turns the field's text red for a
+            // moment"): it was given the path before the file was written, and read the path as naming no file.
+            WindowHarness.Pump();
+            var fields = Descendants<PathPickerBox>(window).Where(p => p.PathText == "Busts/annaMask.png").ToList();
+            Assert.NotEmpty(fields);
+            Assert.All(fields, f => Assert.False(f.IsMissing, "the new mask's field reads its file as missing"));
             Assert.False(studio.IsDirty);
             var saved = BustComposer.LoadPng(target);
             _out.WriteLine($"saved: red at the stroke {saved[(100 * 256 + 100) * 4 + 2]}, away {saved[(10 * 256 + 10) * 4 + 2]}");
@@ -517,8 +626,9 @@ public sealed class MaskStudioInWindowTests : IDisposable
         Assert.NotNull(scene);
         byte[] TopRow(JigglePreview p)
         {
+            // The bust's own columns: the picture reaches past them each side (after 1.10.1).
             var px = new byte[JiggleShader.RenderStride];
-            ((System.Windows.Media.Imaging.WriteableBitmap)p.Source).CopyPixels(new Int32Rect(0, 0, JiggleShader.RenderSize, 1), px, JiggleShader.RenderStride, 0);
+            ((System.Windows.Media.Imaging.WriteableBitmap)p.Source).CopyPixels(new Int32Rect(JigglePreview.BustX, 0, JiggleShader.RenderSize, 1), px, JiggleShader.RenderStride, 0);
             return px;
         }
         BustFadeInTests.WithBackdrop("MyRoom", () => WindowHarness.Run(window =>

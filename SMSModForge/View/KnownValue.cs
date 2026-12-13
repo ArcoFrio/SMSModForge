@@ -101,13 +101,18 @@ public static class KnownValue
                 : !double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
 
         if (!GetCheck(control) || control is not ItemsControl list || list.ItemsSource is not IEnumerable items) return false;
+        // What is stored, and what the box says once one is chosen where that is something else (a level is stored
+        // by its token and shown by its place's name, 2.0.0): either is one of the list's.
+        string? shown = TextSearch.GetTextPath(control);
         string? path = (control as Selector)?.SelectedValuePath;
-        if (string.IsNullOrEmpty(path)) path = TextSearch.GetTextPath(control);
+        if (string.IsNullOrEmpty(path)) path = shown;
         bool any = false;
         foreach (var item in items)
         {
             any = true;
             if (string.Equals(ValueOf(item, path), text, StringComparison.OrdinalIgnoreCase)) return false;
+            if (!string.IsNullOrEmpty(shown) && shown != path
+                && string.Equals(ValueOf(item, shown), text, StringComparison.OrdinalIgnoreCase)) return false;
         }
         return any;
     }

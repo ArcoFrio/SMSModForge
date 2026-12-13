@@ -164,6 +164,27 @@ public sealed class EffectTabTests : IDisposable
         return px;
     }
 
+    /// <summary>
+    /// The game's own effects (the measured systems: seagulls, rain, snow, speed lines) draw in a still picture of the preview,
+    /// as the FX tab first shows them. Their layers worked out their size from the preview's, which is not set yet while the
+    /// preview is being arranged: every particle was counted and drawn at no size - nothing on screen until a later frame,
+    /// and nothing at all in a still (2026-12-01; 0 pixels changed for each). Control: no effect draws nothing.
+    /// </summary>
+    [Fact]
+    public void TheGamesOwnEffectsDrawInAStillPicture()
+    {
+        WindowHarness.Run(_ =>
+        {
+            foreach (var template in new[] { "vanilla:seagulls", "vanilla:rain", "vanilla:snow", "vanilla:speedLines" })
+            {
+                int drawn = Drawn(new EffectDef { Template = template, X = 0.5f, Y = 0.5f });
+                _out.WriteLine($"{template}: {drawn} pixels");
+                Assert.True(drawn > 10, template + " drew nothing in the preview (" + drawn + " pixels)");
+            }
+            Assert.Equal(0, Drawn(null));
+        });
+    }
+
     [Fact]
     public void ThePreviewDrawsTheEffect_AndNothingWhenThereIsNoneToDraw()
     {

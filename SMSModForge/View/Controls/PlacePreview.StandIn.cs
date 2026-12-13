@@ -138,6 +138,9 @@ public sealed partial class PlacePreview
         ScheduleStandIn();
     }
 
+    /// <summary>The character's place made again, as after a rebuild - for tests, which change what it is made from.</summary>
+    internal void RebuildStandInForTests() => ScheduleStandIn();
+
     /// <summary>Make the character's place again once what is drawn has settled (after a rebuild).</summary>
     private void ScheduleStandIn()
     {
@@ -207,12 +210,16 @@ public sealed partial class PlacePreview
         var shadowLamp = lights != null ? ShadowLamp(lights) : null;
         Task.Run(() =>
         {
+            // The light the unlit particles give (the weather's rain and snow), kept from the place's lights as the look keeps it
+            // (PlaceLit): out of what they light, back in after them (the review of Task 9b: without it the rain was lit here).
+            float[]? unlitLight = null;
             if (frame != null)
             {
                 var card = CardScene();
                 if (card == null) throw new InvalidOperationException("no graphics card device");   // English on purpose: caught below, never shown
                 if (frame.Masked) lit = new byte[W * H * 4];
-                card.Capture(frame, screen, lit);
+                var wanted = lights != null ? new float[W * H * 3] : null;
+                if (card.Capture(frame, screen, lit, wanted)) unlitLight = wanted;
             }
             var room = new float[W * H * 3];
             var gi = new float[W * H * 3];
@@ -231,11 +238,24 @@ public sealed partial class PlacePreview
                 {
                     int i = src + x * 4, o = (y * W + x) * 3;
                     float r = GamePost.Small(decode[screen[i + 2]], 6), g = GamePost.Small(decode[screen[i + 1]], 6), b = GamePost.Small(decode[screen[i]], 5);
+                    float ur = 0f, ug = 0f, ub = 0f;
+                    if (unlitLight != null)
+                    {
+                        int u = ((H - 1 - y) * W + x) * 3;
+                        ur = Math.Max(0f, unlitLight[u]); ug = Math.Max(0f, unlitLight[u + 1]); ub = Math.Max(0f, unlitLight[u + 2]);
+                        r = Math.Max(0f, r - ur); g = Math.Max(0f, g - ug); b = Math.Max(0f, b - ub);
+                    }
+                    bool unlitHere = ur > 0f || ug > 0f || ub > 0f;
                     float sx = x + 0.5f, sy = y + 0.5f, l = lit == null ? 1f : lit[i + 2] / 255f;
                     float rr = r, rg = g, rb = b, gr = r, gg = g, gb = b, or = 0f, og = 0f, ob = 0f;
                     lights?.Apply(ref rr, ref rg, ref rb, sx, sy, l, PlaceLights.Glows.All);
                     lights?.Apply(ref gr, ref gg, ref gb, sx, sy, l, PlaceLights.Glows.BehindCharacters);
                     lights?.Apply(ref or, ref og, ref ob, sx, sy, 0f, PlaceLights.Glows.OverCharacters);
+                    if (unlitHere)
+                    {
+                        rr = GamePost.Small(rr + ur, 6); rg = GamePost.Small(rg + ug, 6); rb = GamePost.Small(rb + ub, 5);
+                        gr = GamePost.Small(gr + ur, 6); gg = GamePost.Small(gg + ug, 6); gb = GamePost.Small(gb + ub, 5);
+                    }
                     room[o] = rr; room[o + 1] = rg; room[o + 2] = rb;
                     gi[o] = gr; gi[o + 1] = gg; gi[o + 2] = gb;
                     over[o] = or; over[o + 1] = og; over[o + 2] = ob;
@@ -253,7 +273,8 @@ public sealed partial class PlacePreview
                         others.Apply(ref vr, ref vg, ref vb, sx, sy, 0f, PlaceLights.Glows.OverCharacters);
                         othersBehind![o] = br; othersBehind[o + 1] = bg; othersBehind[o + 2] = bb;
                         othersOver![o] = vr; othersOver[o + 1] = vg; othersOver[o + 2] = vb;
-                        noGlow![o] = GamePost.Small(lr + br, 6); noGlow[o + 1] = GamePost.Small(lg + bg, 6); noGlow[o + 2] = GamePost.Small(lb + bb, 5);
+                        // The room's own colour (what the lights light) without the unlit light; the room without the lamp's glow with it.
+                        noGlow![o] = GamePost.Small(lr + br + ur, 6); noGlow[o + 1] = GamePost.Small(lg + bg + ug, 6); noGlow[o + 2] = GamePost.Small(lb + bb + ub, 5);
                     }
                 }
             });
@@ -277,7 +298,8 @@ public sealed partial class PlacePreview
                 ? new PreviewBackdrop.PlaceLamp(shadowLamp.Value.Settings, gi, noGlow!, albedo!, others.Texels, othersBehind!, othersOver!)
                 : null;
             var backdrop = PreviewBackdrop.ForPlace(name, like.Backdrop, roomBytes, room, background, bw, bh, over, multiply, lamp);
-            var scene = new BackdropScene(backdrop);
+            // The bust preview's own wide frame (after 1.10.1): what its jiggle carries past its art's sides shows here too.
+            var scene = new BackdropScene(backdrop, BackdropScene.BustMargin);
             scene.Prepare();
             return scene;
         }).ContinueWith(t =>
@@ -295,6 +317,10 @@ public sealed partial class PlacePreview
             standIn.SceneOverride = t.Result;
             Canvas.SetLeft(standIn, t.Result.Left * CanvasWidth / W);
             Canvas.SetTop(standIn, CanvasHeight - (t.Result.FrameBottom + BackdropRender.FrameSize) * CanvasHeight / H);
+            // Only the frame's columns on the game's screen: past its side the frame is black, and the canvas does not
+            // cut what reaches past it (the clip is in the frame's own pixels, before its scale).
+            int onLeft = Math.Max(0, -t.Result.Left), onRight = Math.Min(t.Result.Width, W - t.Result.Left);
+            standIn.Clip = new RectangleGeometry(new Rect(onLeft, 0, Math.Max(0, onRight - onLeft), t.Result.Height));
             standIn.Visibility = Visibility.Visible;
             StandInBuilt++;
         }, TaskScheduler.FromCurrentSynchronizationContext());

@@ -25,8 +25,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        ApplyBustPreviewSplit();
-        ApplyNpcPreviewSplit();
         // F11 puts the Places tab's preview over the whole screen and back; Esc back (MainWindow.FullScreen).
         KeyDown += OnFullScreenKey;
 
@@ -133,6 +131,10 @@ public partial class MainWindow : Window
         if (DataContext is MainViewModel vm)
         {
             vm.Saved += OnPackSaved;
+            // The places' pictures behind their rows in the Places lists (2.0.0), drawn again after each step,
+            // and the dialogues' speakers behind theirs.
+            View.PlaceArt.Watch(vm);
+            View.DialogueBusts.Watch(vm);
             // Never under the harness (1.10.0): a prompt there stops the run, waiting for a name nobody
             // types - the pencils and Rename reached it unguarded until the walk over every control
             // (UndoEveryControlTests) was about to press them. Nothing entered is the same as Cancel; a
@@ -183,6 +185,16 @@ public partial class MainWindow : Window
                 (MainTabs.ItemContainerGenerator.ContainerFromItem(MainTabs.SelectedItem) as FrameworkElement
                     ?? MainTabs.SelectedItem as FrameworkElement)?.BringIntoView();
             };
+            // Each pack's dividers where they were left in it (2.0.0, View.Dividers); a pack saved somewhere new
+            // takes its arrangement with it.
+            var dividersPack = vm.Pack;
+            View.Dividers.ShowPack(vm.PackRoot, samePack: false);
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName != nameof(MainViewModel.PackRoot)) return;
+                View.Dividers.ShowPack(vm.PackRoot, samePack: ReferenceEquals(vm.Pack, dividersPack));
+                dividersPack = vm.Pack;
+            };
             // And the tabs as a pack opens, the start page as none is.
             vm.PropertyChanged += (_, e) =>
             {
@@ -199,6 +211,18 @@ public partial class MainWindow : Window
                     FollowInCharacterTreeSoon();
             };
             CharacterTree.IsVisibleChanged += (_, _) => { if (CharacterTree.IsVisible) FollowInCharacterTreeSoon(); };
+            // A map button picked on the Map tab's picture of the map (or by an undo) brings its card into sight (2.0.0).
+            vm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(MainViewModel.SelectedMapButton) && vm.SelectedMapButton is { } picked)
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => ShowMapCard(MapButtonList, picked)));
+            };
+            // One of the game's likewise (2.0.0, R4): its row, or its card once the pack changes it.
+            vm.GameMap.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(GameMapButtonList.Selected) && vm.GameMap.Selected is { } picked)
+                    Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() => ShowMapCard(GameMapRows, picked)));
+            };
             // A record just made opens at its top, where its name is (MainViewModel.RecordMade).
             vm.RecordMade += made => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
             {
@@ -221,6 +245,7 @@ public partial class MainWindow : Window
             {
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(KeepTabsClearOfLanguage));
                 WarmUpSoon();   // a new look's templates, built ahead as the first look's were
+                FollowInCharacterTreeSoon();   // its rows are built again, none of them lit
             };
             Services.ThemeManager.Changed += retheme;
             Closed += (_, _) => Services.ThemeManager.Changed -= retheme;
@@ -234,6 +259,11 @@ public partial class MainWindow : Window
             WireUnitTree(MusicTreeView,     vm, vm.MusicTree);
             WireUnitTree(SfxTreeView,       vm, vm.SfxTree);
             WireUnitTree(QuestTreeView,     vm, vm.QuestTree);
+            WireUnitTree(EffectTreeView,    vm, vm.EffectTree);
+            WireUnitTree(DialogueTreeView,  vm, vm.DialogueTree);
+            WireUnitTree(VariableTreeView,  vm, vm.VariableTree);
+            WireUnitTree(IntegrationTreeView, vm, vm.IntegrationTree);
+            WireUnitTree(ActionSetTreeView, vm, vm.ActionSetTree);
             // Checkpoint the undo history whenever a field loses focus — this
             // collapses a field's typing into a single undo step (committed when
             // you move off it). handledEventsToo so it fires even when inner
@@ -259,13 +289,22 @@ public partial class MainWindow : Window
             Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
                                                        new Action(vm.OpenPackOnStart));
         }
-        RestoreUiLayout();
 
         // Switching language is done in place: see OnLanguageChanged. Let go
         // on the way out, or every window the tests build would be kept alive
         // by the event and told about every switch after it closed.
         Loc.Changed += OnLanguageChanged;
         Closed += (_, _) => Loc.Changed -= OnLanguageChanged;
+
+        // The place preview's ambience: not while minimized (merely behind other windows it goes on), and none once the
+        // window is gone. Closed rather than Closing: a close the unsaved-changes prompt cancels leaves the sound as it was.
+        StateChanged += (_, _) =>
+        {
+            if (DataContext is not MainViewModel m) return;
+            m.WindowMinimized = WindowState == WindowState.Minimized;
+            m.SyncAmbience();
+        };
+        Closed += (_, _) => { if (DataContext is MainViewModel m) m.StopAmbience(); };
     }
 
 
@@ -743,6 +782,27 @@ public partial class MainWindow : Window
             NavigateToIssue(new ValidationIssue(Severity.Info, row.Use.Path, ""));
     }
 
+    /// <summary>Go to one of the places that use a tab's record (Arco's visual round 2), by the same path.</summary>
+    private void RecordUse_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkContentElement)?.DataContext is ViewModel.RecordUseRow { CanGo: true } row)
+            NavigateToIssue(new ValidationIssue(Severity.Info, row.Spot.Path, ""));
+    }
+
+    /// <summary>Go to one of the effects the picked one plays together with (2.0.0).</summary>
+    private void EffectPartner_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkContentElement)?.DataContext is ViewModel.EffectPartnerRow row)
+            NavigateToIssue(new ValidationIssue(Severity.Info, $"effects[{row.Effect.Key}]", ""));
+    }
+
+    /// <summary>Go to one of the places that switch to a music track (2026-12-08), by the same path.</summary>
+    private void MusicUse_Click(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkContentElement)?.DataContext is ViewModel.MusicUseRow { CanGo: true } row)
+            NavigateToIssue(new ValidationIssue(Severity.Info, row.Use.Path, ""));
+    }
+
     /// <summary>Themes of one's own, made in a window of their own (1.8.0).</summary>
     private void CustomThemes_Click(object sender, RoutedEventArgs e)
     {
@@ -1096,8 +1156,9 @@ public partial class MainWindow : Window
             item.Click += (_, _) => NodeTextBox.Insert(token, at);
             return item;
         }
-        void Heading(string key)
-            => menu.Items.Add(new MenuItem { Header = Loc.T(key), IsEnabled = false, FontWeight = FontWeights.SemiBold });
+        void Heading(string key) => HeadingText(Loc.T(key));
+        void HeadingText(string text)
+            => menu.Items.Add(new MenuItem { Header = text, IsEnabled = false, FontWeight = FontWeights.SemiBold });
 
         if (speaking.Count > 0)
         {
@@ -1107,7 +1168,8 @@ public partial class MainWindow : Window
         if (own.Count > 0)
         {
             if (menu.Items.Count > 0) menu.Items.Add(new Separator());
-            Heading("dialogues.nameToken.own");
+            // Under the pack's name (2.0.0, Arco's visual round); "This pack's characters" while it has none.
+            HeadingText(OptionGroups.PackName == OptionGroups.ThisPack ? Loc.T("dialogues.nameToken.own") : OptionGroups.PackName);
             foreach (var o in own) menu.Items.Add(Row(o));
         }
         if (games.Count > 0)
@@ -1212,60 +1274,6 @@ public partial class MainWindow : Window
         }
 
         box.ContextMenu = menu;
-    }
-
-    /// <summary>
-    /// Restore the resizable column proportions from the last session.
-    /// <para/>
-    /// Proportions, not widths. These used to be saved as pixels and restored
-    /// as pixels, so a layout arranged on a maximised window came back at the
-    /// same absolute size on a small one — the panes kept their width, the
-    /// content column was squeezed to nothing, and the right of the tab was
-    /// simply off screen. A star value cannot do that: it is a share of
-    /// whatever width there happens to be.
-    /// <para/>
-    /// A value saved by an older build is a pixel count, which would read as an
-    /// enormous star weight and hand one pane the entire tab. Those are
-    /// recognised by being far too large to be a ratio and ignored, so the
-    /// first run after upgrading starts from the defaults.
-    /// </summary>
-    private void RestoreUiLayout()
-    {
-        var sizes = SMSModForge.Services.UiLayoutService.Load();
-        Apply(DlgListCol, "DlgListCol");
-        Apply(DlgMiddleCol, "DlgMiddleCol");
-
-        void Apply(System.Windows.Controls.ColumnDefinition col, string key)
-        {
-            if (!sizes.TryGetValue(key, out var share)) return;
-            if (share <= 0 || share > MaxStar) return;   // a pixel width from an older build
-            col.Width = new GridLength(share, GridUnitType.Star);
-        }
-    }
-
-    /// <summary>
-    /// The largest star weight a saved layout may carry. Comfortably above any
-    /// ratio a person can produce by dragging a splitter, and far below the
-    /// pixel widths older builds wrote, so the two cannot be confused.
-    /// </summary>
-    private const double MaxStar = 100;
-
-    /// <summary>Persist the column proportions so the layout survives a restart.</summary>
-    private void SaveUiLayout()
-    {
-        var sizes = new Dictionary<string, double>();
-        Read(DlgListCol, "DlgListCol");
-        Read(DlgMiddleCol, "DlgMiddleCol");
-        if (sizes.Count > 0) SMSModForge.Services.UiLayoutService.Save(sizes);
-
-        void Read(System.Windows.Controls.ColumnDefinition col, string key)
-        {
-            // A splitter drag rewrites these as star values, so this is the
-            // ratio the author arranged. Guarded anyway: a column that somehow
-            // ended up absolute would otherwise be saved as a pixel count.
-            if (col.Width.IsStar && col.Width.Value > 0 && col.Width.Value <= MaxStar)
-                sizes[key] = col.Width.Value;
-        }
     }
 
     /// <summary>
@@ -1428,21 +1436,28 @@ public partial class MainWindow : Window
     internal const double ActorPickerNarrowest = 160;
 
     /// <summary>
-    /// One handler set for every shared unit tree (Actors / Places / Scenes /
-    /// Wallpapers / Music / SFX): selection forwarding, Ctrl/Shift
-    /// multi-selection and group drag-drop into folders — the same behavior
-    /// the hand-rolled Dialogues / Variables / Integration trees implement,
-    /// but wired once against <see cref="UnitTreeController"/>.
+    /// One handler set for every list with folders (Places, NPCs, Dialogues, Scenes, Music, Sounds, Wallpapers, FX,
+    /// Quests, Variables, Rules): selection forwarding, Ctrl/Shift multi-selection, group drag-drop into folders, and a
+    /// row brought into sight when the tree asks (a new one, 2.0.0) - wired once against <see cref="UnitTreeController"/>.
     /// </summary>
     private void WireUnitTree(System.Windows.Controls.TreeView tv, MainViewModel vm, UnitTreeController ctrl)
     {
         Point dragStart = default;
         UnitTreeItem? dragItem = null;
 
+        // A new row is scrolled to once its folders have opened and the rows are made.
+        ctrl.ShowRequested += node => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(() =>
+        {
+            if (!tv.IsVisible) return;
+            tv.UpdateLayout();
+            if (ContainerOf(tv, node) is { } row)
+                (row.Template?.FindName("Bd", row) as FrameworkElement ?? row).BringIntoView();
+        }));
+
         static UnitTreeItem? ItemAt(DependencyObject? src)
         {
             while (src != null && src is not System.Windows.Controls.TreeViewItem)
-                src = System.Windows.Media.VisualTreeHelper.GetParent(src);
+                src = View.TreeWalk.Up(src);
             return (src as System.Windows.Controls.TreeViewItem)?.DataContext as UnitTreeItem;
         }
 
@@ -1506,6 +1521,44 @@ public partial class MainWindow : Window
         };
     }
 
+    /// <summary>The row drawn for a node of a tree, its folders' rows made on the way down; null when it is not in it.</summary>
+    internal static System.Windows.Controls.TreeViewItem? ContainerOf(System.Windows.Controls.ItemsControl parent, object node)
+    {
+        if (parent.ItemContainerGenerator.ContainerFromItem(node) is System.Windows.Controls.TreeViewItem direct) return direct;
+        foreach (var item in parent.Items)
+        {
+            if (item is not UnitFolderNode folder || !folder.IsExpanded) continue;
+            if (parent.ItemContainerGenerator.ContainerFromItem(item) is not System.Windows.Controls.TreeViewItem row) continue;
+            row.UpdateLayout();
+            if (ContainerOf(row, node) is { } found) return found;
+        }
+        return null;
+    }
+
+    /// <summary>A map button's card clicked anywhere picks it: the Map tab's picture goes to its ring (2.0.0).</summary>
+    private void MapButtonCard_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && (sender as FrameworkElement)?.DataContext is MapButtonViewModel b
+            && !ReferenceEquals(vm.SelectedMapButton, b))
+            vm.SelectedMapButton = b;
+    }
+
+    /// <summary>One of the game's map buttons clicked in its list picks it: the Map tab's picture shows it.</summary>
+    private void GameMapRow_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is MainViewModel vm && (sender as FrameworkElement)?.DataContext is GameMapRow row) vm.GameMap.Selected = row;
+    }
+
+    /// <summary>A map button's card scrolled to its top, when none of it is in sight: a card clicked into is left
+    /// where it is.</summary>
+    private void ShowMapCard(ItemsControl list, object picked)
+    {
+        if (list.ItemContainerGenerator.ContainerFromItem(picked) is not FrameworkElement card || !card.IsVisible) return;
+        var at = card.TransformToAncestor(MapCards).TransformBounds(new Rect(card.RenderSize));
+        if (at.Bottom > 0 && at.Top < MapCards.ViewportHeight) return;
+        card.BringIntoView(new Rect(0, 0, card.ActualWidth, Math.Min(card.ActualHeight, MapCards.ViewportHeight)));
+    }
+
     /// <summary>A slider let go of, or moved with the keys: one undo step for
     /// where it was left, rather than one for every value it passed.</summary>
     private void UndoStep_Event(object sender, RoutedEventArgs e)
@@ -1517,6 +1570,20 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is IRenamableFolder folder)
             folder.IsRenaming = true;
+    }
+
+    /// <summary>A colour on a folder's right-click menu (2.0.0): its Tag is the colour, "" none, "custom" the picker.</summary>
+    private void FolderColour_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement item || item.DataContext is not UnitFolderNode folder || folder.Owner is null) return;
+        var tag = item.Tag as string ?? "";
+        if (tag == "custom")
+        {
+            // The picker guards itself under TestMode (returns null: nothing changes).
+            if (View.ColorPickerWindow.Pick(this, folder.Color ?? "#E5484D") is not { } picked) return;
+            tag = picked;
+        }
+        folder.Owner.SetColor(folder, tag);
     }
 
     private void UnitAddFolder_Click(object sender, RoutedEventArgs e)
@@ -1688,7 +1755,7 @@ public partial class MainWindow : Window
             WriteIfTyped(tb.GetBindingExpression(System.Windows.Controls.TextBox.TextProperty));
 
         // Walk ancestors for an editable ComboBox hosting that TextBox.
-        for (DependencyObject? d = focused; d != null; d = System.Windows.Media.VisualTreeHelper.GetParent(d))
+        for (DependencyObject? d = focused; d != null; d = View.TreeWalk.Up(d))
         {
             if (d is System.Windows.Controls.ComboBox cb && cb.IsEditable)
             {
@@ -1809,7 +1876,6 @@ public partial class MainWindow : Window
         // Commit any field being edited first, so the dirty-check sees it and a
         // subsequent save persists it (the X / Alt+F4 don't move focus).
         CommitPendingEdits();
-        SaveUiLayout();   // remember resizable column widths for next session
 
         if (DataContext is MainViewModel vm && vm.HasUnsavedChanges)
         {
@@ -1838,37 +1904,6 @@ public partial class MainWindow : Window
     /// requires a code-behind nudge. Only outfit selection drives the editor;
     /// selecting a character is a no-op (the user can expand it).
     /// </summary>
-    /// <summary>
-    /// The split between the outfit's fields and the bust preview, as its
-    /// splitter was left (1.9.1: the preview scales to fit its column, as the
-    /// mask painter's does): the share of the two the preview takes.
-    /// </summary>
-    private void ApplyBustPreviewSplit()
-    {
-        double share = Services.EditorPrefs.CharactersPreviewSplit;
-        OutfitFieldsColumn.Width = new GridLength(7 * (1 - share), GridUnitType.Star);
-        BustPreviewColumn.Width = new GridLength(7 * share, GridUnitType.Star);
-    }
-
-    private void BustPreviewSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
-    {
-        double fields = OutfitFieldsColumn.ActualWidth, preview = BustPreviewColumn.ActualWidth;
-        if (fields + preview > 0) Services.EditorPrefs.CharactersPreviewSplit = preview / (fields + preview);
-    }
-
-    private void ApplyNpcPreviewSplit()
-    {
-        double share = Services.EditorPrefs.NpcsPreviewSplit;
-        NpcFieldsColumn.Width = new GridLength(7 * (1 - share), GridUnitType.Star);
-        NpcPreviewColumn.Width = new GridLength(7 * share, GridUnitType.Star);
-    }
-
-    private void NpcPreviewSplitter_DragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
-    {
-        double fields = NpcFieldsColumn.ActualWidth, preview = NpcPreviewColumn.ActualWidth;
-        if (fields + preview > 0) Services.EditorPrefs.NpcsPreviewSplit = preview / (fields + preview);
-    }
-
     /// <summary>The row standing for a particular object, anywhere in the
     /// tree. By identity: names repeat, and the picture picked one object.</summary>
     private static UiNodeViewModel? FindUiRow(
@@ -1925,17 +1960,38 @@ public partial class MainWindow : Window
 
         var dragged = _uiDragging;
         _uiDragging = null;
-        DragDrop.DoDragDrop(UiTree, dragged, DragDropEffects.Move);
+        try { DragDrop.DoDragDrop(UiTree, dragged, DragDropEffects.Move); }
+        finally { ClearNodeDropAdorner(); }
+    }
+
+    /// <summary>A right click picks the row it is on, as a left one does: its menu is about the row picked.</summary>
+    private void UiTree_RightDown(object sender, MouseButtonEventArgs e)
+    {
+        var from = e.OriginalSource as DependencyObject;
+        while (from != null && from is not TreeViewItem) from = View.TreeWalk.Up(from);
+        if (from is TreeViewItem row) row.IsSelected = true;
     }
 
     private void UiTree_DragOver(object sender, DragEventArgs e)
     {
-        e.Effects = Landing(e) == null ? DragDropEffects.None : DragDropEffects.Move;
+        ClearNodeDropAdorner();
+        var landing = Landing(e);
+        e.Effects = landing == null ? DragDropEffects.None : DragDropEffects.Move;
         e.Handled = true;
+        if (landing is not { } to) return;
+
+        // Where it goes: past the one it is on when that is further down, else before it.
+        var row = e.OriginalSource as DependencyObject;
+        while (row != null && row is not TreeViewItem) row = View.TreeWalk.Up(row);
+        if (row is TreeViewItem item)
+            MarkDrop(item, to.Parent.Children.IndexOf(to.Onto) > to.Parent.Children.IndexOf(to.Moving) ? NodeDropMode.After : NodeDropMode.Before, 0);
     }
+
+    private void UiTree_DragLeave(object sender, DragEventArgs e) => ClearNodeDropAdorner();
 
     private void UiTree_Drop(object sender, DragEventArgs e)
     {
+        ClearNodeDropAdorner();
         var landing = Landing(e);
         e.Handled = true;
         if (landing == null) return;
@@ -1948,6 +2004,61 @@ public partial class MainWindow : Window
         // The move itself tells the preview: reordering raises the same change
         // that every other edit does, and what covers what has just changed.
         parent.MoveTo(moving, parent.Children.IndexOf(onto));
+    }
+
+    // ── Dragging a quest's task (2.0.0) ──────────────────────────
+    //
+    // Both lists of tasks, a quest's own and one of the game's as the pack leaves
+    // it. Among the tasks it sits with, as its arrows moved it: another parent is
+    // another edit, which a slip of the mouse should not make.
+
+    private Point _taskDragFrom;
+    private object? _taskDragging;
+
+    private void TaskList_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _taskDragFrom = e.GetPosition(null);
+        _taskDragging = OnAButton(e.OriginalSource as DependencyObject) ? null : FindNodeRow(e.OriginalSource as DependencyObject)?.DataContext;
+    }
+
+    private void TaskList_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed || _taskDragging == null) return;
+        var moved = e.GetPosition(null) - _taskDragFrom;
+        if (Math.Abs(moved.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(moved.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+
+        var dragged = _taskDragging;
+        _taskDragging = null;
+        try { DragDrop.DoDragDrop((DependencyObject)sender, new DataObject("QuestTaskRow", dragged), DragDropEffects.Move); }
+        finally { ClearNodeDropAdorner(); }
+    }
+
+    private void TaskList_DragOver(object sender, DragEventArgs e)
+    {
+        ClearNodeDropAdorner();
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        if (sender is not ListBox { DataContext: QuestViewModel quest } list) return;
+        if (quest.DropPlace(e.Data.GetData("QuestTaskRow"), FindNodeRow(e.OriginalSource as DependencyObject)?.DataContext) is not { } place) return;
+        e.Effects = DragDropEffects.Move;
+        if (list.ItemContainerGenerator.ContainerFromItem(place.Row) is ListBoxItem row)
+            MarkDrop(row, place.After ? NodeDropMode.After : NodeDropMode.Before, place.Depth * 18);
+    }
+
+    private void TaskList_DragLeave(object sender, DragEventArgs e) => ClearNodeDropAdorner();
+
+    private void TaskList_Drop(object sender, DragEventArgs e)
+    {
+        ClearNodeDropAdorner();
+        e.Handled = true;
+        if (sender is not ListBox { DataContext: QuestViewModel quest }) return;
+        var moving = e.Data.GetData("QuestTaskRow");
+        var onto = FindNodeRow(e.OriginalSource as DependencyObject)?.DataContext;
+        if (quest.DropPlace(moving, onto) == null) return;
+        // Neither a command nor a field, so its step of undo is made here, as for an object's drop above.
+        (DataContext as MainViewModel)?.Undo.Checkpoint();
+        quest.DropRow(moving!, onto!);
     }
 
     /// <summary>What a drop here would do, or null when it would do nothing:
@@ -1970,11 +2081,10 @@ public partial class MainWindow : Window
     /// whatever bit of the template was actually hit.</summary>
     private static bool OnAButton(DependencyObject? from)
     {
-        while (from != null && from is not TreeViewItem)
+        while (from != null && from is not (TreeViewItem or ListBoxItem))
         {
             if (from is System.Windows.Controls.Primitives.ButtonBase) return true;
-            from = from is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
-                 ? System.Windows.Media.VisualTreeHelper.GetParent(from) : null;
+            from = View.TreeWalk.Up(from);
         }
         return false;
     }
@@ -1982,8 +2092,7 @@ public partial class MainWindow : Window
     private static UiNodeViewModel? RowAt(DependencyObject? from)
     {
         while (from != null && from is not TreeViewItem)
-            from = from is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
-                 ? System.Windows.Media.VisualTreeHelper.GetParent(from) : null;
+            from = View.TreeWalk.Up(from);
         return (from as TreeViewItem)?.DataContext as UiNodeViewModel;
     }
 
@@ -2000,8 +2109,10 @@ public partial class MainWindow : Window
         // clicking a character showed a bust the author had never edited.
         //
         // The character is set either way; one with no outfits at all is still
-        // selectable, which is the whole point of a voice-only character.
-        else if (e.NewValue is CharacterViewModel ch) vm.SelectedCharacter = ch;
+        // selectable, which is the whole point of a voice-only character. Their
+        // row stands for the bust they enter in, so that is what it shows even
+        // when another of their outfits was showing (2.0.0).
+        else if (e.NewValue is CharacterViewModel ch) vm.PickCharacterRow(ch);
     }
 
     // ── Silencing a validation issue ────────────────────────────────────
@@ -2183,6 +2294,22 @@ public partial class MainWindow : Window
                        () => NpcPreviewFor(vm), "mask.saveFirst.diffuse");
     }
 
+    /// <summary>The studio on a wallpaper's jiggle mask, or on one of its layers' (2.0.0), beside the desktop it moves on.</summary>
+    private void EditWallpaperMask_Click(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainViewModel { SelectedWallpaper: { } wallpaper } vm || (sender as FrameworkElement)?.DataContext is not WallpaperSheetViewModel sheet) return;
+        string name = ReferenceEquals(sheet, wallpaper.Own) ? wallpaper.Display : wallpaper.Display + " - " + sheet.Heading;
+        OpenMaskStudio(sheet, Loc.F("maskStudio.title", "name", name), Loc.T("maskStudio.kind.bust"), () => WallpaperPreviewFor(vm, wallpaper), "mask.saveFirst.diffuse");
+    }
+
+    private static FrameworkElement WallpaperPreviewFor(MainViewModel vm, WallpaperViewModel wallpaper)
+    {
+        var p = new WallpaperPreview { Wallpaper = wallpaper };
+        p.SetBinding(WallpaperPreview.PackRootProperty, From(vm, nameof(MainViewModel.PackRoot)));
+        p.SetBinding(WallpaperPreview.SceneProperty, new Binding(nameof(WallpaperViewModel.Scene)) { Source = wallpaper, Mode = BindingMode.OneWay });
+        return Framed(p, "maskStudio.wallpaper");
+    }
+
     // ── The mask studio (1.9.0) ──────────────────────────────────────────
     //
     // One at a time, in place of the tabs. The tabs are collapsed while it is
@@ -2265,7 +2392,7 @@ public partial class MainWindow : Window
         while (stack.Count > 0)
         {
             var at = stack.Pop();
-            if (at is JigglePreview or NpcPreview or PlacePreview)
+            if (at is JigglePreview or NpcPreview or PlacePreview or WallpaperPreview)
             {
                 BindingOperations.ClearAllBindings(at);
                 ((FrameworkElement)at).DataContext = null;
@@ -2321,6 +2448,11 @@ public partial class MainWindow : Window
         void Bind(DependencyProperty dp, string path) => p.SetBinding(dp, new Binding(path) { Mode = BindingMode.OneWay });
         p.SetBinding(PlacePreview.PackRootProperty, From(vm, nameof(MainViewModel.PackRoot)));
         p.SetBinding(PlacePreview.NpcCatalogProperty, From(vm, nameof(MainViewModel.Npcs)));
+        // Without the place's own ambience (its seagulls moving over the art being painted): that is the Places tab's
+        // preview's alone (DESIGN-PREVIEW-AMBIENCE, non-goals: any other preview).
+        p.AmbientEffects = false;
+        // Nor its weather button (the weather is the Places tab's preview's alone).
+        p.HasWeatherButton = false;
         Bind(PlacePreview.BaseSpriteProperty, nameof(PlaceViewModel.BaseSprite));
         Bind(PlacePreview.SecondarySpriteProperty, nameof(PlaceViewModel.SecondarySprite));
         Bind(PlacePreview.MaskSpriteProperty, nameof(PlaceViewModel.MaskSprite));
@@ -2376,15 +2508,6 @@ public partial class MainWindow : Window
     /// <see cref="MainViewModel.SelectedMapButton"/> — the toolbar's
     /// "Remove selected" command keys off that selection.
     /// </summary>
-    private void MapButtonRow_MouseDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
-    {
-        if (sender is FrameworkElement fe && fe.DataContext is MapButtonViewModel vm &&
-            DataContext is MainViewModel main)
-        {
-            main.SelectedMapButton = vm;
-        }
-    }
-
     /// <summary>
     /// Pops the Win32 colour-picker dialog seeded with the actor's
     /// current name colour, and writes the chosen colour back as a
@@ -2642,134 +2765,6 @@ public partial class MainWindow : Window
             vm.AddCustomRoomTalk(name);
     }
 
-    // ── Dialogue folder tree: selection, drag-drop, rename ───────────────
-
-    private void DialogueTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        if (DataContext is MainViewModel vm)
-            vm.SelectedDialogueTreeItem = e.NewValue as DialogueTreeItem;
-    }
-
-    private System.Windows.Point _treeDragStart;
-    private DialogueTreeItem? _treeDragItem;
-
-    // ── Multi-selection (Ctrl/Shift): group folder moves ────────────────
-    // The TreeView's own selection stays single and keeps driving the detail
-    // pane; Ctrl/Shift only mark extra items IsMultiSelected (highlighted via
-    // the ItemContainerStyle), and dropping any marked item moves the whole
-    // group. Marked clicks are e.Handled so the anchor never shifts.
-
-    private static IEnumerable<DialogueTreeItem> FlattenVisibleDialogueItems(IEnumerable<DialogueTreeItem> items)
-    {
-        foreach (var i in items)
-        {
-            yield return i;
-            if (i is DialogueFolderNode f && f.IsExpanded)
-                foreach (var c in FlattenVisibleDialogueItems(f.Children)) yield return c;
-        }
-    }
-
-    private static IEnumerable<DialogueTreeItem> FlattenAllDialogueItems(IEnumerable<DialogueTreeItem> items)
-    {
-        foreach (var i in items)
-        {
-            yield return i;
-            if (i is DialogueFolderNode f)
-                foreach (var c in FlattenAllDialogueItems(f.Children)) yield return c;
-        }
-    }
-
-    private void ClearDialogueMultiSelection(MainViewModel vm)
-    {
-        foreach (var i in FlattenAllDialogueItems(vm.DialogueTree)) i.IsMultiSelected = false;
-    }
-
-    private void DialogueTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _treeDragStart = e.GetPosition(null);
-        var item = FindTreeItemData(e.OriginalSource as DependencyObject);
-
-        if (DataContext is MainViewModel vm)
-        {
-            if (item != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-            {
-                item.IsMultiSelected = !item.IsMultiSelected;
-                _treeDragItem = null;
-                e.Handled = true;   // anchor selection (and detail pane) stays put
-                return;
-            }
-            if (item != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-            {
-                // Range over the VISIBLE order (collapsed folder contents are
-                // not silently swept in), anchored at the real selection.
-                var visible = FlattenVisibleDialogueItems(vm.DialogueTree).ToList();
-                int a = vm.SelectedDialogueTreeItem != null ? visible.IndexOf(vm.SelectedDialogueTreeItem) : -1;
-                int b = visible.IndexOf(item);
-                if (b >= 0)
-                {
-                    if (a < 0) a = b;
-                    for (int i = Math.Min(a, b); i <= Math.Max(a, b); i++)
-                        visible[i].IsMultiSelected = true;
-                }
-                _treeDragItem = null;
-                e.Handled = true;
-                return;
-            }
-            // Plain click: clicking a marked item keeps the group intact so a
-            // group drag can start from it; anywhere else dissolves the group.
-            if (item == null || !item.IsMultiSelected)
-                ClearDialogueMultiSelection(vm);
-        }
-
-        _treeDragItem = item;
-    }
-
-    private void DialogueTree_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || _treeDragItem == null) return;
-        var pos = e.GetPosition(null);
-        if (System.Math.Abs(pos.X - _treeDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            System.Math.Abs(pos.Y - _treeDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-
-        DragDrop.DoDragDrop(DialogueTreeView, new DataObject("DialogueTreeItem", _treeDragItem), DragDropEffects.Move);
-        _treeDragItem = null;
-    }
-
-    private void DialogueTree_Drop(object sender, DragEventArgs e)
-    {
-        if (DataContext is not MainViewModel vm) return;
-        if (e.Data.GetData("DialogueTreeItem") is not DialogueTreeItem dragged) return;
-        var target = FindTreeItemData(e.OriginalSource as DependencyObject);
-
-        if (dragged.IsMultiSelected)
-        {
-            // Group move: every marked item — except ones sitting inside a
-            // marked folder, since moving the folder already carries them
-            // (moving them again would pull them OUT of it).
-            var group = FlattenAllDialogueItems(vm.DialogueTree).Where(i => i.IsMultiSelected).ToList();
-            var folders = group.OfType<DialogueFolderNode>().ToList();
-            foreach (var item in group)
-            {
-                if (folders.Any(f => f != item && FlattenAllDialogueItems(f.Children).Contains(item))) continue;
-                vm.MoveTreeItem(item, target);
-            }
-            ClearDialogueMultiSelection(vm);
-        }
-        else
-        {
-            vm.MoveTreeItem(dragged, target);
-        }
-        e.Handled = true;
-    }
-
-    /// <summary>The tree node data under a hit element (walking up to its TreeViewItem), or null.</summary>
-    private static DialogueTreeItem? FindTreeItemData(DependencyObject? src)
-    {
-        while (src != null && src is not System.Windows.Controls.TreeViewItem)
-            src = System.Windows.Media.VisualTreeHelper.GetParent(src);
-        return (src as System.Windows.Controls.TreeViewItem)?.DataContext as DialogueTreeItem;
-    }
-
     /// <summary>
     /// Put a whole vanilla conversation back the way the game has it.
     /// <para/>
@@ -2829,234 +2824,6 @@ public partial class MainWindow : Window
 
         // Deferred inside: the node list rebinds to the conversation first.
         if (vm.SelectedNode is { } node) Reveal("", NodeList, node);
-    }
-
-    // ── Variable folder tree: selection, drag-drop, rename (mirrors dialogues) ──
-
-    private void VariableTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        if (DataContext is MainViewModel vm)
-            vm.SelectedVariableTreeItem = e.NewValue as VariableTreeItem;
-    }
-
-    private System.Windows.Point _varTreeDragStart;
-    private VariableTreeItem? _varTreeDragItem;
-
-    private static IEnumerable<VariableTreeItem> FlattenVisibleVariableItems(IEnumerable<VariableTreeItem> items)
-    {
-        foreach (var i in items)
-        {
-            yield return i;
-            if (i is VariableFolderNode f && f.IsExpanded)
-                foreach (var c in FlattenVisibleVariableItems(f.Children)) yield return c;
-        }
-    }
-
-    private static IEnumerable<VariableTreeItem> FlattenAllVariableItems(IEnumerable<VariableTreeItem> items)
-    {
-        foreach (var i in items)
-        {
-            yield return i;
-            if (i is VariableFolderNode f)
-                foreach (var c in FlattenAllVariableItems(f.Children)) yield return c;
-        }
-    }
-
-    private void ClearVariableMultiSelection(MainViewModel vm)
-    {
-        foreach (var i in FlattenAllVariableItems(vm.VariableTree)) i.IsMultiSelected = false;
-    }
-
-    private void VariableTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _varTreeDragStart = e.GetPosition(null);
-        var item = FindVariableTreeItemData(e.OriginalSource as DependencyObject);
-
-        if (DataContext is MainViewModel vm)
-        {
-            if (item != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-            {
-                item.IsMultiSelected = !item.IsMultiSelected;
-                _varTreeDragItem = null;
-                e.Handled = true;
-                return;
-            }
-            if (item != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-            {
-                var visible = FlattenVisibleVariableItems(vm.VariableTree).ToList();
-                int a = vm.SelectedVariableTreeItem != null ? visible.IndexOf(vm.SelectedVariableTreeItem) : -1;
-                int b = visible.IndexOf(item);
-                if (b >= 0)
-                {
-                    if (a < 0) a = b;
-                    for (int i = Math.Min(a, b); i <= Math.Max(a, b); i++)
-                        visible[i].IsMultiSelected = true;
-                }
-                _varTreeDragItem = null;
-                e.Handled = true;
-                return;
-            }
-            if (item == null || !item.IsMultiSelected)
-                ClearVariableMultiSelection(vm);
-        }
-
-        _varTreeDragItem = item;
-    }
-
-    private void VariableTree_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || _varTreeDragItem == null) return;
-        var pos = e.GetPosition(null);
-        if (System.Math.Abs(pos.X - _varTreeDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            System.Math.Abs(pos.Y - _varTreeDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-
-        DragDrop.DoDragDrop(VariableTreeView, new DataObject("VariableTreeItem", _varTreeDragItem), DragDropEffects.Move);
-        _varTreeDragItem = null;
-    }
-
-    private void VariableTree_Drop(object sender, DragEventArgs e)
-    {
-        if (DataContext is not MainViewModel vm) return;
-        if (e.Data.GetData("VariableTreeItem") is not VariableTreeItem dragged) return;
-        var target = FindVariableTreeItemData(e.OriginalSource as DependencyObject);
-
-        if (dragged.IsMultiSelected)
-        {
-            var group = FlattenAllVariableItems(vm.VariableTree).Where(i => i.IsMultiSelected).ToList();
-            var folders = group.OfType<VariableFolderNode>().ToList();
-            foreach (var item in group)
-            {
-                if (folders.Any(f => f != item && FlattenAllVariableItems(f.Children).Contains(item))) continue;
-                vm.MoveVariableTreeItem(item, target);
-            }
-            ClearVariableMultiSelection(vm);
-        }
-        else
-        {
-            vm.MoveVariableTreeItem(dragged, target);
-        }
-        e.Handled = true;
-    }
-
-    private static VariableTreeItem? FindVariableTreeItemData(DependencyObject? src)
-    {
-        while (src != null && src is not System.Windows.Controls.TreeViewItem)
-            src = System.Windows.Media.VisualTreeHelper.GetParent(src);
-        return (src as System.Windows.Controls.TreeViewItem)?.DataContext as VariableTreeItem;
-    }
-
-    // ── Integration folder tree: selection, drag-drop, rename (mirrors variables) ──
-
-    private void IntegrationTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
-    {
-        if (DataContext is MainViewModel vm)
-            vm.SelectedIntegrationTreeItem = e.NewValue as IntegrationTreeItem;
-    }
-
-    private System.Windows.Point _ruleTreeDragStart;
-    private IntegrationTreeItem? _ruleTreeDragItem;
-
-    private static IEnumerable<IntegrationTreeItem> FlattenVisibleIntegrationItems(IEnumerable<IntegrationTreeItem> items)
-    {
-        foreach (var i in items)
-        {
-            yield return i;
-            if (i is IntegrationFolderNode f && f.IsExpanded)
-                foreach (var c in FlattenVisibleIntegrationItems(f.Children)) yield return c;
-        }
-    }
-
-    private static IEnumerable<IntegrationTreeItem> FlattenAllIntegrationItems(IEnumerable<IntegrationTreeItem> items)
-    {
-        foreach (var i in items)
-        {
-            yield return i;
-            if (i is IntegrationFolderNode f)
-                foreach (var c in FlattenAllIntegrationItems(f.Children)) yield return c;
-        }
-    }
-
-    private void ClearIntegrationMultiSelection(MainViewModel vm)
-    {
-        foreach (var i in FlattenAllIntegrationItems(vm.IntegrationTree)) i.IsMultiSelected = false;
-    }
-
-    private void IntegrationTree_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        _ruleTreeDragStart = e.GetPosition(null);
-        var item = FindIntegrationTreeItemData(e.OriginalSource as DependencyObject);
-
-        if (DataContext is MainViewModel vm)
-        {
-            if (item != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Control))
-            {
-                item.IsMultiSelected = !item.IsMultiSelected;
-                _ruleTreeDragItem = null;
-                e.Handled = true;
-                return;
-            }
-            if (item != null && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-            {
-                var visible = FlattenVisibleIntegrationItems(vm.IntegrationTree).ToList();
-                int a = vm.SelectedIntegrationTreeItem != null ? visible.IndexOf(vm.SelectedIntegrationTreeItem) : -1;
-                int b = visible.IndexOf(item);
-                if (b >= 0)
-                {
-                    if (a < 0) a = b;
-                    for (int i = Math.Min(a, b); i <= Math.Max(a, b); i++)
-                        visible[i].IsMultiSelected = true;
-                }
-                _ruleTreeDragItem = null;
-                e.Handled = true;
-                return;
-            }
-            if (item == null || !item.IsMultiSelected)
-                ClearIntegrationMultiSelection(vm);
-        }
-
-        _ruleTreeDragItem = item;
-    }
-
-    private void IntegrationTree_MouseMove(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        if (e.LeftButton != MouseButtonState.Pressed || _ruleTreeDragItem == null) return;
-        var pos = e.GetPosition(null);
-        if (System.Math.Abs(pos.X - _ruleTreeDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
-            System.Math.Abs(pos.Y - _ruleTreeDragStart.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-
-        DragDrop.DoDragDrop(IntegrationTreeView, new DataObject("IntegrationTreeItem", _ruleTreeDragItem), DragDropEffects.Move);
-        _ruleTreeDragItem = null;
-    }
-
-    private void IntegrationTree_Drop(object sender, DragEventArgs e)
-    {
-        if (DataContext is not MainViewModel vm) return;
-        if (e.Data.GetData("IntegrationTreeItem") is not IntegrationTreeItem dragged) return;
-        var target = FindIntegrationTreeItemData(e.OriginalSource as DependencyObject);
-
-        if (dragged.IsMultiSelected)
-        {
-            var group = FlattenAllIntegrationItems(vm.IntegrationTree).Where(i => i.IsMultiSelected).ToList();
-            var folders = group.OfType<IntegrationFolderNode>().ToList();
-            foreach (var item in group)
-            {
-                if (folders.Any(f => f != item && FlattenAllIntegrationItems(f.Children).Contains(item))) continue;
-                vm.MoveIntegrationTreeItem(item, target);
-            }
-            ClearIntegrationMultiSelection(vm);
-        }
-        else
-        {
-            vm.MoveIntegrationTreeItem(dragged, target);
-        }
-        e.Handled = true;
-    }
-
-    private static IntegrationTreeItem? FindIntegrationTreeItemData(DependencyObject? src)
-    {
-        while (src != null && src is not System.Windows.Controls.TreeViewItem)
-            src = System.Windows.Media.VisualTreeHelper.GetParent(src);
-        return (src as System.Windows.Controls.TreeViewItem)?.DataContext as IntegrationTreeItem;
     }
 
     // ──────────────────────────────────────────────────────────────────────
@@ -3168,6 +2935,17 @@ public partial class MainWindow : Window
                 }
                 break;
             }
+            case "gameMapButtons":
+            {
+                MainTabs.SelectedIndex = TabMapButtons;
+                vm.GameMap.Refresh();
+                if (vm.GameMap.RowOf(inner) is { } row)
+                {
+                    vm.GameMap.Selected = row;
+                    Reveal("", GameMapRows, row, scroll: false);
+                }
+                break;
+            }
             // Kept for issue paths written before actors merged into
             // characters: same target, matched on the key rather than the name.
             case "actors":
@@ -3260,9 +3038,21 @@ public partial class MainWindow : Window
                 MainTabs.SelectedIndex = TabWallpapers;
                 SelectUnit(vm.Wallpapers.FirstOrDefault(x => x.Key == inner), vm.WallpaperTree, v => vm.SelectedWallpaper = v, field);
                 break;
+            case "music":
+                MainTabs.SelectedIndex = MainTab.Music;
+                SelectUnit(vm.Music.FirstOrDefault(x => x.Key == inner), vm.MusicTree, v => vm.SelectedMusic = v, field);
+                break;
+            case "sfx":
+                MainTabs.SelectedIndex = MainTab.Sfx;
+                SelectUnit(vm.Sfx.FirstOrDefault(x => x.Key == inner), vm.SfxTree, v => vm.SelectedSfx = v, field);
+                break;
             case "effects":
                 MainTabs.SelectedIndex = MainTab.Fx;
                 SelectUnit(vm.Effects.FirstOrDefault(x => x.Key == inner), vm.EffectTree, v => vm.SelectedEffect = v, field);
+                break;
+            case Shared.ActionSets.ListKey:
+                MainTabs.SelectedIndex = TabIntegration;
+                SelectUnit(vm.ActionSets.FirstOrDefault(x => x.Key == inner), vm.ActionSetTree, v => vm.SelectedActionSet = v, field);
                 break;
             case "integrationRules":
             {
@@ -3383,6 +3173,8 @@ public partial class MainWindow : Window
             // 1) the precise field / list-row, if locatable in the active tab
             if (FindIssueElement(field) is FrameworkElement fe)
             {
+                View.Controls.RowFold.Open(fe);   // an action's or a condition's row folded under its sentence
+                UpdateLayout();
                 fe.BringIntoView();
                 FlashElement(fe);
                 return;
@@ -3405,6 +3197,10 @@ public partial class MainWindow : Window
     internal FrameworkElement? FindIssueElement(string field)
     {
         if (string.IsNullOrEmpty(field)) return null;
+
+        // One of an action's "Only if" conditions is shown by its action.
+        int onlyIf = field.IndexOf(".onlyIf[", StringComparison.Ordinal);
+        if (onlyIf >= 0) field = field[..onlyIf];
 
         // List-row fields first: the list itself carries the tag (e.g.
         // "actionsOnFinish"), which would otherwise prefix-match the whole list.
@@ -3432,7 +3228,12 @@ public partial class MainWindow : Window
         m = Regex.Match(field, @"^(?<list>actionsOnStart|actionsOnFinish|startConditions)\.(?<type>.+)$");
         if (m.Success) return FindListRow(m.Groups["list"].Value, m.Groups["type"].Value);
 
-        if (FindFieldElement(this, field) is FrameworkElement tagged) return tagged;
+        if (FindFieldElement(this, field) is FrameworkElement tagged)
+        {
+            // An optional field behind its tick is shown, ticked open, to be pointed at (2.0.0, View/Optional).
+            if (!tagged.IsVisible && View.Optional.Reveal(tagged)) UpdateLayout();
+            return tagged;
+        }
 
         // A bare token with no matching static control is a node condition type.
         if (!field.Contains('.')) return FindListRow("conditions", field);
@@ -3573,8 +3374,21 @@ public partial class MainWindow : Window
         if (character == null) return;
         var outfit = vm.SelectedOutfit is { } o && character.Outfits.Contains(o) ? o : null;
         var lit = CharacterTree.SelectedItem;
-        if (outfit != null ? ReferenceEquals(lit, outfit) || ReferenceEquals(lit, character) : ReferenceEquals(lit, character)) return;
+        if ((outfit != null ? ReferenceEquals(lit, outfit) || ReferenceEquals(lit, character) : ReferenceEquals(lit, character))
+            && LitRowShown(lit)) return;
         SelectInTree(character, outfit);
+    }
+
+    /// <summary>
+    /// Whether the row drawn for <paramref name="lit"/> is selected. A new look's templates build the tree's rows
+    /// again, none of them selected, while the tree still names the old row's item as its selection: the finish
+    /// review's EX capture showed the picked outfit neither lit nor circled (2.0.0).
+    /// </summary>
+    private bool LitRowShown(object lit)
+    {
+        foreach (var row in FindVisualChildren<TreeViewItem>(CharacterTree))
+            if (ReferenceEquals(row.DataContext, lit)) return row.IsSelected;
+        return false;
     }
 
     /// <summary>Expand the character and select the offending outfit in the tree; returns the selected tree item (for fallback flashing).</summary>
@@ -3771,12 +3585,16 @@ public partial class MainWindow : Window
         // Indent the insertion line to the level the node would land at:
         // one deeper than the target for Into, otherwise the target's own.
         double indent = (target.Depth + (mode == NodeDropMode.Into ? 1 : 0)) * 16;
-        var layer = AdornerLayer.GetAdornerLayer(row);
-        if (layer != null)
-        {
-            _nodeDropAdorner = new NodeDropAdorner(row, mode, indent);
-            layer.Add(_nodeDropAdorner);
-        }
+        MarkDrop(row, mode, indent);
+    }
+
+    /// <summary>The line where a dragged row would go, taking the place of the last one drawn.</summary>
+    private void MarkDrop(FrameworkElement row, NodeDropMode mode, double indent)
+    {
+        ClearNodeDropAdorner();
+        if (AdornerLayer.GetAdornerLayer(row) is not { } layer) return;
+        _nodeDropAdorner = new NodeDropAdorner(row, mode, indent);
+        layer.Add(_nodeDropAdorner);
     }
 
     private void NodeList_DragLeave(object sender, DragEventArgs e) => ClearNodeDropAdorner();
@@ -3839,7 +3657,7 @@ public partial class MainWindow : Window
     private static System.Windows.Controls.ListBoxItem? FindNodeRow(DependencyObject? src)
     {
         while (src != null && src is not System.Windows.Controls.ListBoxItem)
-            src = System.Windows.Media.VisualTreeHelper.GetParent(src);
+            src = View.TreeWalk.Up(src);
         return src as System.Windows.Controls.ListBoxItem;
     }
 

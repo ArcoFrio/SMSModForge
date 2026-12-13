@@ -166,6 +166,22 @@ public sealed class ModPack
     public List<MapButtonDef> MapButtons { get; set; } = new();
 
     /// <summary>
+    /// How the World Map looks where the pack changes it: its picture, its fade, its rings of buttons (2.0.0).
+    /// Absent = the game's. See <see cref="MapLookDef"/>.
+    /// </summary>
+    [JsonProperty("mapLook", Order = 34, NullValueHandling = NullValueHandling.Ignore)]
+    public MapLookDef MapLook { get; set; } = new();
+    public bool ShouldSerializeMapLook() => MapLook != null && !MapLook.IsEmpty;
+
+    /// <summary>
+    /// What the pack changes on the game's own map buttons, its districts and the places in their rings (2.0.0):
+    /// a name, where one leads, when it shows. See <see cref="GameMapButtonDef"/>.
+    /// </summary>
+    [JsonProperty("gameMapButtons", Order = 35)]
+    public List<GameMapButtonDef> GameMapButtons { get; set; } = new();
+    public bool ShouldSerializeGameMapButtons() => GameMapButtons != null && GameMapButtons.Count > 0;
+
+    /// <summary>
     /// Speakers for this pack's dialogues. Decoupled from GC2 Actor SOs so
     /// packs don't need a custom asset bundle just to add a new character
     /// line. See <see cref="ActorDef"/>.
@@ -392,6 +408,16 @@ public sealed class ModPack
     [JsonProperty(SMSModForge.Shared.Effects.FoldersKey, Order = 33)]
     public List<UnitFolderDef> EffectFolders { get; set; } = new();
     public bool ShouldSerializeEffectFolders() => EffectFolders != null && EffectFolders.Count > 0;
+
+    /// <summary>The pack's sets of actions (the Integration tab, 2.0.0), run from any action list by name. See
+    /// <see cref="ActionSetDef"/>.</summary>
+    [JsonProperty(SMSModForge.Shared.ActionSets.ListKey, Order = 36)]
+    public List<ActionSetDef> ActionSets { get; set; } = new();
+    public bool ShouldSerializeActionSets() => ActionSets != null && ActionSets.Count > 0;
+
+    [JsonProperty(SMSModForge.Shared.ActionSets.FoldersKey, Order = 37)]
+    public List<UnitFolderDef> ActionSetFolders { get; set; } = new();
+    public bool ShouldSerializeActionSetFolders() => ActionSetFolders != null && ActionSetFolders.Count > 0;
 
     /// <summary>
     /// Conditions the pack takes out of the game's own scripts - a room's

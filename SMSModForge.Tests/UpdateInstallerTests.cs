@@ -280,6 +280,35 @@ public class UpdateInstallerTests : IDisposable
         Assert.Equal("not the editor's", File.ReadAllText(theirs));
     }
 
+    /// <summary>
+    /// The setup installs the program as "Starmaker ModForge.exe" (2.0.0), and its shortcuts
+    /// point there; a zip holds SMSModForge.exe. The update goes over the folder's name, and
+    /// the editor is started again from it.
+    /// </summary>
+    [Fact]
+    public void An_update_goes_over_the_program_under_the_name_the_folder_has()
+    {
+        string from = Dir("zip");
+        WriteFile(Path.Combine(from, "SMSModForge.exe"), "new program");
+        WriteFile(Path.Combine(from, "SMSModForge.dll"), "new build");
+
+        string installed = Dir("installed by the setup");
+        WriteFile(Path.Combine(installed, "Starmaker ModForge.exe"), "old program");
+        UpdateApplier.CopyOver(from, installed);
+        Assert.Equal("new program", File.ReadAllText(Path.Combine(installed, "Starmaker ModForge.exe")));
+        Assert.False(File.Exists(Path.Combine(installed, "SMSModForge.exe")));
+        Assert.Equal(Path.Combine(installed, "Starmaker ModForge.exe"), SMSModForge.Shared.EditorExe.In(installed));
+
+        // The control: a folder that has the zip's name (unpacked by hand, or installed
+        // before 2.0.0) keeps it.
+        string unpacked = Dir("unpacked by hand");
+        WriteFile(Path.Combine(unpacked, "SMSModForge.exe"), "old program");
+        UpdateApplier.CopyOver(from, unpacked);
+        Assert.Equal("new program", File.ReadAllText(Path.Combine(unpacked, "SMSModForge.exe")));
+        Assert.False(File.Exists(Path.Combine(unpacked, "Starmaker ModForge.exe")));
+        Assert.Equal(Path.Combine(unpacked, "SMSModForge.exe"), SMSModForge.Shared.EditorExe.In(unpacked));
+    }
+
     [Fact]
     public void One_file_held_open_does_not_take_the_rest_of_the_update_with_it()
     {

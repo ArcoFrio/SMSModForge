@@ -106,7 +106,7 @@ public static class UpdateApplier
         {
             var start = new ProcessStartInfo
             {
-                FileName = Path.Combine(installFolder, "SMSModForge.exe"),
+                FileName = Shared.EditorExe.In(installFolder),
                 WorkingDirectory = installFolder,
                 UseShellExecute = false,
             };
@@ -170,6 +170,11 @@ public static class UpdateApplier
         {
             string relative = Path.GetRelativePath(from, source);
             string target = Path.Combine(to, relative);
+            // The setup installs the program as "Starmaker ModForge.exe" (2.0.0); a zip holds
+            // it as SMSModForge.exe. Over the name the folder has, so its shortcuts still work.
+            if (string.Equals(relative, Shared.EditorExe.Built, StringComparison.OrdinalIgnoreCase)
+                && File.Exists(Path.Combine(to, Shared.EditorExe.Installed)))
+                target = Path.Combine(to, Shared.EditorExe.Installed);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
 
             // Clear read-only rather than failing on it: files unpacked from a

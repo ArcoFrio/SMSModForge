@@ -100,6 +100,95 @@ public sealed class CharacterFaceTests : IDisposable
         Assert.True(px[2] > 200 && px[0] < 60, "the middle of the face is not the head");
     }
 
+    // ── Head and shoulders, behind a Dialogues row (2.0.0) ──
+
+    [Fact]
+    public void AHeadAndShouldersIsCutRoundTheEyes_WiderThanHigh()
+    {
+        // An off-centre bust drawn to the game's busts' proportions (a dozen measured): a red head on the right, about
+        // 2.2 eye-spans high, over blue shoulders that start about 1.4 eye-spans under the eyes.
+        string bust = Png("hs-base.png", 400, 400, dc =>
+        {
+            dc.DrawRectangle(Brushes.Blue, null, new System.Windows.Rect(40, 180, 320, 220));
+            dc.DrawEllipse(Brushes.Red, null, new System.Windows.Point(290, 120), 40, 55);
+        });
+        string blink = Png("hs-blink.png", 400, 400, dc =>
+            dc.DrawRectangle(Brushes.Black, null, new System.Windows.Rect(265, 110, 50, 10)));
+
+        var cut = CharacterFace.HeadAndShoulders(bust, blink)!;
+        Assert.True(cut.PixelWidth > cut.PixelHeight, $"a head and shoulders is {cut.PixelWidth}x{cut.PixelHeight}");
+        var px = new byte[cut.PixelWidth * cut.PixelHeight * 4];
+        new FormatConvertedBitmap(cut, PixelFormats.Bgra32, null, 0).CopyPixels(px, cut.PixelWidth * 4, 0);
+        (byte B, byte G, byte R, byte A) At(int x, int y) { int i = (y * cut.PixelWidth + x) * 4; return (px[i], px[i + 1], px[i + 2], px[i + 3]); }
+        int mx = cut.PixelWidth / 2;
+        var face = At(mx, cut.PixelHeight / 3);
+        var shoulders = Enumerable.Range(0, cut.PixelWidth).Select(x => At(x, cut.PixelHeight - 2)).Where(p => p.A > 200).ToList();
+        _out.WriteLine($"face: {face}; shoulder pixels on the last row: {shoulders.Count}");
+        Assert.True(face.R > 200 && face.B < 60, "the upper middle is not the head");
+        Assert.True(shoulders.Count(p => p.B > 200 && p.R < 60) > cut.PixelWidth / 4, "the shoulders are not under the head");
+    }
+
+    /// <summary>
+    /// A bust turned so only one eye blinks (Arco, 2.0.0: Cinderella's and Naga's busts were "trimmed wrong") is framed
+    /// at the same scale as one looking straight out: its whole head in the box with room either side, and the
+    /// shoulders under it. Sized from the blink's width, as it was, this one was a close-up of half a face.
+    /// </summary>
+    [Fact]
+    public void ABustShowingOneEyeIsFramedAtTheSameScaleAsAnyOther()
+    {
+        // At the game's scale (its busts measured): the head red, 110 across, over blue shoulders under the chin; the
+        // blink only the right eye, 24 of 400 (Cinderella's: 14 of 256).
+        string bust = Png("one-eye-base.png", 400, 400, dc =>
+        {
+            dc.DrawRectangle(Brushes.Blue, null, new System.Windows.Rect(0, 172, 400, 228));
+            dc.DrawEllipse(Brushes.Red, null, new System.Windows.Point(200, 120), 55, 60);
+        });
+        string blink = Png("one-eye-blink.png", 400, 400, dc =>
+            dc.DrawRectangle(Brushes.Black, null, new System.Windows.Rect(212, 112, 24, 10)));
+
+        var cut = CharacterFace.HeadAndShoulders(bust, blink)!;
+        var px = new byte[cut.PixelWidth * cut.PixelHeight * 4];
+        new FormatConvertedBitmap(cut, PixelFormats.Bgra32, null, 0).CopyPixels(px, cut.PixelWidth * 4, 0);
+        bool Red(int x, int y) { int i = (y * cut.PixelWidth + x) * 4; return px[i + 3] > 200 && px[i + 2] > 200 && px[i] < 60; }
+        bool Blue(int x, int y) { int i = (y * cut.PixelWidth + x) * 4; return px[i + 3] > 200 && px[i] > 200 && px[i + 2] < 60; }
+
+        // Across the row of the eyes: red with clear on both sides of it, so the head's both edges are in the box.
+        int eyeRow = Enumerable.Range(0, cut.PixelHeight).First(y => Enumerable.Range(0, cut.PixelWidth).Count(x => Red(x, y)) > 0);
+        eyeRow = Math.Min(cut.PixelHeight - 1, eyeRow + cut.PixelHeight / 4);
+        var reds = Enumerable.Range(0, cut.PixelWidth).Where(x => Red(x, eyeRow)).ToList();
+        _out.WriteLine($"{cut.PixelWidth}x{cut.PixelHeight}; head across row {eyeRow}: {reds.FirstOrDefault()}..{reds.LastOrDefault()}");
+        Assert.True(reds.Count > 0 && reds.First() > 4 && reds.Last() < cut.PixelWidth - 5,
+            "the head runs past the box's sides: cut as a close-up");
+        Assert.True(Enumerable.Range(0, cut.PixelWidth).Count(x => Blue(x, cut.PixelHeight - 2)) > cut.PixelWidth / 4,
+            "the shoulders are not under the head");
+    }
+
+    /// <summary>An outfit's row shows more of it than a head and shoulders (Arco, 2.0.0): taller than wide, the head
+    /// at the top, the body under it to the bottom.</summary>
+    [Fact]
+    public void AnOutfitsFigureIsTallerThanItsHeadAndShoulders()
+    {
+        string basePath = GameBust("AliceBust", "Base.PNG"), blinkPath = GameBust("AliceBust", "Blink.PNG");
+        var figure = CharacterFace.Figure(basePath, blinkPath)!;
+        var bust = CharacterFace.HeadAndShoulders(basePath, blinkPath)!;
+        Assert.True(figure.PixelHeight > figure.PixelWidth, $"a figure is {figure.PixelWidth}x{figure.PixelHeight}");
+        Assert.True(figure.PixelHeight > bust.PixelHeight * 1.5, "a figure shows no more than the head and shoulders");
+        var px = new byte[figure.PixelWidth * figure.PixelHeight * 4];
+        new FormatConvertedBitmap(figure, PixelFormats.Bgra32, null, 0).CopyPixels(px, figure.PixelWidth * 4, 0);
+        int Drawn(int y) => Enumerable.Range(0, figure.PixelWidth).Count(x => px[(y * figure.PixelWidth + x) * 4 + 3] > 16);
+        _out.WriteLine($"{figure.PixelWidth}x{figure.PixelHeight}; drawn on the last row: {Drawn(figure.PixelHeight - 1)}");
+        Assert.True(Drawn(figure.PixelHeight - 1) > figure.PixelWidth / 3, "the body does not reach the figure's bottom");
+    }
+
+    [Fact]
+    public void AGameBustsHeadAndShouldersIsMostlyDrawn()
+    {
+        var cut = CharacterFace.HeadAndShoulders(GameBust("AliceBust", "Base.PNG"), GameBust("AliceBust", "Blink.PNG"));
+        Assert.NotNull(cut);
+        _out.WriteLine($"drawn: {DrawnShare(cut!):P0}");
+        Assert.True(DrawnShare(cut!) > 0.5, "a head and shoulders round the eyes is mostly drawn");
+    }
+
     [Fact]
     public void ACharacterWithNoBustHasNoFace()
     {

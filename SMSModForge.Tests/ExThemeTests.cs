@@ -89,8 +89,13 @@ public sealed class ExThemeTests
                     var origin = tab.TranslatePoint(new Point(0, 0), window);
                     Assert.True(origin.Y > lastY, $"{tab.Header} is not below the tab before it");
                     lastY = origin.Y;
-                    Assert.Contains(Descendants<TextBlock>(tab), t => t.IsVisible && t.Text.Length > 0
-                                                                      && t.Text == SMSModForge.View.TabIcon.GetGlyph(tab));
+                    // The ModForge tab draws the editor's logo instead (2.0.0, Arco: "replace the 2 hammer symbol on
+                    // the ModForge tab to be the actual ModForge icon"); every other tab its glyph.
+                    if (SMSModForge.View.TabIcon.GetImage(tab) is { } logo)
+                        Assert.Contains(Descendants<System.Windows.Controls.Image>(tab), i => i.IsVisible && ReferenceEquals(i.Source, logo));
+                    else
+                        Assert.Contains(Descendants<TextBlock>(tab), t => t.IsVisible && t.Text.Length > 0
+                                                                          && t.Text == SMSModForge.View.TabIcon.GetGlyph(tab));
                 }
 
                 ThemeManager.Apply(Named("Dark"));

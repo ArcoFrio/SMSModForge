@@ -141,4 +141,18 @@ public sealed class EffectDef
 
     [JsonProperty(FX.LocalYField, Order = 29, NullValueHandling = NullValueHandling.Ignore)]
     public float? LocalY { get; set; }
+
+    /// <summary>Where the particles start: times as wide on the screen as the effect's own (its box's sides dragged in
+    /// the place preview, after 1.10.1). Empty = its own. Its particles stay as big.</summary>
+    [JsonProperty(FX.AreaWidthField, Order = 30, NullValueHandling = NullValueHandling.Ignore)]
+    public float? AreaWidth { get; set; }
+
+    /// <summary>Times as tall on the screen as the effect's own.</summary>
+    [JsonProperty(FX.AreaHeightField, Order = 31, NullValueHandling = NullValueHandling.Ignore)]
+    public float? AreaHeight { get; set; }
+
+    /// <summary>The effects of the pack with the same word here play together (2.0.0): whatever plays one plays them all, and
+    /// stopping one stops them all. Empty = by itself.</summary>
+    [JsonProperty(FX.TogetherField, Order = 32, NullValueHandling = NullValueHandling.Ignore)]
+    public string? Together { get; set; }
 }

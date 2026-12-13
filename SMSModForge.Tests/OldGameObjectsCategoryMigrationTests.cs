@@ -144,4 +144,37 @@ public sealed class OldGameObjectsCategoryMigrationTests
         }
         finally { try { Directory.Delete(dir, true); } catch (IOException) { } }
     }
+    /// <summary>
+    /// The first save of a migrated pack keeps ITS original, whatever was opened since: two migrated packs opened one
+    /// after the other, the first saved - its backup is its own manifest, and the second's folder gets none. Control:
+    /// the backup going by the last pack opened (before 2026-12-10) kept the second pack's manifest in the first's
+    /// folder - as making a new pack with a migrated one open, unsaved, left the open pack's original in the new one's.
+    /// </summary>
+    [Fact]
+    public void ASavedPackKeepsItsOwnOriginal_NotTheLastOneOpened()
+    {
+        string a = Path.Combine(Path.GetTempPath(), "smsmodforge-oldcat-a-" + Guid.NewGuid().ToString("N"));
+        string b = Path.Combine(Path.GetTempPath(), "smsmodforge-oldcat-b-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            PackRepository.Save(PackWithTheOldName(), a);
+            var other = PackWithTheOldName();
+            other.PackId = "other.pack";
+            PackRepository.Save(other, b);
+            string originalA = File.ReadAllText(Path.Combine(a, "modpack.json"));
+
+            var packA = PackRepository.Load(a);
+            PackRepository.Load(b);
+            PackRepository.Save(packA, a);
+
+            string kept = Assert.Single(Directory.GetFiles(a, "modpack.pre-migration-*.json"));
+            Assert.Equal(originalA, File.ReadAllText(kept));
+            Assert.Empty(Directory.GetFiles(b, "modpack.pre-migration-*.json"));
+        }
+        finally
+        {
+            foreach (var dir in new[] { a, b })
+                try { Directory.Delete(dir, true); } catch (IOException) { }
+        }
+    }
 }

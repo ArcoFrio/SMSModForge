@@ -56,6 +56,12 @@ namespace SMSModForge.PackPlugin
             public string PackId;
             public string RawLabel;
             public TextMeshProUGUI LabelTMP;
+
+            /// <summary>Its place in its ring, or null for after the game's (2.0.0).</summary>
+            public int? Place;
+            /// <summary>The pack's picture on it, put on once it has its ring's look (2.0.0).</summary>
+            public string Picture;
+            public PackManifest Pack;
         }
 
         private static readonly List<Binding> _bindings = new List<Binding>();
@@ -160,6 +166,9 @@ namespace SMSModForge.PackPlugin
                     Music = (string)btn["music"],
                     Conditions = ButtonConditionSet.Parse(btn["conditions"] as JArray, pack.PackId),
                     PackId = pack.PackId,
+                    Place = btn["place"] != null ? (int?)btn["place"] : null,
+                    Picture = (string)btn["picture"],
+                    Pack = pack,
                 };
                 if (TextPlaceholders.HasAnyToken(label))
                 {
@@ -272,6 +281,11 @@ namespace SMSModForge.PackPlugin
         /// vanilla visual feedback for radial-button clicks).
         /// </summary>
         private static void OnRadialClick(Binding b, GameObject worldMap)
+            => Travel(worldMap, b.TargetSiblingIndex, b.TargetRoomTalk, b.Music);
+
+        /// <summary>A map button's journey to a level (its place under <c>5_Levels</c>), the pack's own or one of the
+        /// game's a pack leads elsewhere (<see cref="GameMapRuntime"/>).</summary>
+        internal static void Travel(GameObject worldMap, int level, GameObject roomTalk, string music)
         {
             // Visual feedback — the swooshy click effect on the world map.
             if (worldMap != null)
@@ -281,20 +295,10 @@ namespace SMSModForge.PackPlugin
             }
 
             if (GameVariableBridge.GetBool("Lock-Game")) return;
-            GameVariableBridge.SetDouble("Upcoming-Level", b.TargetSiblingIndex);
+            GameVariableBridge.SetDouble("Upcoming-Level", level);
             GameVariableBridge.SetBool("Start-Transfer", true);
 
-            if (!string.IsNullOrEmpty(b.Music))
-            {
-                var audioPlayer = GameObject.Find("12_AudioPlayer");
-                if (audioPlayer != null)
-                {
-                    foreach (Transform child in audioPlayer.transform)
-                        child.gameObject.SetActive(false);
-                    var t = audioPlayer.transform.Find(b.Music);
-                    if (t != null) t.gameObject.SetActive(true);
-                }
-            }
+            if (!string.IsNullOrEmpty(music)) MusicSwitch.To(music);
 
             // Fire vanilla TransferScene trigger.
             var transferScene = GameObject.Find("10_Gameplay")?.transform.Find("TransferScene")?.gameObject;
@@ -311,8 +315,92 @@ namespace SMSModForge.PackPlugin
             }
 
             // Schedule destination roomtalk after the transition fade.
-            if (b.TargetRoomTalk != null)
-                NavigatorRuntime.SchedulePendingRoomTalk(b.TargetRoomTalk, 1.0f, b.TargetSiblingIndex);
+            if (roomTalk != null)
+                NavigatorRuntime.SchedulePendingRoomTalk(roomTalk, 1.0f, level);
+        }
+
+        /// <summary>The pack's buttons given places in their rings, for <see cref="GameMapRuntime"/> to put there with
+        /// the game's.</summary>
+        internal static void PlacesInRings(Dictionary<Transform, int?> places)
+        {
+            foreach (var b in _bindings)
+                if (b.Button != null && b.Place != null) places[b.Button.transform] = b.Place;
+        }
+
+        /// <summary>The pack's buttons with pictures of their own, over the look of their rings.</summary>
+        internal static void PutPicturesOn(ManualLogSource logger)
+        {
+            foreach (var b in _bindings)
+                if (b.Button != null && !string.IsNullOrEmpty(b.Picture)) GameMapRuntime.SetPicture(b.Button.transform, b.Pack, b.Picture, logger);
+        }
+
+        /// <summary>
+        /// Each pack's ring button in the look of a game's button of its own ring (2.0.0). A pack's button is a copy
+        /// of Seaside's Beach made as the packs load, before a pack's changes to the map's screen (the UI tab) are
+        /// put on the game's buttons, so a restyled ring kept the old look on the pack's buttons. Every one of the
+        /// game's ring buttons shares one picture and colour (CoreGameScene, 1.8E: 37 buttons), so a button of the
+        /// ring - not its Return, which a restyle may draw as a way back - is what a pack's should look like.
+        /// </summary>
+        public static void FollowRingLook()
+        {
+            var made = new HashSet<GameObject>();
+            foreach (var b in _bindings) if (b.Button != null) made.Add(b.Button);
+            foreach (var btn in made)
+            {
+                var ring = btn.transform.parent;
+                if (ring == null) continue;
+                Transform model = null, back = null;
+                for (int i = 0; i < ring.childCount; i++)
+                {
+                    var c = ring.GetChild(i);
+                    if (made.Contains(c.gameObject) || c.GetComponent<Image>() == null) continue;
+                    if (c.name == "Return") { if (back == null) back = c; }
+                    else if (model == null) model = c;
+                }
+                if (model == null) model = back;
+                if (model != null) CopyLook(model, btn.transform);
+            }
+        }
+
+        /// <summary>What a ring button looks like, from one onto another: its picture, size, shadow, outline and
+        /// the look of its words - never the words.</summary>
+        private static void CopyLook(Transform from, Transform to)
+        {
+            var fi = from.GetComponent<Image>();
+            var ti = to.GetComponent<Image>();
+            if (fi != null && ti != null)
+            {
+                ti.sprite = fi.sprite;
+                ti.color = fi.color;
+                ti.type = fi.type;
+                ti.preserveAspect = fi.preserveAspect;
+                ti.material = fi.material;
+            }
+            var fr = from as RectTransform;
+            var tr = to as RectTransform;
+            if (fr != null && tr != null) tr.sizeDelta = fr.sizeDelta;
+            to.localScale = from.localScale;
+            foreach (var fs in from.GetComponents<Shadow>())
+                foreach (var ts in to.GetComponents<Shadow>())
+                    if (ts.GetType() == fs.GetType())
+                    {
+                        ts.effectColor = fs.effectColor;
+                        ts.effectDistance = fs.effectDistance;
+                        ts.enabled = fs.enabled;
+                    }
+            var ft = from.Find("Text (TMP)");
+            var tt = to.Find("Text (TMP)");
+            var fl = ft != null ? ft.GetComponent<TextMeshProUGUI>() : null;
+            var tl = tt != null ? tt.GetComponent<TextMeshProUGUI>() : null;
+            if (fl != null && tl != null)
+            {
+                tl.font = fl.font;
+                tl.fontSharedMaterial = fl.fontSharedMaterial;
+                tl.fontSize = fl.fontSize;
+                tl.fontStyle = fl.fontStyle;
+                tl.enableAutoSizing = fl.enableAutoSizing;
+                tl.color = fl.color;
+            }
         }
 
         // ----- Helpers --------------------------------------------------
@@ -321,7 +409,7 @@ namespace SMSModForge.PackPlugin
         /// Finds a root GameObject by name, including inactive ones. The
         /// World Map is often hierarchy-inactive on start.
         /// </summary>
-        private static GameObject FindInActive(string name)
+        internal static GameObject FindInActive(string name)
         {
             foreach (var t in Resources.FindObjectsOfTypeAll<Transform>())
             {

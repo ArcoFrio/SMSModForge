@@ -20,7 +20,9 @@ namespace SMSModForge.Tests;
 /// box's row mode draws - on lines with tags, colours, bracketed words, cues and a name; control: another line
 /// is told apart;</item>
 /// <item>a misspelled word is marked - red wavy pixels under it in the picture - once the speller has answered;
-/// control: with spelling off, none.</item>
+/// control: with spelling off, none;</item>
+/// <item>and the marked line keeps the colour the row draws its words in (2.0.0, Arco's visual round: "barely
+/// readable black text" on lines with a misspelled name, in a dark theme).</item>
 /// </list>
 /// </summary>
 [Trait("Speed", "Slow")]   // builds real windows; see CLAUDE.md
@@ -65,6 +67,65 @@ public sealed class RowTextBlockTests
             // Control: another line is told apart.
             var other = Shown(new MarkupTextBlock { Width = 600, FontSize = 13, Foreground = ink, Line = line + " more" });
             Assert.NotEqual(fromBox, Describe(other.LineRuns));
+        });
+    }
+
+    /// <summary>Light pixels (every channel over 150) in the picture of <paramref name="element"/>.</summary>
+    private static int Light(FrameworkElement element)
+    {
+        element.UpdateLayout();
+        var picture = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth), (int)Math.Ceiling(element.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        var plate = new DrawingVisual();
+        using (var dc = plate.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.Black, null, new Rect(0, 0, picture.PixelWidth, picture.PixelHeight));
+            dc.DrawRectangle(new VisualBrush(element), null, new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+        }
+        picture.Render(plate);
+        var px = new byte[picture.PixelWidth * picture.PixelHeight * 4];
+        picture.CopyPixels(px, picture.PixelWidth * 4, 0);
+        int light = 0;
+        for (int i = 0; i + 3 < px.Length; i += 4)
+            if (px[i + 2] > 150 && px[i + 1] > 150 && px[i] > 150) light++;
+        return light;
+    }
+
+    /// <summary>
+    /// A line with a misspelled word, light words on a dark panel as a dark theme draws them: once the word is marked,
+    /// the line is as light as the same line drawn with spelling off. It went black - every piece the line was cut
+    /// into at the marked word took the default black of a run not yet in the row, the colour it was given
+    /// copied from it.
+    /// </summary>
+    [Fact]
+    public void AMarkedLineKeepsTheColourOfItsWords()
+    {
+        WindowHarness.Run(_ =>
+        {
+            const string line = "And since Centi is also trying, she joined in to help her.";
+            var bad = SMSModForge.Services.Speller.Check(line);
+            if (bad.Count == 0)
+            {
+                _out.WriteLine("Windows' speller is not answering here - nothing to hold");
+                return;
+            }
+            var ink = new SolidColorBrush(Color.FromRgb(0xE6, 0xE6, 0xE6));
+            MarkupTextBlock OnDark(bool spelling)
+            {
+                var block = new MarkupTextBlock { Width = 600, FontSize = 14, Foreground = ink, ChecksSpelling = spelling, Line = line };
+                var window = new Window { Width = 700, Height = 160, Left = -10000, Top = -10000, ShowInTaskbar = false,
+                                          Content = new Border { Background = new SolidColorBrush(Color.FromRgb(0x14, 0x14, 0x18)), Child = block } };
+                window.Show();
+                WindowHarness.Pump();
+                return block;
+            }
+            var marked = OnDark(true);
+            var plain = OnDark(false);
+            Assert.True(WindowHarness.Until(() => marked.LineRuns.Any(r => ReferenceEquals(r.TextDecorations, MarkupTextBlock.Squiggle)), TimeSpan.FromSeconds(10)),
+                        "the misspelled word was never marked");
+            int lit = Light(marked), shouldBe = Light(plain);
+            _out.WriteLine($"light pixels: {lit} marked, {shouldBe} unmarked; runs: {Describe(marked.LineRuns)}");
+            Assert.True(shouldBe > 200, $"the unmarked line drew {shouldBe} light pixels, so this proves nothing");
+            Assert.True(lit >= shouldBe * 0.9, $"the marked line drew {lit} light pixels, the unmarked {shouldBe}");
         });
     }
 

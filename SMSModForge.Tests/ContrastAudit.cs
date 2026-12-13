@@ -141,6 +141,9 @@ internal static class ContrastAudit
                 if (ReferenceEquals(under, child)) break;   // what comes after is drawn over, not under
                 if (HasPicture(under, bounds.Value)) return true;
             }
+            // Painted with a picture itself: the film rebate's grain round a banner's words (2.0.0).
+            if (up is Panel { Background: TileBrush } or Border { Background: TileBrush }
+                   or SMSModForge.View.Controls.ChamferBorder { Background: TileBrush }) return true;
             if (up is Panel { Background: SolidColorBrush { Color.A: 255 } } or Border { Background: SolidColorBrush { Color.A: 255 } }
                    or SMSModForge.View.Controls.ChamferBorder { Background: SolidColorBrush { Color.A: 255 } }) return false;
         }
@@ -161,6 +164,12 @@ internal static class ContrastAudit
             System.Windows.Shapes.Shape { OpacityMask: ImageBrush } => true,
             Border { Background: ImageBrush or VisualBrush } => true,
             Panel { Background: ImageBrush or VisualBrush } => true,
+            // A ground drawn as a gradient, or through a mask - the start page's welcome, the marker washed over navy
+            // in a border beside the words rather than round them (2.0.0): the walk up never met it, and the white
+            // words on it were measured on the light window under the banner, at 1.3 to 1.
+            Border { Background: GradientBrush } => true,
+            Border { OpacityMask: not null } => true,
+            Panel { Background: GradientBrush } => true,
             _ => false,
         };
         if (picture && node is FrameworkElement fe && ShownBoundsOf(fe) is { } b && b.IntersectsWith(over)) return true;

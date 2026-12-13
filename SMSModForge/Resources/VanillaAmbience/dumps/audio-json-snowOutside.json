@@ -1,0 +1,42 @@
+{
+  "path": "Weather_System_Outside/Prefab_Snowy_Day/Snow_Core/Audio Source",
+  "active": false,
+  "enabled": true,
+  "playOnAwake": true,
+  "isPlaying": false,
+  "clip": "Wind Loop NEW",
+  "length": 14.1176414,
+  "frequency": 44100,
+  "channels": 2,
+  "volume": 0.06,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "mixer": "CoreAudio",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "dopplerLevel": 1.0,
+  "spread": 0.0,
+  "priority": 128,
+  "mute": false,
+  "bypassEffects": false,
+  "world": [
+    0.0,
+    7.54826355,
+    0.0
+  ],
+  "listener": "Main Camera",
+  "listenerWorld": [
+    0.0,
+    0.0,
+    -10.0
+  ],
+  "listenerDistance": 12.5290174,
+  "fromCamera": [
+    0.0,
+    7.54826355,
+    10.0
+  ]
+}

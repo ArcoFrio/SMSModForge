@@ -353,6 +353,30 @@ public sealed class GameObjectDef
     [JsonProperty("effect", Order = 32, NullValueHandling = NullValueHandling.Ignore)]
     public EffectDef? Effect { get; set; }
 
+    /// <summary>
+    /// The blink given to one of the game's objects (2.0.0, the game's people on the NPCs tab): a closed-eyes picture
+    /// laid over its own, as an NPC's of the pack's. Null for none; only read with <see cref="Bind"/> - a character of
+    /// the pack's has its blink on its NPC.
+    /// </summary>
+    [JsonProperty("blink", Order = 35, NullValueHandling = NullValueHandling.Ignore)]
+    public NpcBlinkDef? Blink { get; set; }
+
+    // ── What a bound object's own picture fields give the game's (2.0.0, Arco: "change everything about the vanilla
+    //    game"). Until then they were shown on a bound object and did nothing: neither written nor read by the plugin.
+
+    /// <summary>The game's object drawn with a picture of the pack's.</summary>
+    [JsonIgnore]
+    public bool GivesPicture => Bind && !string.IsNullOrWhiteSpace(Sprite);
+
+    /// <summary>The game's object moved by a mask of the pack's, through the level's pass or the characters' jiggle, in
+    /// place of whatever moved it in the game.</summary>
+    [JsonIgnore]
+    public bool GivesMovement => Bind && MaskMeans is MaskLevel or MaskJiggle;
+
+    /// <summary>The game's object blinks.</summary>
+    [JsonIgnore]
+    public bool GivesBlink => Bind && !string.IsNullOrWhiteSpace(Blink?.Sprite);
+
     /// <summary>The light the game's object has, as the catalog read it: null
     /// for an object the pack makes, or one of the game's with no light.</summary>
     [JsonIgnore]
@@ -462,12 +486,14 @@ public sealed class GameObjectDef
 
     /// <summary>True when this node owns renderer-ish properties (sprite,
     /// sorting, alpha, mask, parallax). A bound or copied node never does —
-    /// those belong to the object that's already there, or was copied.</summary>
+    /// those belong to the object that's already there, or was copied - save
+    /// the picture, mask and blink a bound one is given
+    /// (<see cref="GivesPicture"/>).</summary>
     [JsonIgnore]
     public bool AppliesOwnVisuals => !KeepsWhatItFinds;
 
     // Bind-gated: omitted only when writing the manifest. See MayOmit.
-    public bool ShouldSerializeSprite() => MayOmit(AppliesOwnVisuals);
+    public bool ShouldSerializeSprite() => MayOmit(AppliesOwnVisuals || GivesPicture);
     public bool ShouldSerializeX() => MayOmit(AppliesTransform);
     public bool ShouldSerializeY() => MayOmit(AppliesTransform);
     public bool ShouldSerializeRotationZ() => MayOmit(AppliesTransform) && RotationZ != 0f;
@@ -484,11 +510,12 @@ public sealed class GameObjectDef
     public bool ShouldSerializeParallaxIsUI() => MayOmit(AppliesOwnVisuals) && !ParallaxDisabled && ParallaxIsUI;
     public bool ShouldSerializeStartActive() => MayOmit(!KeepsWhatItFinds || OverrideActive);
     public bool ShouldSerializeStartAlpha() => MayOmit(AppliesOwnVisuals);
-    public bool ShouldSerializeMask() => MayOmit(AppliesOwnVisuals) && !string.IsNullOrEmpty(Mask);
+    public bool ShouldSerializeMask() => MayOmit(AppliesOwnVisuals || GivesMovement) && !string.IsNullOrEmpty(Mask);
     // Only what the mask alone would not say: a back layer's or a jiggle, or a kind that disagrees with the mask.
-    public bool ShouldSerializeMaskKind() => MayOmit(AppliesOwnVisuals) && !string.IsNullOrEmpty(MaskKind)
+    public bool ShouldSerializeMaskKind() => MayOmit(AppliesOwnVisuals || GivesMovement) && !string.IsNullOrEmpty(MaskKind)
         && MaskKind != (string.IsNullOrEmpty(Mask) ? MaskNone : MaskLevel);
-    public bool ShouldSerializeJiggle() => MayOmit(AppliesOwnVisuals) && Jiggle != null && MaskKind == MaskJiggle;
+    public bool ShouldSerializeJiggle() => MayOmit(AppliesOwnVisuals || GivesMovement) && Jiggle != null && MaskKind == MaskJiggle;
+    public bool ShouldSerializeBlink() => MayOmit(GivesBlink);
     // Value-defaulted: an omitted empty list or empty string reads back as
     // itself, so these are safe to drop on any serialization.
     public bool ShouldSerializeComponents() => Components.Count > 0;

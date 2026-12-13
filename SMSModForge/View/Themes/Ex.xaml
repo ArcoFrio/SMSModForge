@@ -19,7 +19,8 @@
                     xmlns:ctl="clr-namespace:SMSModForge.View.Controls"
                     xmlns:view="clr-namespace:SMSModForge.View"
                     xmlns:conv="clr-namespace:SMSModForge.View.Converters"
-                    xmlns:l="clr-namespace:SMSModForge.Localization">
+                    xmlns:l="clr-namespace:SMSModForge.Localization"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
 
     <!-- The glow round what is pointed at or focused - Ex.Glow and
          Ex.GlowSoft - is made by ThemeManager in each theme's accent.
@@ -60,6 +61,31 @@
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.45"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- The words and the small signs that add to a list: Classic's in App.xaml, its box cut as EX's buttons are. -->
+    <ControlTemplate x:Key="Theme.ListFootAddTemplate" TargetType="Button">
+        <ctl:ChamferBorder x:Name="bd" Background="Transparent" BorderBrush="Transparent" Cut="4" Corners="TopLeft, BottomRight"
+                           Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center">
+                <ContentPresenter.Resources>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Foreground" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </Style>
+                </ContentPresenter.Resources>
+            </ContentPresenter>
+        </ctl:ChamferBorder>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.TabHover}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="bd" Property="Opacity" Value="0.45"/>
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
@@ -262,6 +288,7 @@
                      Foreground="{TemplateBinding Foreground}" CaretBrush="{DynamicResource Theme.Text}"
                      SelectionBrush="{DynamicResource Theme.Accent}"
                      Margin="4,3,26,3" VerticalAlignment="Center" Focusable="True"
+                     view:EmptyNote.Text="{TemplateBinding view:EmptyNote.Text}"
                      IsReadOnly="{TemplateBinding IsReadOnly}"/>
             <Popup x:Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True"
                    IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
@@ -302,8 +329,9 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
-    <!-- A row in a dropdown: a bar in the accent down its left edge when it
-         is the one pointed at or chosen. -->
+    <!-- A row in a dropdown: the one pointed at lit, the one chosen circled in the marker as a list's is, and
+         glowing (2.0.0, the sketch Arco picked: the same loose ring as Classic's, lit; a bar down its left edge
+         before). -->
     <ControlTemplate x:Key="Theme.ComboItemTemplate" TargetType="ComboBoxItem">
         <Grid>
             <Border x:Name="bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
@@ -313,32 +341,93 @@
                     <ContentPresenter/>
                 </DockPanel>
             </Border>
-            <Rectangle x:Name="bar" Width="3" HorizontalAlignment="Left" Fill="Transparent"/>
+            <view:MarkerRing x:Name="ring" Stroke="{DynamicResource Theme.Marker}" Thickness="1.5"
+                             IsOn="{TemplateBinding IsSelected}"/>
         </Grid>
         <ControlTemplate.Triggers>
             <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.AccentSoft}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.Accent}"/>
+                <Setter TargetName="ring" Property="Effect" Value="{DynamicResource Ex.GlowSoft}"/>
             </Trigger>
             <Trigger Property="IsHighlighted" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.Selection}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.Accent}"/>
             </Trigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
-    <!-- ══ Lists and trees: the same bar on the chosen row ═══════════════ -->
+    <!-- ══ Lists and trees: the chosen row circled, and lit ═════════════
+         In the marker's loose ring, glowing (2.0.0, the sketch Arco picked; a closed loop with cut corners for a
+         day, a bar down the left before). A tab's own list of records (view:RecordList.Is) is a column of strips
+         on the table, numbered in edge print, two pixels apart, the ring the sketch's oval. -->
     <ControlTemplate x:Key="Theme.ListItemTemplate" TargetType="ListBoxItem">
         <Grid>
             <Border x:Name="bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" view:Motions.Wash="{TemplateBinding IsSelected}"
                     SnapsToDevicePixels="True">
-                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                  VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                <Grid>
+                    <!-- The row's place's picture (or NPC's texture), faint, a strip at its own shape at the row's right edge, 7.5 (a place's) or three (an NPC's)
+                             times as wide as the row is high and fading towards its words (2.0.0, View/PlaceArt): nothing
+                         unless the list gives its rows a place. Past the strip's padding, to its edges. -->
+                    <!-- On a canvas, which asks the row for no width: a strip longer than a narrow list is wide goes under the
+                         list's edge, and the list does not scroll sideways to show the rest of it (Arco's visual round 2). On whole
+                         pixels, wherever the list's edge is: the picture is the same pixels at any width. -->
+                    <Canvas ClipToBounds="True" IsHitTestVisible="False" UseLayoutRounding="True">
+                        <Rectangle x:Name="art" IsHitTestVisible="False" Opacity="{DynamicResource Theme.RowArtOpacity}" Canvas.Right="0"
+                                   Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}"
+                                   Fill="{Binding (view:PlaceArt.Picture), RelativeSource={RelativeSource TemplatedParent}}">
+                            <!-- As long as the row's share says: a place's 7.5 of its heights, an NPC's 3 (View/PlaceArt.Share). -->
+                            <Rectangle.Width>
+                                <MultiBinding Converter="{x:Static conv:ShareOfConverter.Instance}" ConverterParameter="1600">
+                                    <Binding Path="ActualHeight" RelativeSource="{RelativeSource AncestorType=Grid}"/>
+                                    <Binding Path="(view:PlaceArt.Share)" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                </MultiBinding>
+                            </Rectangle.Width>
+                            <Rectangle.OpacityMask>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="Transparent" Offset="0"/>
+                                    <GradientStop Color="Black" Offset="0.5"/>
+                                </LinearGradientBrush>
+                            </Rectangle.OpacityMask>
+                        </Rectangle>
+                    </Canvas>
+                    <!-- A row with a picture is a picture row's height (2.0.0, Controls/PictureRow), as the Characters list's are. -->
+                    <ctl:PictureRow x:Name="pictureRow" Visibility="Collapsed" HorizontalAlignment="Left"/>
+                    <DockPanel>
+                        <TextBlock x:Name="number" DockPanel.Dock="Left" Visibility="Collapsed" Width="20" VerticalAlignment="Center"
+                                   FontSize="10.5" FontWeight="Normal" FontFamily="{DynamicResource Theme.EdgeFont}" Foreground="{DynamicResource Theme.EdgePrint}"
+                                   Text="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static conv:RowNumberConverter.Instance}}"/>
+                        <!-- The words, and the record's own Rename, Duplicate and Delete just after them while the mouse is on
+                             the row (2.0.0, Controls/RowTools, AfterWords): clear of the pictures at the row's ends, and only in a
+                             list with a bar over it. -->
+                        <ctl:AfterWords>
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                            <ctl:RowTools x:Name="rowTools" Visibility="Collapsed"/>
+                        </ctl:AfterWords>
+                    </DockPanel>
+                </Grid>
             </Border>
-            <Rectangle x:Name="bar" Width="3" HorizontalAlignment="Left" Fill="Transparent"
-                       view:Motions.Grow="{TemplateBinding IsSelected}" view:Motions.GrowAxis="Y" view:Motions.GrowOnUse="True"/>
+            <view:MarkerRing x:Name="ring" Stroke="{DynamicResource Theme.Marker}" Thickness="1.5"
+                             IsOn="{TemplateBinding IsSelected}"
+                             IsActive="{Binding (Selector.IsSelectionActive), RelativeSource={RelativeSource TemplatedParent}}"/>
         </Grid>
         <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="rowTools" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="view:PlaceArt.Has" Value="True">
+                <Setter TargetName="pictureRow" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <DataTrigger Binding="{Binding (view:RecordList.Is), RelativeSource={RelativeSource AncestorType=ListBox}}" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.Surface}"/>
+                <Setter TargetName="bd" Property="Margin" Value="6,0,6,2"/>
+                <Setter TargetName="bd" Property="Padding" Value="6,0,8,0"/>
+                <Setter TargetName="art" Property="Margin" Value="-6,0,-8,0"/>
+                <Setter TargetName="bd" Property="MinHeight" Value="22"/>
+                <Setter TargetName="number" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="ring" Property="Margin" Value="6,0,6,2"/>
+            </DataTrigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="ring" Property="Effect" Value="{DynamicResource Ex.GlowSoft}"/>
+                <Setter Property="Panel.ZIndex" Value="1"/>
+            </Trigger>
             <Trigger Property="IsMouseOver" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.Hover}"/>
             </Trigger>
@@ -348,7 +437,6 @@
                     <Condition Property="Selector.IsSelectionActive" Value="False"/>
                 </MultiTrigger.Conditions>
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.SelectionInactive}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.TextMuted}"/>
             </MultiTrigger>
             <MultiTrigger>
                 <MultiTrigger.Conditions>
@@ -356,7 +444,6 @@
                     <Condition Property="Selector.IsSelectionActive" Value="True"/>
                 </MultiTrigger.Conditions>
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.Selection}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.Accent}"/>
             </MultiTrigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.5"/>
@@ -381,7 +468,7 @@
                  row's own indent, which the list's edge cuts off - so one row
                  reads from the next. The row lights up the whole way across. -->
             <!-- In the accent's tint, not grey: EX's own colour (the author). -->
-            <Rectangle Grid.Column="0" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom" Margin="-2000,0,0,0"
+            <Rectangle x:Name="rule" Grid.Column="0" Grid.ColumnSpan="3" Height="1" VerticalAlignment="Bottom" Margin="-2000,0,0,0"
                        Fill="{DynamicResource Theme.Accent}" Opacity="0.16" SnapsToDevicePixels="True"
                        IsHitTestVisible="False"/>
             <!-- A folder's children hang from a line under its arrow, each on a
@@ -393,7 +480,7 @@
                        SnapsToDevicePixels="True" IsHitTestVisible="False"/>
             <!-- This row's branch, out from its folder's line: the line runs 8
                  to the left of the row, down the middle of the folder's arrow. -->
-            <Rectangle Grid.Row="0" Grid.Column="0" Width="12" Height="1" Margin="-8,0,0,0"
+            <Rectangle x:Name="branch" Grid.Row="0" Grid.Column="0" Width="12" Height="1" Margin="-8,0,0,0"
                        HorizontalAlignment="Left" VerticalAlignment="Center"
                        Fill="{DynamicResource Theme.Accent}" Opacity="0.5" SnapsToDevicePixels="True" IsHitTestVisible="False"
                        Visibility="{Binding RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static view:TreeBranch.Visibility}}"/>
@@ -403,16 +490,106 @@
                 <Border x:Name="Bd" Background="{TemplateBinding Background}" MinHeight="18" view:Motions.Wash="{TemplateBinding IsSelected}"
                         BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
                         Padding="3,0" SnapsToDevicePixels="True">
-                    <ContentPresenter x:Name="PART_Header" ContentSource="Header"
-                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                    <Grid>
+                        <!-- The colour of the folder the row is, or is in (2.0.0, View/FolderTint): fainter down the tree. -->
+                        <Rectangle x:Name="tint" IsHitTestVisible="False" Margin="-3,0,-3,0"
+                                   Fill="{Binding (view:FolderTint.Row), RelativeSource={RelativeSource TemplatedParent}}"/>
+                        <!-- The row's place's picture (or NPC's texture), faint, a strip at its own shape at the row's right edge, 7.5 (a place's) or three (an NPC's)
+                             times as wide as the row is high and fading towards its words (2.0.0, View/PlaceArt): nothing
+                             unless the list gives its rows a place. Past the strip's padding, to its edges. -->
+                        <!-- On a canvas, which asks the row for no width: a strip longer than a narrow list is wide goes under the
+                             list's edge, and the list does not scroll sideways to show the rest of it (Arco's visual round 2). On whole
+                             pixels, wherever the list's edge is: the picture is the same pixels at any width. -->
+                        <Canvas ClipToBounds="True" IsHitTestVisible="False" UseLayoutRounding="True">
+                            <Rectangle x:Name="art" IsHitTestVisible="False" Opacity="{DynamicResource Theme.RowArtOpacity}" Canvas.Right="0"
+                                       Height="{Binding ActualHeight, RelativeSource={RelativeSource AncestorType=Canvas}}"
+                                       Fill="{Binding (view:PlaceArt.Picture), RelativeSource={RelativeSource TemplatedParent}}">
+                                <!-- As long as the row's share says: a place's 7.5 of its heights, an NPC's 3 (View/PlaceArt.Share). -->
+                                <Rectangle.Width>
+                                    <MultiBinding Converter="{x:Static conv:ShareOfConverter.Instance}" ConverterParameter="1600">
+                                        <Binding Path="ActualHeight" RelativeSource="{RelativeSource AncestorType=Grid}"/>
+                                        <Binding Path="(view:PlaceArt.Share)" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                    </MultiBinding>
+                                </Rectangle.Width>
+                                <Rectangle.OpacityMask>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                        <GradientStop Color="Transparent" Offset="0"/>
+                                        <GradientStop Color="Black" Offset="0.5"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.OpacityMask>
+                            </Rectangle>
+                        </Canvas>
+                        <!-- A row with a picture is a picture row's height (2.0.0, Controls/PictureRow), as the Characters list's are. -->
+                        <ctl:PictureRow x:Name="pictureRow" Visibility="Collapsed" HorizontalAlignment="Left"/>
+                        <!-- The row's dialogue's speakers, head and shoulders, lined up from its right edge and fading towards its
+                             words (2.0.0, View/DialogueBusts): nothing unless the list gives its rows a dialogue. -->
+                        <Rectangle x:Name="busts" IsHitTestVisible="False" Opacity="{DynamicResource Theme.RowBustOpacity}"
+                                   Fill="{Binding (view:DialogueBusts.Picture), RelativeSource={RelativeSource TemplatedParent}}">
+                            <Rectangle.OpacityMask>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="Transparent" Offset="0.25"/>
+                                    <GradientStop Color="Black" Offset="0.7"/>
+                                </LinearGradientBrush>
+                            </Rectangle.OpacityMask>
+                        </Rectangle>
+                        <DockPanel>
+                            <TextBlock x:Name="number" DockPanel.Dock="Left" Visibility="Collapsed" Width="20" VerticalAlignment="Center"
+                                       FontSize="10.5" FontWeight="Normal" FontFamily="{DynamicResource Theme.EdgeFont}" Foreground="{DynamicResource Theme.EdgePrint}"
+                                       Text="{Binding (ItemsControl.AlternationIndex), RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static conv:RowNumberConverter.Instance}}"/>
+                            <!-- The words, and the record's own Rename, Duplicate and Delete just after them while the mouse is on
+                                 the row (2.0.0, Controls/RowTools, AfterWords): clear of the pictures at the row's ends, and only in a
+                                 list with a bar over it. -->
+                            <ctl:AfterWords>
+                                <ContentPresenter x:Name="PART_Header" ContentSource="Header" VerticalAlignment="Center"
+                                                  HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+                                <ctl:RowTools x:Name="rowTools" Visibility="Collapsed"/>
+                            </ctl:AfterWords>
+                        </DockPanel>
+                    </Grid>
                 </Border>
-                <Rectangle x:Name="bar" Width="3" HorizontalAlignment="Left" Fill="Transparent"
-                           view:Motions.Grow="{TemplateBinding IsSelected}" view:Motions.GrowAxis="Y" view:Motions.GrowOnUse="True"/>
+                <view:MarkerRing x:Name="ring" Stroke="{DynamicResource Theme.Marker}" Thickness="1.5"
+                                 IsOn="{TemplateBinding IsSelected}"
+                                 IsActive="{Binding (Selector.IsSelectionActive), RelativeSource={RelativeSource TemplatedParent}}"/>
             </Grid>
             <ItemsPresenter x:Name="ItemsHost" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
                             view:Motions.Reveal="{TemplateBinding IsExpanded}"/>
         </Grid>
         <ControlTemplate.Triggers>
+            <Trigger SourceName="Bd" Property="IsMouseOver" Value="True"><Setter TargetName="rowTools" Property="Visibility" Value="Visible"/></Trigger>
+            <Trigger Property="view:PlaceArt.Has" Value="True">
+                <Setter TargetName="pictureRow" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <!-- A strip on the table (2.0.0): the panels' colour, two pixels under it, numbered; no rule across. -->
+            <DataTrigger Binding="{Binding (view:RecordList.InTree), RelativeSource={RelativeSource Self}}" Value="True">
+                <Setter TargetName="rule" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.Surface}"/>
+                <Setter TargetName="Bd" Property="Margin" Value="0,0,6,2"/>
+                <Setter TargetName="Bd" Property="Padding" Value="6,0,8,0"/>
+                <Setter TargetName="art" Property="Margin" Value="-6,0,-8,0"/>
+                <Setter TargetName="busts" Property="Margin" Value="-6,0,-8,0"/>
+                <Setter TargetName="tint" Property="Margin" Value="-6,0,-8,0"/>
+                <Setter TargetName="Bd" Property="MinHeight" Value="22"/>
+                <Setter TargetName="number" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="ring" Property="Margin" Value="0,0,6,2"/>
+            </DataTrigger>
+            <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="ring" Property="Effect" Value="{DynamicResource Ex.GlowSoft}"/>
+                <Setter Property="Panel.ZIndex" Value="1"/>
+            </Trigger>
+            <!-- Chosen along with the selected row (view:RecordList.AlsoPicked, 2.0.0): outlined and glowing as it is. -->
+            <Trigger Property="view:RecordList.AlsoPicked" Value="True">
+                <Setter TargetName="ring" Property="IsOn" Value="True"/>
+                <Setter TargetName="ring" Property="Effect" Value="{DynamicResource Ex.GlowSoft}"/>
+            </Trigger>
+            <!-- Under a folder's colour the lines are in it too, fainter down the tree (2.0.0, View/FolderTint). -->
+            <Trigger Property="view:FolderTint.HasGuide" Value="True">
+                <Setter TargetName="guide" Property="Fill" Value="{Binding (view:FolderTint.Guide), RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Setter TargetName="guide" Property="Opacity" Value="1"/>
+            </Trigger>
+            <Trigger Property="view:FolderTint.HasBranch" Value="True">
+                <Setter TargetName="branch" Property="Fill" Value="{Binding (view:FolderTint.Branch), RelativeSource={RelativeSource TemplatedParent}}"/>
+                <Setter TargetName="branch" Property="Opacity" Value="1"/>
+            </Trigger>
             <Trigger Property="IsExpanded" Value="False">
                 <Setter TargetName="ItemsHost" Property="Visibility" Value="Collapsed"/>
                 <Setter TargetName="guide" Property="Visibility" Value="Collapsed"/>
@@ -430,7 +607,6 @@
                     <Condition Property="IsSelectionActive" Value="False"/>
                 </MultiTrigger.Conditions>
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.SelectionInactive}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.TextMuted}"/>
             </MultiTrigger>
             <MultiTrigger>
                 <MultiTrigger.Conditions>
@@ -438,7 +614,6 @@
                     <Condition Property="IsSelectionActive" Value="True"/>
                 </MultiTrigger.Conditions>
                 <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.Selection}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.Accent}"/>
             </MultiTrigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.5"/>
@@ -483,6 +658,32 @@
             </Trigger>
             <Trigger Property="IsKeyboardFocused" Value="True">
                 <Setter TargetName="box" Property="BorderBrush" Value="{DynamicResource Theme.Text}"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.5"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- One of a few answers side by side (2.0.0, the sketch Arco picked): dark boxes set into the panel, the chosen
+         one circled in the marker and glowing. -->
+    <ControlTemplate x:Key="Theme.SegmentTemplate" TargetType="RadioButton">
+        <Grid Background="Transparent" SnapsToDevicePixels="True">
+            <Border x:Name="bd" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    BorderThickness="1" Padding="10,1">
+                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"
+                                  TextElement.FontWeight="SemiBold"/>
+            </Border>
+            <view:MarkerRing x:Name="ring" Stroke="{DynamicResource Theme.Marker}" Thickness="1.5"
+                             IsOn="{Binding IsChecked, RelativeSource={RelativeSource TemplatedParent}}"
+                             Effect="{DynamicResource Ex.GlowSoft}"/>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.Hover}"/>
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+                <Setter TargetName="bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
             </Trigger>
             <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Opacity" Value="0.5"/>
@@ -629,8 +830,8 @@
                 <!-- One segment per step, lit as they are reached, over a line that fills. -->
                 <StackPanel DockPanel.Dock="Top" Margin="16,12,16,4">
                     <DockPanel>
-                        <TextBlock DockPanel.Dock="Right" Text="{Binding Progress}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,0"
-                                   Foreground="{DynamicResource Theme.Accent}" VerticalAlignment="Center"/>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding Progress}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,0" FontFamily="{DynamicResource Theme.EdgeFont}"
+                                   Foreground="{DynamicResource Theme.EdgePrint}" VerticalAlignment="Center"/>
                         <ItemsControl ItemsSource="{Binding StepItems}" VerticalAlignment="Center">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate><UniformGrid Rows="1"/></ItemsPanelTemplate>
@@ -728,7 +929,7 @@
                         </Grid>
 
                         <TextBlock Text="{l:T tutorialCoach.steps}" FontWeight="Bold" FontSize="11" Margin="4,18,0,8"
-                                   Foreground="{DynamicResource Theme.Accent}"/>
+                                   Foreground="{DynamicResource Theme.AccentInk}"/>
                         <!-- The steps as a timeline: a line down the left joining their markers. -->
                         <ItemsControl x:Name="PART_Steps" ItemsSource="{Binding StepItems}">
                             <ItemsControl.ItemTemplate>
@@ -771,7 +972,7 @@
                                             <Setter TargetName="mark" Property="Stroke" Value="{DynamicResource Theme.Accent}"/>
                                             <Setter TargetName="mark" Property="Effect" Value="{DynamicResource Ex.Glow}"/>
                                             <Setter TargetName="title" Property="FontWeight" Value="Bold"/>
-                                            <Setter TargetName="title" Property="Foreground" Value="{DynamicResource Theme.Accent}"/>
+                                            <Setter TargetName="title" Property="Foreground" Value="{DynamicResource Theme.AccentInk}"/>
                                         </DataTrigger>
                                     </DataTemplate.Triggers>
                                 </DataTemplate>
@@ -807,7 +1008,7 @@
                                Cut="8" Corners="TopLeft, BottomRight" Padding="{TemplateBinding Padding}">
                 <StackPanel Orientation="Horizontal">
                     <TextBlock x:Name="glyph" Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="14"
-                               VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Theme.Accent}"/>
+                               VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource Theme.AccentInk}"/>
                     <ContentPresenter VerticalAlignment="Center">
                         <ContentPresenter.Resources>
                             <Style TargetType="TextBlock">
@@ -838,6 +1039,33 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <!-- A list's column headings (2.0.0; Pack translations): headed as a list is, in small spaced capitals over a
+         rule, on the panel's own colour - EX had a white band under its pale words. Keeps the grip that sizes a column. -->
+    <ControlTemplate x:Key="Theme.ColumnHeaderTemplate" TargetType="GridViewColumnHeader">
+        <Grid>
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="0,0,0,1"
+                    Padding="{TemplateBinding Padding}">
+                <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center">
+                    <ContentPresenter.Resources>
+                        <DataTemplate DataType="{x:Type sys:String}">
+                            <TextBlock Style="{DynamicResource Theme.ListHeading}" TextTrimming="CharacterEllipsis"
+                                       Text="{Binding Converter={x:Static conv:SpacedCapsConverter.Instance}}"/>
+                        </DataTemplate>
+                    </ContentPresenter.Resources>
+                </ContentPresenter>
+            </Border>
+            <Thumb x:Name="PART_HeaderGripper" HorizontalAlignment="Right" Width="8" Margin="0,0,-4,0" Cursor="SizeWE">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="Transparent">
+                            <Rectangle Width="1" Margin="0,5" HorizontalAlignment="Center" Fill="{DynamicResource Theme.Accent}" Opacity="0.5"/>
+                        </Border>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+        </Grid>
+    </ControlTemplate>
+
     <ControlTemplate x:Key="Theme.HomeCardTemplate" TargetType="HeaderedContentControl">
         <Grid>
             <Grid x:Name="frame" IsHitTestVisible="False">
@@ -848,7 +1076,9 @@
             <ctl:ChamferBorder x:Name="bd" Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.Border}" Stroke="1"
                                Cut="14" Corners="TopRight, BottomLeft">
                 <DockPanel>
-                    <!-- A panel's head: the accent's notch, the glyph, the heading in capitals' weight. -->
+                    <!-- A panel's head: the accent's notch glowing down its left, the page's glyph, the heading in
+                         the sections' spaced capitals (2.0.0) over a rule (1.10.1's light, back 2026-12-09: Arco, "I see no light emanating
+                         from anything anymore, and I want it back"). -->
                     <Grid DockPanel.Dock="Top">
                         <Border Background="{DynamicResource Theme.Chrome}" Opacity="0.85"/>
                         <DockPanel Margin="0,7,18,7">
@@ -856,9 +1086,14 @@
                                        Effect="{DynamicResource Ex.GlowSoft}"/>
                             <TextBlock DockPanel.Dock="Left" Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="13"
                                        Foreground="{DynamicResource Theme.Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center"
-                                              TextElement.FontSize="14" TextElement.FontWeight="Black"
-                                              TextElement.Foreground="{DynamicResource Theme.Heading}"/>
+                            <ContentPresenter ContentSource="Header" VerticalAlignment="Center">
+                                <ContentPresenter.Resources>
+                                    <DataTemplate DataType="{x:Type sys:String}">
+                                        <TextBlock Style="{DynamicResource Theme.ListHeading}" FontSize="12" TextWrapping="Wrap"
+                                                   Text="{Binding Converter={x:Static conv:SpacedCapsConverter.Instance}}"/>
+                                    </DataTemplate>
+                                </ContentPresenter.Resources>
+                            </ContentPresenter>
                         </DockPanel>
                         <Rectangle Height="1" VerticalAlignment="Bottom" Fill="{DynamicResource Theme.Accent}" Opacity="0.5"/>
                     </Grid>
@@ -873,16 +1108,18 @@
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
+    <!-- A banner (Tag: its picture) in film rebate (2.0.0, as Classic's): the words on the rebate, the picture framed
+         in it down the right half. The accent's light washing up from its lower left and a glowing bar along its foot
+         (1.10.1's, back 2026-12-09 with the rest of EX's light). -->
     <ControlTemplate x:Key="Theme.HomeHeroTemplate" TargetType="ContentControl">
         <Grid>
-            <!-- Dark under the words in every EX theme, light ones too: the words are white. -->
-            <ctl:ChamferBorder Background="#FF0B0C13" Stroke="0" Cut="22" Corners="TopLeft, BottomRight">
+            <ctl:ChamferBorder Background="{DynamicResource Theme.RebateFill}" Stroke="0" Cut="22" Corners="TopLeft, BottomRight">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <Border Grid.ColumnSpan="2" Background="{DynamicResource Theme.Accent}">
+                    <Border Grid.ColumnSpan="2" Background="{DynamicResource Theme.Accent}" IsHitTestVisible="False">
                         <Border.OpacityMask>
                             <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
                                 <GradientStop Color="#50000000" Offset="0"/>
@@ -890,36 +1127,17 @@
                             </LinearGradientBrush>
                         </Border.OpacityMask>
                     </Border>
-                    <Border Grid.Column="1">
-                        <Border.Background>
+                    <ctl:ChamferBorder Grid.Column="1" Margin="0,7,7,7" Stroke="0" Cut="14" Corners="BottomRight">
+                        <ctl:ChamferBorder.Background>
                             <ImageBrush ImageSource="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                         Stretch="UniformToFill" AlignmentY="Center"/>
-                        </Border.Background>
-                    </Border>
-                    <Border Grid.ColumnSpan="2" Opacity="0.2">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="22,22" MappingMode="Absolute" SpreadMethod="Repeat">
-                                <GradientStop Color="#00FFFFFF" Offset="0"/>
-                                <GradientStop Color="#00FFFFFF" Offset="0.5"/>
-                                <GradientStop Color="#66FFFFFF" Offset="0.5"/>
-                                <GradientStop Color="#66FFFFFF" Offset="0.6"/>
-                                <GradientStop Color="#00FFFFFF" Offset="0.6"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <Border Grid.Column="1">
-                        <Border.Background>
-                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
-                                <GradientStop Color="#FF0B0C13" Offset="0"/>
-                                <GradientStop Color="#000B0C13" Offset="0.4"/>
-                            </LinearGradientBrush>
-                        </Border.Background>
-                    </Border>
-                    <ContentPresenter Grid.ColumnSpan="2" Margin="{TemplateBinding Padding}"/>
+                        </ctl:ChamferBorder.Background>
+                    </ctl:ChamferBorder>
+                    <ContentPresenter Margin="{TemplateBinding Padding}"/>
                 </Grid>
             </ctl:ChamferBorder>
             <Rectangle Height="3" Width="180" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="22,0,0,0"
-                       Fill="{DynamicResource Theme.Accent}" Effect="{DynamicResource Ex.Glow}"/>
+                       Fill="{DynamicResource Theme.Accent}" Effect="{DynamicResource Ex.Glow}" IsHitTestVisible="False"/>
         </Grid>
     </ControlTemplate>
 
@@ -933,15 +1151,17 @@
             <ctl:ChamferBorder x:Name="bd" Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.Border}"
                                Stroke="1" Cut="12" Corners="TopLeft, BottomRight">
                 <DockPanel>
+                    <!-- The picture as a frame in film rebate (2.0.0), the accent's edge glowing down its side (1.10.1's). -->
                     <Grid DockPanel.Dock="Left" Width="132">
-                        <Border Background="{DynamicResource Theme.Chrome}"/>
-                        <Border>
+                        <Border Background="{DynamicResource Theme.RebateFill}"/>
+                        <Border Margin="5">
                             <Border.Background>
                                 <ImageBrush ImageSource="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
                                             Stretch="UniformToFill" AlignmentY="Center"/>
                             </Border.Background>
                         </Border>
-                        <Rectangle Width="3" HorizontalAlignment="Right" Fill="{DynamicResource Theme.Accent}"/>
+                        <Rectangle Width="3" HorizontalAlignment="Right" Fill="{DynamicResource Theme.Accent}"
+                                   Effect="{DynamicResource Ex.GlowSoft}"/>
                     </Grid>
                     <ContentPresenter Margin="{TemplateBinding Padding}"/>
                 </DockPanel>
@@ -970,16 +1190,37 @@
                          records the tab holds (the author, 1.8.0). -->
                     <Grid x:Name="icon" Visibility="Collapsed" HorizontalAlignment="Center" Margin="0,0,0,3">
                         <TextBlock x:Name="glyph" FontFamily="Segoe MDL2 Assets" FontSize="20" HorizontalAlignment="Center"
-                                   Text="{Binding (view:TabIcon.Glyph), RelativeSource={RelativeSource TemplatedParent}}"/>
+                                   Text="{Binding (view:TabIcon.Glyph), RelativeSource={RelativeSource TemplatedParent}}"
+                                   Visibility="{Binding (view:TabIcon.Image), RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static conv:NullToVisibilityConverter.Instance}, ConverterParameter=Invert}"/>
+                        <!-- A tab's own picture in place of its glyph (TabIcon.Image): the ModForge tab's logo, that
+                             tab drawn larger than the rest (2.0.0, Arco). -->
+                        <Image x:Name="picture" Width="34" Height="34" HorizontalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="{Binding (view:TabIcon.Image), RelativeSource={RelativeSource TemplatedParent}}"
+                               Visibility="{Binding (view:TabIcon.Image), RelativeSource={RelativeSource TemplatedParent}, Converter={x:Static conv:NullToVisibilityConverter.Instance}}"/>
                         <Border x:Name="badge" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
                                 Margin="0,-5,-16,0" Padding="4,0,4,1" CornerRadius="7" MinWidth="14"
                                 Background="{DynamicResource Theme.Danger}"
                                 view:Motions.Pulse="{Binding (view:TabIcon.Badge), RelativeSource={RelativeSource TemplatedParent}}">
-                            <!-- In the window's colour: white measured 2.46:1 on a dark
-                                 theme's light red; the window is dark there and light
-                                 where the red is dark. -->
-                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Theme.Window}" HorizontalAlignment="Center"
+                            <!-- A colour of its own (Theme.BadgeText, 2.0.0), worked out to read on
+                                 the red, the amber and the grey: white measured 2.46:1 on a dark
+                                 theme's light red, and the window's colour 3.9:1 on the light
+                                 table's grey. -->
+                            <TextBlock FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource Theme.BadgeText}" HorizontalAlignment="Center"
                                        Text="{Binding (view:TabIcon.Badge), RelativeSource={RelativeSource TemplatedParent}}"/>
+                        </Border>
+                        <!-- On the rail, how many records the tab holds, on its icon where the home tab's issues are
+                             (2.0.0, Arco's visual round: "the tab names to show, even in the more compact tab menu ...
+                             along with their numbers as well"). Quiet beside the issues' colour: edge print on a chip
+                             of the hover's tint. -->
+                        <Border x:Name="countChip" Visibility="Collapsed" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Margin="0,-5,-17,0" Padding="3,0,3,1" CornerRadius="6" MinWidth="13"
+                                Background="{DynamicResource Theme.TabHover}">
+                            <!-- In the words' own colour: muted, the number read under 4.5:1 on the chip in the pale looks
+                                 (Frost, Volt, Mint, Cobalt - ThemeWindowTests). -->
+                            <TextBlock FontSize="9.5" HorizontalAlignment="Center"
+                                       FontFamily="{DynamicResource Theme.EdgeFont}" Foreground="{DynamicResource Theme.Text}"
+                                       Text="{Binding (view:TabIcon.Count), RelativeSource={RelativeSource TemplatedParent}}"/>
                         </Border>
                     </Grid>
                     <ContentPresenter x:Name="header" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -990,36 +1231,62 @@
                             </Style>
                         </ContentPresenter.Resources>
                     </ContentPresenter>
+                    <!-- How many the tab holds, as edge print (2.0.0). -->
                     <TextBlock x:Name="count" Visibility="Collapsed" FontSize="10" HorizontalAlignment="Center"
-                               Foreground="{DynamicResource Theme.TextMuted}"
+                               FontFamily="{DynamicResource Theme.EdgeFont}" Foreground="{DynamicResource Theme.EdgePrint}"
                                Text="{Binding (view:TabIcon.Count), RelativeSource={RelativeSource TemplatedParent}}"/>
                 </StackPanel>
             </ctl:ChamferBorder>
             <Rectangle x:Name="bar" Height="2" VerticalAlignment="Bottom" Fill="Transparent" Margin="4,0"
                        view:Motions.Grow="{TemplateBinding IsSelected}"/>
+            <!-- On the rail, the open tab outlined in the marker and glowing (2.0.0: Arco, 2026-12-09 - an outline of
+                 what is chosen, not a loop round its icon). -->
+            <!-- Under the tab's own drawing (Panel.ZIndex -1), so the numbers on the icon stay over it (2.0.0, Arco: "the
+                 Issue count shows fine, but under the highlight when the tab is selected"); the rail's open tab has no
+                 sheet of its own to hide it. -->
+            <view:MarkerRing x:Name="iconRing" Visibility="Collapsed" Margin="5,1,5,1" Stroke="{DynamicResource Theme.Marker}"
+                             Thickness="1.5" IsOn="{TemplateBinding IsSelected}" Effect="{DynamicResource Ex.Glow}"
+                             Panel.ZIndex="-1"/>
         </Grid>
         <ControlTemplate.Triggers>
+            <!-- The rail (2.0.0, the sketch Arco picked): a column of icons, 52 wide with the name in the tip; then
+                 (Arco's visual round) the name under each icon again, small, and how many the tab holds on its icon -
+                 68 wide, where 1.8.0 was 84 with the name and the count each on a line of their own. -->
             <DataTrigger Binding="{Binding TabStripPlacement, RelativeSource={RelativeSource AncestorType=TabControl}}" Value="Left">
-                <Setter TargetName="root" Property="Width" Value="84"/>
+                <Setter TargetName="root" Property="Width" Value="68"/>
                 <Setter TargetName="root" Property="Margin" Value="0,1"/>
-                <!-- Tight enough that every tab fits a 900 px window when none counts records (1.10.0). -->
-                <Setter TargetName="bd" Property="Padding" Value="4,7,4,6"/>
-                <Setter TargetName="bd" Property="Cut" Value="9"/>
+                <Setter TargetName="bd" Property="Padding" Value="3,6,3,5"/>
+                <Setter TargetName="bd" Property="Cut" Value="0"/>
                 <Setter TargetName="stack" Property="Orientation" Value="Vertical"/>
                 <Setter TargetName="icon" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="icon" Property="Margin" Value="0"/>
                 <Setter TargetName="badge" Property="Visibility" Value="Visible"/>
-                <Setter TargetName="count" Property="Visibility" Value="Visible"/>
-                <Setter TargetName="header" Property="TextElement.FontSize" Value="11"/>
-                <Setter TargetName="bar" Property="Height" Value="Auto"/>
-                <Setter TargetName="bar" Property="Width" Value="3"/>
-                <Setter TargetName="bar" Property="Margin" Value="0,6"/>
-                <Setter TargetName="bar" Property="VerticalAlignment" Value="Stretch"/>
-                <Setter TargetName="bar" Property="HorizontalAlignment" Value="Left"/>
-                <Setter TargetName="bar" Property="view:Motions.GrowAxis" Value="Y"/>
+                <Setter TargetName="countChip" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="header" Property="TextElement.FontSize" Value="10"/>
+                <Setter TargetName="header" Property="Margin" Value="0,3,0,0"/>
+                <Setter TargetName="header" Property="MaxWidth" Value="62"/>
+                <Setter TargetName="glyph" Property="FontSize" Value="17"/>
+                <Setter TargetName="iconRing" Property="Visibility" Value="Visible"/>
+                <Setter Property="ToolTip" Value="{Binding Header, RelativeSource={RelativeSource Self}}"/>
+                <!-- On the rail the open icon is circled: no bar down its side as well (2.0.0, the finish review). -->
+                <Setter TargetName="bar" Property="Visibility" Value="Collapsed"/>
             </DataTrigger>
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding TabStripPlacement, RelativeSource={RelativeSource AncestorType=TabControl}}" Value="Left"/>
+                    <Condition Binding="{Binding (view:TabIcon.Image), RelativeSource={RelativeSource Self}, Converter={x:Static conv:NullToVisibilityConverter.Instance}}" Value="Visible"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="bd" Property="Padding" Value="3,5,3,5"/>
+                <Setter TargetName="picture" Property="Width" Value="30"/>
+                <Setter TargetName="picture" Property="Height" Value="30"/>
+                <!-- Its top on the tab's own top: two pixels higher, the tab's outline (which clips) cut the count
+                     (Arco's visual round 2, IssueCountPillTests.EveryNumberOnTheTabsIsDrawnWhole). -->
+                <Setter TargetName="badge" Property="Margin" Value="0,-5,-12,0"/>
+            </MultiDataTrigger>
             <!-- After the rail's, so a nought hides what the rail shows. -->
             <Trigger Property="view:TabIcon.Count" Value="0">
                 <Setter TargetName="count" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="countChip" Property="Visibility" Value="Collapsed"/>
             </Trigger>
             <Trigger Property="view:TabIcon.Badge" Value="0">
                 <Setter TargetName="badge" Property="Visibility" Value="Collapsed"/>
@@ -1032,7 +1299,7 @@
             </Trigger>
             <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="bd" Property="Background" Value="{DynamicResource Theme.TabActive}"/>
-                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.Accent}"/>
+                <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.Marker}"/>
                 <Setter TargetName="bar" Property="Effect" Value="{DynamicResource Ex.Glow}"/>
                 <!-- The accent as ink (Theme.Link): pushed until it reads, where a
                      light accent like Mint's green as it comes did not. -->
@@ -1049,6 +1316,15 @@
                 <Setter TargetName="bar" Property="Fill" Value="{DynamicResource Theme.TextMuted}"/>
                 <Setter Property="Foreground" Value="{DynamicResource Theme.TabActiveText}"/>
             </MultiTrigger>
+            <!-- The rail's open icon: no sheet behind it, the glyph in the words' own colour inside its ring. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding TabStripPlacement, RelativeSource={RelativeSource AncestorType=TabControl}}" Value="Left"/>
+                    <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource Self}}" Value="True"/>
+                </MultiDataTrigger.Conditions>
+                <Setter TargetName="bd" Property="Background" Value="Transparent"/>
+                <Setter TargetName="glyph" Property="Foreground" Value="{DynamicResource Theme.Text}"/>
+            </MultiDataTrigger>
         </ControlTemplate.Triggers>
     </ControlTemplate>
 
@@ -1066,7 +1342,7 @@
             </Rectangle>
             <TextBlock x:Name="arrow" Text="{TemplateBinding Tag}" FontFamily="Segoe MDL2 Assets" FontSize="13"
                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,4,0,0"
-                       Foreground="{DynamicResource Theme.Accent}"/>
+                       Foreground="{DynamicResource Theme.AccentInk}"/>
         </Grid>
         <ControlTemplate.Triggers>
             <Trigger Property="VerticalAlignment" Value="Bottom">
@@ -1129,7 +1405,9 @@
                             </Grid>
                         </Border>
                         <DockPanel x:Name="PackHeader" Grid.Column="1" Margin="16,7,16,5" MinHeight="32">
-                            <Rectangle DockPanel.Dock="Left" Width="4" Margin="0,3,10,3" Fill="{DynamicResource Theme.Accent}"/>
+                            <!-- The accent's bar before the pack's name, glowing (1.10.1's, back 2026-12-09). -->
+                            <Rectangle DockPanel.Dock="Left" Width="4" Margin="0,3,10,3" Fill="{DynamicResource Theme.Accent}"
+                                       Effect="{DynamicResource Ex.GlowSoft}"/>
                             <TextBlock DockPanel.Dock="Left" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
                                        Text="{Binding DataContext.PackName, RelativeSource={RelativeSource AncestorType=Window}}"/>
@@ -1197,22 +1475,16 @@
         </Setter>
     </Style>
 
-    <!-- ══ Groups: a HUD panel - cut corners, the accent's marks at two of
-         them, the title as a strip with a rule running off it ═══════════ -->
+    <!-- ══ Groups: a part of a record ════════════════════════════════════
+         2.0.0, the sketch Arco picked: no tile round it - a hairline across the record, the part's name under it in
+         the edge print's amber, in spaced capitals, its fields below. A record is one panel (Theme.Record), ruled
+         into parts; each group was a tile with a title band before. The panel's help stays behind its "?". -->
     <ControlTemplate x:Key="Theme.GroupTemplate" TargetType="GroupBox">
-        <!-- A tile: cut corners, and its title on a band of the accent's tint
-             across the whole top - a page reads as a board of tiles from
-             across the room. -->
-        <ctl:ChamferBorder Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                           Cut="10" Corners="TopRight, BottomLeft" SnapsToDevicePixels="True">
+        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" Padding="0,7,0,3" SnapsToDevicePixels="True">
             <DockPanel>
-                <Border DockPanel.Dock="Top" Background="{DynamicResource Theme.AccentSoft}" Padding="10,5,18,5">
-                    <DockPanel LastChildFill="True">
-                        <Rectangle DockPanel.Dock="Left" Width="6" Height="6" Margin="0,0,8,0" VerticalAlignment="Center"
-                                   Fill="{DynamicResource Theme.Accent}" RenderTransformOrigin="0.5,0.5">
-                            <Rectangle.RenderTransform><RotateTransform Angle="45"/></Rectangle.RenderTransform>
-                        </Rectangle>
-                        <!-- The panel's help, behind a "?" at the band's end rather
+                <DockPanel DockPanel.Dock="Top" LastChildFill="True" Margin="0,0,0,5">
+                    <!-- The panel's help, behind a "?" at the band's end rather
                              than sitting in the tile (the author, 1.8.0). Shown on a
                              panel that has help: see PanelHelp and HelpText. -->
                         <ToggleButton x:Name="help" DockPanel.Dock="Right" Visibility="Collapsed" Width="18" Height="18"
@@ -1238,24 +1510,204 @@
                                 </ControlTemplate>
                             </ToggleButton.Template>
                         </ToggleButton>
-                        <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
-                                          TextElement.FontWeight="SemiBold" TextElement.Foreground="{DynamicResource Theme.Heading}">
-                            <ContentPresenter.Resources>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource Theme.Heading}"/>
-                                </Style>
-                            </ContentPresenter.Resources>
-                        </ContentPresenter>
-                    </DockPanel>
-                </Border>
+                    <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center"
+                                      TextElement.FontSize="11" TextElement.FontWeight="SemiBold"
+                                      TextElement.Foreground="{DynamicResource Theme.EdgePrint}">
+                        <ContentPresenter.Resources>
+                            <DataTemplate DataType="{x:Type sys:String}">
+                                <TextBlock Text="{Binding Converter={x:Static conv:SpacedCapsConverter.Instance}}" TextWrapping="Wrap"/>
+                            </DataTemplate>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource Theme.EdgePrint}"/>
+                            </Style>
+                        </ContentPresenter.Resources>
+                    </ContentPresenter>
+                </DockPanel>
                 <ContentPresenter Margin="{TemplateBinding Padding}"/>
             </DockPanel>
-        </ctl:ChamferBorder>
+        </Border>
         <ControlTemplate.Triggers>
             <Trigger Property="view:PanelHelp.HasHelp" Value="True">
                 <Setter TargetName="help" Property="Visibility" Value="Visible"/>
             </Trigger>
         </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- A record in the darkroom (2.0.0, the sketch Arco picked): one panel on the table, its top right corner cut,
+         its parts ruled across it and scrolled inside it. -->
+    <ControlTemplate x:Key="Theme.RecordTemplate" TargetType="ScrollViewer">
+        <ctl:ChamferBorder Background="{DynamicResource Theme.Surface}" BorderBrush="{DynamicResource Theme.Border}" Stroke="0"
+                           Cut="12" Corners="TopRight" SnapsToDevicePixels="True">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                                        CanContentScroll="{TemplateBinding CanContentScroll}"/>
+                <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Minimum="0" Cursor="Arrow" Margin="0,12,0,0"
+                           Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                           Value="{Binding VerticalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                           Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}"/>
+                <ScrollBar x:Name="PART_HorizontalScrollBar" Grid.Row="1" Orientation="Horizontal" Minimum="0" Cursor="Arrow"
+                           Maximum="{TemplateBinding ScrollableWidth}" ViewportSize="{TemplateBinding ViewportWidth}"
+                           Value="{Binding HorizontalOffset, Mode=OneWay, RelativeSource={RelativeSource TemplatedParent}}"
+                           Visibility="{TemplateBinding ComputedHorizontalScrollBarVisibility}"/>
+            </Grid>
+        </ctl:ChamferBorder>
+    </ControlTemplate>
+    <!-- A thing of its own inside a record (App.xaml's Theme.CardTemplate, the same parts and triggers): a panel of
+         the darkroom's with its corner cut; Tag="Flair" draws a second, heavier cut outline outside it in the box's
+         BorderBrush (the character's name colour, live) or the theme's accent, glowing in that colour where the theme
+         glows - drawn from an empty copy of the shape, never from the box with the words in it. -->
+    <ControlTemplate x:Key="Theme.CardTemplate" TargetType="ContentControl">
+        <Grid>
+            <ctl:ChamferBorder x:Name="flair" Margin="-5" BorderBrush="{TemplateBinding BorderBrush}" Stroke="3" Cut="15"
+                               Corners="TopRight" Visibility="Collapsed" IsHitTestVisible="False" Tag="{DynamicResource Ex.GlowSoft}">
+                <ctl:ChamferBorder.Effect>
+                    <MultiBinding Converter="{x:Static conv:GlowInColourConverter.Instance}">
+                        <Binding Path="Tag" RelativeSource="{RelativeSource Self}"/>
+                        <Binding Path="BorderBrush" RelativeSource="{RelativeSource Self}"/>
+                    </MultiBinding>
+                </ctl:ChamferBorder.Effect>
+            </ctl:ChamferBorder>
+            <ctl:ChamferBorder x:Name="card" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource Theme.Border}" Stroke="1"
+                               Cut="10" Corners="TopRight" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+                <ContentPresenter/>
+            </ctl:ChamferBorder>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="Tag" Value="Flair">
+                <Setter TargetName="flair" Property="Visibility" Value="Visible"/>
+            </Trigger>
+            <Trigger Property="BorderBrush" Value="{x:Null}">
+                <Setter TargetName="flair" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style x:Key="Theme.Record" TargetType="ScrollViewer">
+        <Setter Property="Margin" Value="4,4,4,4"/>
+        <Setter Property="Padding" Value="8,2,2,4"/>
+        <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        <!-- As tall as what it holds, on every tab (2.0.0, Arco: the box should "end right below" its last field
+             "instead of going all the way down"); taller than the tab, it fills it and scrolls. -->
+        <Setter Property="VerticalAlignment" Value="Top"/>
+        <Setter Property="Template" Value="{DynamicResource Theme.RecordTemplate}"/>
+    </Style>
+    <!-- The record's name in capitals, as the darkroom labels its film (the converter is the page's: Theme.ExOnly
+         shows the capitals' copy). -->
+    <Style x:Key="Theme.RecordTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="24"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        <Setter Property="Foreground" Value="{DynamicResource Theme.Text}"/>
+    </Style>
+    <Style x:Key="Theme.RecordSubtitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="Foreground" Value="{DynamicResource Theme.TextMuted}"/>
+    </Style>
+    <Style x:Key="Theme.ListHeading" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource Theme.EdgePrint}"/>
+    </Style>
+    <sys:Double x:Key="Theme.RowArtOpacity">0.2</sys:Double>
+    <!-- How much of a dialogue's speakers show behind its row (2.0.0, View/DialogueBusts): "semi-transparent". -->
+    <sys:Double x:Key="Theme.RowBustOpacity">0.55</sys:Double>
+    <!-- How high a row with a picture is at 1x, its picture as high (2.0.0, View/Controls/BustThumb): times
+         Theme.PictureScale, the slider over the Characters list (View/ListPictures). -->
+    <sys:Double x:Key="Theme.PictureRowBase">22</sys:Double>
+    <!-- The square picture at the head of a record's strip (View/Controls/RowThumb). -->
+    <sys:Double x:Key="Theme.RowThumb">16</sys:Double>
+    <Visibility x:Key="Theme.ClassicOnly">Collapsed</Visibility>
+    <Visibility x:Key="Theme.ExOnly">Visible</Visibility>
+
+    <!-- A slider in the darkroom (2.0.0, the sketch Arco picked): a hairline filled in the words' colour up to an
+         amber tick. -->
+    <Style x:Key="Ex.SliderTick" TargetType="Thumb">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Width="10" Height="16" Background="Transparent">
+                        <Rectangle x:Name="tick" Width="4" Height="12" Fill="{DynamicResource Theme.EdgePrint}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="tick" Property="Effect" Value="{DynamicResource Ex.Glow}"/>
+                        </Trigger>
+                        <Trigger Property="IsDragging" Value="True">
+                            <Setter TargetName="tick" Property="Effect" Value="{DynamicResource Ex.Glow}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Ex.SliderFill" TargetType="RepeatButton">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent">
+                        <Rectangle Height="2" Margin="5,0,0,0" VerticalAlignment="Center" Fill="{DynamicResource Theme.Text}"/>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="Ex.SliderRest" TargetType="RepeatButton">
+        <Setter Property="OverridesDefaultStyle" Value="True"/>
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="IsTabStop" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RepeatButton">
+                    <Grid Background="Transparent"/>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <ControlTemplate x:Key="Theme.SliderTemplate" TargetType="Slider">
+        <Grid MinHeight="16" Background="Transparent">
+            <Rectangle Height="2" Margin="5,0" VerticalAlignment="Center" Fill="{DynamicResource Theme.ControlBorder}"/>
+            <Track x:Name="PART_Track">
+                <Track.DecreaseRepeatButton>
+                    <RepeatButton Command="Slider.DecreaseLarge" Style="{StaticResource Ex.SliderFill}"/>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                    <Thumb Style="{StaticResource Ex.SliderTick}"/>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton>
+                    <RepeatButton Command="Slider.IncreaseLarge" Style="{StaticResource Ex.SliderRest}"/>
+                </Track.IncreaseRepeatButton>
+            </Track>
+        </Grid>
+        <ControlTemplate.Triggers>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Opacity" Value="0.45"/>
+            </Trigger>
+        </ControlTemplate.Triggers>
+    </ControlTemplate>
+
+    <!-- The status bar (2.0.0, the sketch Arco picked): the panels' colour under a rule of the accent that glows -
+         the window's light along its foot. -->
+    <ControlTemplate x:Key="Theme.StatusBarTemplate" TargetType="StatusBar">
+        <Grid>
+            <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                <ItemsPresenter/>
+            </Border>
+            <Rectangle Height="1" VerticalAlignment="Top" Fill="{TemplateBinding BorderBrush}" Effect="{DynamicResource Ex.Glow}"
+                       IsHitTestVisible="False"/>
+        </Grid>
     </ControlTemplate>
 
     <!-- ══ Expanders: a diamond that turns ═══════════════════════════════ -->
@@ -1315,6 +1767,7 @@
                     <Button DockPanel.Dock="Right" Command="{x:Static ctl:PictureViewer.Close}" ToolTip="{l:T pictureViewer.close}" Padding="9,5">
                         <TextBlock Text="&#xE711;" FontFamily="Segoe MDL2 Assets" FontSize="12"/>
                     </Button>
+                    <!-- A glowing bar before the picture's name (1.10.1's, back 2026-12-09). -->
                     <Rectangle Width="3" Height="18" Margin="0,0,10,0" Fill="{DynamicResource Theme.Accent}" Effect="{DynamicResource Ex.Glow}"/>
                     <TextBlock Text="{TemplateBinding Caption}" FontSize="16" FontWeight="Bold" VerticalAlignment="Center"
                                Foreground="{DynamicResource Theme.Heading}" TextTrimming="CharacterEllipsis"/>
@@ -1404,6 +1857,7 @@
                     </ContentPresenter.Resources>
                 </ContentPresenter>
             </ctl:ChamferBorder>
+            <!-- The accent's edge down its left (1.10.1's, back 2026-12-09). -->
             <Rectangle Width="2" HorizontalAlignment="Left" Fill="{DynamicResource Theme.Accent}"/>
         </Grid>
     </ControlTemplate>

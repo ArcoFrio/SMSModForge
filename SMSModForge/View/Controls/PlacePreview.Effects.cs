@@ -8,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using SMSModForge.Localization;
 using SMSModForge.Model;
+using SMSModForge.Rendering;
 using SMSModForge.ViewModel;
 using FX = SMSModForge.Shared.Effects;
 
@@ -41,29 +42,172 @@ public sealed partial class PlacePreview
     /// <summary>The layer the objects' effects play on (tests measure what it draws).</summary>
     internal Canvas EffectLayer => _effectLayer;
 
+    /// <summary>
+    /// The objects' effects that ARE one of the game's measured particle systems (<see cref="FX.GameSystemOf"/>): not drawn
+    /// by <see cref="EffectPreview"/>'s guess at their shape but by the player the place's own ambience uses, with the
+    /// effect's settings on them as the plugin puts them on the game's copy (<see cref="EffectSettingsOnSystem"/>). A
+    /// layer of the scene like the ambience's: sorted where the game sorts the copy, described to the card's look, ticking
+    /// with the ambience's clock - and standing AT its object (<see cref="GameParticleLayer.Anchor"/>), where the ambience's
+    /// stands at the level root's place.
+    /// </summary>
+    private readonly Dictionary<GameObjectViewModel, GameParticleLayer[]> _effectGameLayers = new();
+
+    /// <summary>The objects' effects drawn by the game's player now (every system of each) - for tests.</summary>
+    internal IReadOnlyCollection<GameParticleLayer> ObjectEffectLayers => _effectGameLayers.Values.SelectMany(l => l).ToList();
+
+    /// <summary>The layer of an object's effect whose box is drawn (its first system), or null when its effect is drawn another
+    /// way (or it has none) - for tests.</summary>
+    internal GameParticleLayer? EffectLayerOf(GameObjectViewModel node) => _effectGameLayers.TryGetValue(node, out var l) ? l[0] : null;
+
+    /// <summary>Every layer of an object's effect (its copy's systems), or none - for tests.</summary>
+    internal IReadOnlyList<GameParticleLayer> EffectLayersOf(GameObjectViewModel node)
+        => _effectGameLayers.TryGetValue(node, out var l) ? l : Array.Empty<GameParticleLayer>();
+
+    /// <summary>Every layer of every object's effect, for the clock and the look.</summary>
+    private IEnumerable<GameParticleLayer> AllEffectGameLayers => _effectGameLayers.Values.SelectMany(l => l);
+
+    private bool _effectsInRebuild;
+
+    /// <summary>The tie of the scene's sort an object's effect takes at its order: after the objects' pictures (the copy is made
+    /// when the object is, after its pictures).</summary>
+    private const int EffectTie = 3;
+
+    /// <summary>Where the game's Foreground sorting layer is, against the Default layer the level's pictures are in: above them all.</summary>
+    private const int EffectFrontOrder = 100000;
+
+    private static readonly Dictionary<string, GameParticleSystem?> _gameSystems = new();
+
+    /// <summary>The measured game system of this id, or null when the editor's copy of the game's data is not there to read.</summary>
+    private static GameParticleSystem? GameSystem(string id)
+    {
+        if (_gameSystems.TryGetValue(id, out var known)) return known;
+        GameParticleSystem? made;
+        try { made = GameParticleSystem.Vanilla(id); }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException or KeyNotFoundException or Newtonsoft.Json.JsonException)
+        {
+            made = null;
+        }
+        _gameSystems[id] = made;
+        return made;
+    }
+
+    /// <summary>What a game system is made of for an effect: when any of these changes, it is made again.</summary>
+    private static string SettingsKeyOf(EffectDef d, string? packRoot)
+        => FormattableString.Invariant($"{d.Template}|{d.Amount}|{d.Size}|{d.Speed}|{d.Lifetime}|{d.Gravity}|{d.Color}|{d.Scale}|{d.AreaWidth}|{d.AreaHeight}|{d.Texture}|{d.GameTexture}|{packRoot}");
+
+    /// <summary>The objects' game-system effects into the scene's sort (from RebuildOverlayGos): at the order the plugin gives the
+    /// copy - the Default sorting layer at FX.SortingOrder (behind), or the Foreground layer above everything (front) - drifting
+    /// with their object.</summary>
+    private static int OrderOf(EffectDef def)
+        => (def.Layer ?? FX.Find(def.Template)?.DefaultLayer ?? FX.Behind) == FX.Front ? EffectFrontOrder : FX.SortingOrder;
+
+    private void CollectObjectEffects(List<(int Order, int Tie, UIElement Element)> drawables)
+    {
+        foreach (var e in _scene)
+        {
+            if (e.Node is not { } node || e.Hidden || node.Model.Effect is not { } def) continue;
+            if (!_effectGameLayers.TryGetValue(node, out var layers)) continue;
+            int order = OrderOf(def);
+            foreach (var layer in layers)
+            {
+                layer.Order = order;
+                // The layer outlives the rebuild: whatever transform it carries is the last drift, never where it was made.
+                layer.RenderTransform = Transform.Identity;
+                drawables.Add((order, EffectTie, layer));
+                TrackParallax(layer, e.ParallaxGain, e);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Where one of an effect's copied systems stands on the canvas: at the effect's place for the system the template IS
+    /// (its game object: the seagulls), else at its place in the copy - its local position under the copied object, times
+    /// that object's scale in the scene (the system's root scale) and the effect's Scale, as the plugin's copy has it
+    /// (EffectRuntime.CopyGames: the copy at the source's lossy scale times Scale). In the world's units: the copy stands
+    /// at the game's scale whatever the object's.
+    /// </summary>
+    private Point SystemAnchor(GameParticleSystem s, EffectDef def, Point at)
+    {
+        if (string.Equals(s.ScenePath, FX.Find(def.Template)?.GamePath, StringComparison.Ordinal)) return at;
+        double k = s.RootScale * (def.Scale ?? 1) * PixelsPerUnit;
+        return new Point(at.X + k * s.LocalPosition.X, at.Y - k * s.LocalPosition.Y);
+    }
+
+    /// <summary>The measured systems of a template, or null when it is none of them or any of them is not there to read.</summary>
+    private static GameParticleSystem[]? GameSystemsFor(string template)
+    {
+        if (FX.GameSystemsOf(template) is not { } ids) return null;
+        var systems = new GameParticleSystem[ids.Length];
+        for (int i = 0; i < ids.Length; i++)
+            if (GameSystem(ids[i]) is { } s) systems[i] = s;
+            else return null;
+        return systems;
+    }
+
     /// <summary>Each object's effect playing at the object (its own subtree hidden, none).</summary>
     private void DrawEffects()
     {
         var seen = new HashSet<GameObjectViewModel>();
+        bool layersChanged = false;
         foreach (var e in _scene)
         {
             if (e.Node is not { } node || e.Hidden || node.Model.Effect is not { } def) continue;
             seen.Add(node);
+            // At the object, or as far from it as its box was moved, in the object's own units (after 1.10.0).
+            var c = EffectCentre(e, def);
+            if (GameSystemsFor(def.Template) is { } games)
+            {
+                // The game's own systems: the measured copies, with the effect's settings on them (never a preset).
+                if (_effectViews.Remove(node, out var old)) _effectLayer.Children.Remove(old);
+                // As the game shows a place (the pictures export), an object left out on arrival has its effect left out with it.
+                if (LeftOutOnArrival(e, node.StartActive))
+                {
+                    if (_effectGameLayers.Remove(node)) layersChanged = true;
+                    seen.Remove(node);
+                    continue;
+                }
+                string key = SettingsKeyOf(def, PackRoot);
+                int order = OrderOf(def);
+                if (!_effectGameLayers.TryGetValue(node, out var layers) || layers.Length != games.Length
+                    || !layers.Select(l => l.System.Id).SequenceEqual(games.Select(g => g.Id)))
+                {
+                    // Its own particles: the game seeds none (Unity picks), so each object's are its own, kept for the object by its path.
+                    layers = games.Select(game => new GameParticleLayer(this, EffectSettingsOnSystem.Apply(game, def, PackRoot), SeedOf(game.Id + "|" + e.Path))
+                                                      { SettingsKey = key, Order = order }).ToArray();
+                    foreach (var made in layers) ReadAsTheGame(made);
+                    _effectGameLayers[node] = layers;
+                    layersChanged = true;
+                }
+                else if (layers[0].SettingsKey != key)
+                    for (int i = 0; i < layers.Length; i++)
+                    {
+                        layers[i].System = EffectSettingsOnSystem.Apply(games[i], def, PackRoot);
+                        layers[i].SettingsKey = key;
+                        ReadAsTheGame(layers[i]);
+                    }
+                for (int i = 0; i < layers.Length; i++)
+                {
+                    // Behind or Front changed: the layer's place in the scene's sort is another one, which only a rebuild gives it.
+                    if (layers[i].Order != order) layersChanged = true;
+                    layers[i].Anchor = SystemAnchor(games[i], def, c);
+                    layers[i].InvalidateVisual();
+                }
+                continue;
+            }
+            if (_effectGameLayers.Remove(node)) layersChanged = true;   // its template is a preset's now
             if (!_effectViews.TryGetValue(node, out var view))
             {
                 view = new EffectPreview { Width = CanvasWidth, Height = CanvasHeight, Bare = true };
                 _effectViews[node] = view;
                 _effectLayer.Children.Add(view);
             }
-            // At the object, or as far from it as its box was moved, in the object's own units (after 1.10.0).
-            var c = EffectCentre(e, def);
             view.AtX = c.X / CanvasWidth;
             view.AtY = 1 - c.Y / CanvasHeight;
             view.PackRoot = PackRoot;
             if (!ReferenceEquals(view.Effect, def)) view.Effect = def;
             int version = node.Effect?.LookVersion ?? 0;
-            // Its box being sized: what is out plays on (EffectPreview.Rescale).
-            if (_activeHandle == GizmoHandle.EffectSize && ReferenceEquals(node, _selNode)) view.Rescale(def.Scale ?? 1, version);
+            // Its box's area being dragged: what is out plays on (EffectPreview.Reshape).
+            if (_activeHandle == GizmoHandle.EffectSize && ReferenceEquals(node, _selNode)) view.Reshape(def, version);
             else view.Version = version;
         }
         foreach (var gone in _effectViews.Keys.Where(k => !seen.Contains(k)).ToList())
@@ -71,6 +215,18 @@ public sealed partial class PlacePreview
             _effectLayer.Children.Remove(_effectViews[gone]);
             _effectViews.Remove(gone);
         }
+        foreach (var gone in _effectGameLayers.Keys.Where(k => !seen.Contains(k)).ToList())
+        {
+            _effectGameLayers.Remove(gone);
+            layersChanged = true;
+        }
+        // A layer made or taken away changes the scene's sort: built again (when it is not being built just now).
+        if (layersChanged && !_effectsInRebuild)
+        {
+            QueueRebuild();
+            LookAgain();
+        }
+        SyncAmbientClock();
     }
 
     /// <summary>"+ Effect", beside "+ Light", when the host can make one.</summary>
@@ -156,6 +312,8 @@ public sealed partial class PlacePreview
         _effectFields.Children.Add(SliderField("preview.effect.amount", "preview.effect.amount.tip", nameof(EffectViewModel.Amount), 0, 5, "0.##"));
         _effectFields.Children.Add(SliderField("preview.effect.size", "preview.effect.size.tip", nameof(EffectViewModel.Size), 0.1, 5, "0.##"));
         _effectFields.Children.Add(SliderField("preview.effect.scale", "preview.effect.scale.tip", nameof(EffectViewModel.Scale), 0.1, 5, "0.##"));
+        _effectFields.Children.Add(SliderField("preview.effect.areaWidth", "preview.effect.areaWidth.tip", nameof(EffectViewModel.AreaWidth), EffectViewModel.MinArea, 5, "0.##"));
+        _effectFields.Children.Add(SliderField("preview.effect.areaHeight", "preview.effect.areaHeight.tip", nameof(EffectViewModel.AreaHeight), EffectViewModel.MinArea, 5, "0.##"));
         _effectFields.Children.Add(SliderField("preview.effect.speed", "preview.effect.speed.tip", nameof(EffectViewModel.Speed), 0, 5, "0.##"));
         _effectFields.Children.Add(SliderField("preview.effect.lifetime", "preview.effect.lifetime.tip", nameof(EffectViewModel.Lifetime), 0.1, 5, "0.##"));
 
@@ -189,7 +347,11 @@ public sealed partial class PlacePreview
     {
         // A template changed raises every row at once (a name of none).
         if (e.PropertyName is nameof(EffectViewModel.LookVersion) or nameof(EffectViewModel.LocalX) or nameof(EffectViewModel.LocalY) or "" or null)
+        {
             DrawEffects();
+            // The box follows the effect's size (a game system's, its emitter's, grows with Scale) - not while its grip is dragged.
+            if (_activeHandle == GizmoHandle.None && _selNode?.HasEffect == true) RefreshGizmo();
+        }
         if (e.PropertyName is nameof(EffectViewModel.Color) or "") UpdateEffectSwatch();
         if (e.PropertyName is nameof(EffectViewModel.TemplateOption) or "") UpdateEffectPanel();
     }

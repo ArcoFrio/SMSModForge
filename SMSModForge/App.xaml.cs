@@ -70,6 +70,8 @@ public partial class App : Application
         PreviewQualityManager.ApplySaved();
         // And what the bust preview draws a bust over (1.9.1), loading it now.
         PreviewBackdropManager.ApplySaved();
+        // How big the Characters list's pictures are (2.0.0), as the slider over it was last left.
+        View.ListPictures.ApplySaved();
         // And what draws them (1.9.1): the graphics card or the processor -
         // Automatic times both in the background now.
         PreviewRendererManager.ApplySaved();

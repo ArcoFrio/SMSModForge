@@ -37,6 +37,13 @@ public sealed class OutfitViewModel : ObservableObject, IFilterableTreeNode, IMa
             RaiseJiggleChanged();
         });
 
+        // The row's picture (2.0.0, View/Controls/BustThumb) is cut again when what it shows changes.
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(Key) or nameof(BaseSprite) or nameof(BlinkSprite) or nameof(GameObjectName))
+                OnPropertyChanged(nameof(RowBustKey));
+        };
+
         if (owner != null)
         {
             owner.ExpressionsChanged += (_, _) =>
@@ -67,6 +74,21 @@ public sealed class OutfitViewModel : ObservableObject, IFilterableTreeNode, IMa
             };
         }
     }
+
+    /// <summary>Which picture the outfit's row shows (2.0.0): changes whenever it would be cut differently.</summary>
+    public string RowBustKey => $"{Model.Key}|{Model.GameObjectName}|{Model.BaseSprite}|{Model.BlinkSprite}";
+
+    private bool _isPicked;
+    /// <summary>Whether this is the outfit chosen, by its row or by its character's: its row is outlined either way
+    /// (2.0.0, view:RecordList.AlsoPicked). Kept by <see cref="MainViewModel"/>.</summary>
+    public bool IsPicked
+    {
+        get => _isPicked;
+        set { if (_isPicked == value) return; _isPicked = value; OnPropertyChanged(); }
+    }
+
+    /// <summary>The character the outfit belongs to, for its row's picture.</summary>
+    public CharacterViewModel? Owner => _owner;
 
     // ── Whose art is this? ────────────────────────────────────────
 

@@ -32,6 +32,10 @@ namespace SMSModForge.PackPlugin
             /// </summary>
             public string ActivationSignal;
 
+            /// <summary>What it does as it appears, when its Sound and Effect are played apart (2026-12-08);
+            /// null when <see cref="ActivationSignal"/> says it all.</summary>
+            public Shared.SceneShow.Plan Show;
+
             /// <summary>Whether showing this scene counts as taking a Starmaker
             /// photo - see <see cref="StarmakerPhotos"/>.</summary>
             public bool StarmakerPhoto;
@@ -41,7 +45,7 @@ namespace SMSModForge.PackPlugin
             new Dictionary<string, Entry>(System.StringComparer.Ordinal);
 
         public void Register(string key, GameObject sceneGo, string activationSignal,
-                             bool starmakerPhoto = false)
+                             bool starmakerPhoto = false, Shared.SceneShow.Plan show = null)
         {
             if (string.IsNullOrEmpty(key) || sceneGo == null) return;
             _byKey[key] = new Entry
@@ -50,6 +54,7 @@ namespace SMSModForge.PackPlugin
                 SceneGo = sceneGo,
                 ActivationSignal = activationSignal,
                 StarmakerPhoto = starmakerPhoto,
+                Show = show,
             };
         }
 

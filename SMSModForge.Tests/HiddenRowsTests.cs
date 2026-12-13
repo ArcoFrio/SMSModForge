@@ -37,7 +37,7 @@ public class HiddenRowsTests
     [Fact]
     public void TheSetActiveRowsBoxesCannotChangeAFade()
     {
-        var fade = new NodeActionViewModel(new NodeActionDef { Type = NodeActionTypes.FadeSprite }, _ => { });
+        var fade = new NodeActionViewModel(new NodeActionDef { Type = NodeActionTypes.Animate }, _ => { });
         fade.GoCategory = NodeActionViewModel.CatOverlay;
         fade.GoOverlayLevel = "place:home";
         fade.GoTarget = "Lamp";
@@ -47,7 +47,7 @@ public class HiddenRowsTests
         Assert.Equal("place:home", fade.GoOverlayLevel);
         Assert.Equal(NodeActionViewModel.CatOverlay, fade.GoCategory);
         Assert.Equal("Lamp", fade.GoTarget);
-        Assert.Equal(NodeActionTypes.FadeSprite, fade.Model.Type);   // the Category box used to turn it into a Set-Active
+        Assert.Equal(NodeActionTypes.Animate, fade.Model.Type);   // the Category box used to turn it into a Set-Active
     }
 
     [Fact]

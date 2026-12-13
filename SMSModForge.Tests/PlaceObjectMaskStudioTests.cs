@@ -148,6 +148,12 @@ public sealed class PlaceObjectMaskStudioTests : IDisposable
         bool jiggle = target!.GetType().GetField("Params")!.GetValue(target) != null;
         var rows = new bool[h];
         var output = new byte[w * h * 4];
+        // Against the same pass with nothing painted: see-through edges come out of it blended, moved or not.
+        var still = new byte[w * h * 4];
+        if (jiggle)
+            JiggleShader.Render(basePx, new byte[mask.Length], w, h, (JiggleParams)F("Params"), (ValueTuple<float, float, float, float>)F("Tint"), 0.3f,
+                                still, w, h, JiggleShader.Sampling.Game);
+        else Array.Copy(basePx, still, still.Length);
         foreach (float t in new[] { 0.3f, 0.75f, 1.2f, 1.9f })
         {
             if (jiggle)
@@ -162,7 +168,7 @@ public sealed class PlaceObjectMaskStudioTests : IDisposable
                 for (int x = 0; x < w; x++)
                 {
                     int i = (y * w + x) * 4;
-                    if (Math.Abs(output[i] - basePx[i]) > 8 || Math.Abs(output[i + 2] - basePx[i + 2]) > 8) rows[y] = true;
+                    if (Math.Abs(output[i] - still[i]) > 8 || Math.Abs(output[i + 2] - still[i + 2]) > 8) rows[y] = true;
                 }
         }
         int first = -1, last = -1, count = 0;
@@ -390,6 +396,74 @@ public sealed class PlaceObjectMaskStudioTests : IDisposable
             Assert.Equal(kind, saved.MaskMeans);
             Assert.Equal("Art/sign-mask.png", saved.Mask);
             Assert.Equal(PlaceDef.CurrentObjectMasks, PackRepository.Load(_dir).Places[0].ObjectMasks);
+        });
+    }
+
+    /// <summary>
+    /// One of the game's own people given a mask (2.0.0): opened in its room from the NPCs tab's list, its kind chosen in
+    /// the same panel, painted over the game's own picture, and moved by it in the studio's preview. The game's picture is
+    /// in the editor's folder, so the mask is offered a place in the pack's - never beside that picture. Control: the
+    /// sign, whose picture is the pack's, is offered the place beside it.
+    /// </summary>
+    [Fact]
+    public void A_mask_painted_over_one_of_the_games_people_moves_the_games_picture_and_is_the_packs()
+    {
+        static string Offered(MaskStudio studio)
+            => (((string Directory, string FileName))typeof(MaskStudio).GetMethod("SaveDefaults", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(studio, null)!).Directory;
+        InPlaces((window, vm, place) =>
+        {
+            vm.SelectedTabIndex = MainTab.Npcs;
+            WindowHarness.Pump();
+            vm.GamePeople.Refresh();
+            vm.OpenGamePerson(vm.GamePeople.Rows.First(r => r.Id == "25_Mall/NPCs/Group_2/NPC (10)"));
+            WindowHarness.Pump();
+            var person = GamePersonList.Find(vm.SelectedVanillaExtension!.GameObjects, "NPCs/Group_2/NPC (10)")!;
+            var preview = Descendants<PlacePreview>(window).First(p => p.IsVisible);
+            var kindBox = Descendants<ComboBox>(preview).First(c => TutorialAnchor.GetId(c) == "field:objectMaskKind");
+            kindBox.SelectedValue = GameObjectDef.MaskJiggle;
+            WindowHarness.Pump();
+            Assert.Equal(GameObjectDef.MaskJiggle, person.MaskKind);
+            var edit = Descendants<Button>(preview).First(b => TutorialAnchor.GetId(b) == "btn:editObjectMask");
+            Assert.True(edit.IsVisible, "the Edit button is not shown");
+            edit.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            WindowHarness.Pump();
+            var studio = Opened(window);
+            Stroke(studio, 0.1);
+            Assert.True(studio.IsDirty, "the stroke painted nothing");
+            WindowHarness.Pump();
+            var studioPreview = PreviewIn(studio);
+            var images = Field<Dictionary<GameObjectViewModel, Image>>(studioPreview, "_objectImages");
+            Assert.True(images.ContainsKey(person), "the studio's preview does not draw the person");
+            var (first, last, rows, height, jiggle) = MovedRows(studioPreview, images[person]);
+            _out.WriteLine($"the jiggle moves the person's rows {first}..{last} ({rows} of {height})");
+            Assert.True(jiggle && rows > 2 && last < height / 4, $"the stroke over its head moves rows {first}..{last} of {height}");
+
+            Assert.Equal(Path.GetFullPath(_dir), Path.GetFullPath(Offered(studio)));
+            studio.AskSavePath = () => Path.Combine(_dir, "Art", "person-mask.png");
+            studio.AnswerUnsaved = () => MessageBoxResult.Yes;
+            studio.TryClose();
+            WindowHarness.Pump();
+            vm.SavePackCommand.Execute(null);
+            var ext = PackRepository.Load(_dir).VanillaExtensions.Single();
+            var saved = ext.GameObjects.Single(g => g.Name == "NPCs").Children.Single(g => g.Name == "Group_2").Children.Single(g => g.Name == "NPC (10)");
+            Assert.Equal(("Art/person-mask.png", GameObjectDef.MaskJiggle, ""), (saved.Mask, saved.MaskMeans, saved.Sprite ?? ""));
+
+            // Control: beside the pack's own picture.
+            vm.SelectedPlace = vm.Places.First();
+            WindowHarness.Pump();
+            var sign = vm.SelectedPlace!.GameObjects.First(g => g.Name == "Sign");
+            vm.PickInPreview(sign);
+            WindowHarness.Pump();
+            sign.MaskKind = GameObjectDef.MaskJiggle;
+            WindowHarness.Pump();
+            Descendants<Button>((PlacePreview)window.FindName("PlacePreviewMain")).First(b => TutorialAnchor.GetId(b) == "btn:editObjectMask")
+                .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            WindowHarness.Pump();
+            var signs = Opened(window);
+            Assert.Equal(Path.GetFullPath(Path.Combine(_dir, "Art")), Path.GetFullPath(Offered(signs)));
+            signs.AnswerUnsaved = () => MessageBoxResult.No;
+            signs.TryClose();
+            WindowHarness.Pump();
         });
     }
 }

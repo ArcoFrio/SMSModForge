@@ -7,6 +7,7 @@ using GameCreator.Runtime.VisualScripting;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using SceneShow = SMSModForge.Shared.SceneShow;
 
 namespace SMSModForge.PackPlugin
 {
@@ -161,13 +162,25 @@ namespace SMSModForge.PackPlugin
 
             SceneFactory.ApplyFrame(core, pack, s, frameRoot, key, log);
 
-            // The sound: the trigger's own signal, changed where it stands. A
-            // missing value is the game's - the editor always writes one, and an
-            // older pack has no changes to the game's scenes at all.
-            string sound = (string)s["sound"] ?? "None";
-            if (sound != "None")
+            // The sound and the effect (SceneShow): the trigger's own signal,
+            // changed where it stands, or - when they are played apart
+            // (2026-12-08) - switched off, with a small component doing each part
+            // as the scene appears. A missing sound is the game's - the editor
+            // always writes one, and an older pack has no changes to the game's
+            // scenes at all.
+            string ownSignal = null;
+            foreach (var ins in instructions)
             {
-                string wanted = sound == "Kiss" ? "kiss" : sound == "Flash" ? "flash" : null;
+                if (!(ins is InstructionLogicRaiseSignal) || !IsOn(ins)) continue;
+                string raised = SignalOf(ins);
+                if (raised == SceneShow.Kiss || raised == SceneShow.Flash) ownSignal = raised;
+                break;
+            }
+            var show = SceneShow.For((string)s[SceneShow.SoundField], (string)s[SceneShow.ClipField],
+                                     (string)s[SceneShow.EffectField], ownSignal, "None");
+            if (!show.Keep)
+            {
+                string wanted = show.Signal;
                 bool placed = false;
                 foreach (var ins in instructions)
                 {
@@ -183,12 +196,16 @@ namespace SMSModForge.PackPlugin
                 // One component however many packs ask: the later pack's sound,
                 // as with a signal changed in place.
                 var own = scene.GetComponent<PackSceneSignal>();
-                if (wanted != null && !placed)
+                bool parts = show.Signal == null && !show.Nothing;
+                if ((wanted != null && !placed) || parts)
                 {
                     if (own == null) own = scene.AddComponent<PackSceneSignal>();
-                    own.Signal = wanted;
+                    own.Signal = wanted != null && !placed ? wanted : null;
+                    own.Show = parts ? show : null;
+                    own.Context = ctx;
+                    own.Key = key;
                 }
-                else if (own != null) own.Signal = null;
+                else if (own != null) { own.Signal = null; own.Show = null; }
             }
 
             // A Starmaker photo, for a scene that is not one of the game's
@@ -425,14 +442,26 @@ namespace SMSModForge.PackPlugin
 
     /// <summary>
     /// Raises a signal as the scene it sits on appears, for one of the game's
-    /// scenes whose trigger raises none (1.9.0, <see cref="VanillaSceneExtensions"/>).
+    /// scenes whose trigger raises none (1.9.0, <see cref="VanillaSceneExtensions"/>);
+    /// or plays the scene's sound and effect apart (2026-12-08, <see cref="SceneShowing"/>).
     /// </summary>
     public sealed class PackSceneSignal : MonoBehaviour
     {
         public string Signal;
 
+        /// <summary>The parts to play, when the sound and effect are not one of the game's signals.</summary>
+        internal SceneShow.Plan Show;
+        internal PackContext Context;
+        internal string Key;
+
         private void OnEnable()
         {
+            if (Show != null)
+            {
+                try { SceneShowing.Play(Show, Context, "Game scene '" + Key + "'"); }
+                catch (Exception) { /* as below */ }
+                return;
+            }
             if (string.IsNullOrEmpty(Signal)) return;
             try { Signals.Emit(new SignalArgs(new PropertyName(Signal), gameObject)); }
             catch (Exception) { /* a sound that cannot play is not worth losing the scene over */ }

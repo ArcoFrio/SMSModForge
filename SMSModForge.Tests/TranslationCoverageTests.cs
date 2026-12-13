@@ -228,7 +228,11 @@ internal static class XamlWords
             // A string in a list of names (a grouping property), or an enum
             // value in an array, is the program's spelling of something - the
             // words a person sees come from a template. A keyed string is a text.
-            bool programs = (tag == "sys:String" && !attrs.Contains("x:Key")) || tag.StartsWith("model:");
+            // A font's names too ("Cascadia Mono, Consolas", the edge print's face, 2.0.0): a list Windows reads, as
+            // the code's scan says of a FontFamily made in code. A Visibility's value too (Theme.ClassicOnly/ExOnly, 2.0.0):
+            // Visible or Collapsed is a state, shown to nobody.
+            bool programs = (tag == "sys:String" && !attrs.Contains("x:Key")) || tag.StartsWith("model:") || tag == "FontFamily"
+                         || tag == "Visibility";
             if (!programs) Add(m.Index, "<" + tag + ">" + m.Groups[3].Value.Trim());
         }
         return found;

@@ -69,4 +69,42 @@ public sealed class MusicDef
     /// </summary>
     [JsonProperty("edit", Order = 6, NullValueHandling = NullValueHandling.Ignore)]
     public SfxEditDef? Edit { get; set; }
+
+    /// <summary>
+    /// One of the game's tracks (a child of <c>12_AudioPlayer</c>, "Beach") that plays this track's sound
+    /// instead, wherever the game switches to it (2026-12-08); null for none. See <c>Shared/MusicPlay</c>.
+    /// </summary>
+    [JsonProperty("replaces", Order = 7, NullValueHandling = NullValueHandling.Ignore)]
+    public string? Replaces { get; set; }
+
+    /// <summary>Where the part that loops starts, in seconds on the strip (the track as cut, at its own
+    /// speed): what comes before plays once, as an intro. Null: from the start.</summary>
+    [JsonProperty("loopFrom", Order = 8, NullValueHandling = NullValueHandling.Ignore)]
+    public double? LoopFrom { get; set; }
+
+    /// <summary>Where the part that loops ends, in seconds on the strip. Null: at the end.</summary>
+    [JsonProperty("loopTo", Order = 9, NullValueHandling = NullValueHandling.Ignore)]
+    public double? LoopTo { get; set; }
+
+    /// <summary>Seconds this track takes to come up when it starts; null or 0 for at once.</summary>
+    [JsonProperty("fadeIn", Order = 10, NullValueHandling = NullValueHandling.Ignore)]
+    public double? FadeIn { get; set; }
+
+    /// <summary>Seconds the music playing before takes to go down when a line, a rule or a place switches to
+    /// this track; null or 0 for at once.</summary>
+    [JsonProperty("fadeOut", Order = 11, NullValueHandling = NullValueHandling.Ignore)]
+    public double? FadeOut { get; set; }
+
+    /// <summary>
+    /// The game's track it changes where the game has it (2.0.0; <see cref="VanillaMusic"/>), or null for a track of the
+    /// pack's own. One that does is nothing to switch to: its <see cref="Volume"/> is times the game's, its loop, marks and
+    /// fades are the game's track's, and the recording stays the game's (another in its place is <see cref="Replaces"/>).
+    /// </summary>
+    [JsonProperty(SMSModForge.Shared.MusicPlay.ChangesField, Order = 12, NullValueHandling = NullValueHandling.Ignore)]
+    public string? Changes { get; set; }
+
+    /// <summary>How many times as fast the game's track plays, 0.5 to 2; null as the game has it. One of the pack's own
+    /// has its speed in <see cref="Edit"/>.</summary>
+    [JsonProperty(SMSModForge.Shared.MusicPlay.SpeedField, Order = 13, NullValueHandling = NullValueHandling.Ignore)]
+    public double? Speed { get; set; }
 }

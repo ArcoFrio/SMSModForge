@@ -77,8 +77,8 @@ namespace SMSModForge.PackPlugin
 #endif
         private static readonly List<PackContext> _contexts = new List<PackContext>();
 
-        /// <summary>Loaded pack contexts, for the manual-save copy hook
-        /// (<see cref="PackManualSaveSync"/>) to enumerate each pack's store.</summary>
+        /// <summary>Loaded pack contexts, for the saves that follow the game's
+        /// (<see cref="GameSaves"/>) to write each pack's store.</summary>
         internal static IReadOnlyList<PackContext> LoadedContexts => _contexts;
 
         /// <summary>
@@ -112,22 +112,23 @@ namespace SMSModForge.PackPlugin
         private static DialogueSkin _sharedSkin;
 
         /// <summary>
-        /// Sleep-autosave gate, mirroring the host mod's SaveManager. The
-        /// vanilla game commits a save at the END of the post-sleep sequence,
-        /// not when the <c>Day</c> number ticks over (that happens earlier,
-        /// before the after-sleep events and the actual disk write). The
-        /// post-sleep <c>AfterSleepEvents</c> canvas runs first, then the
-        /// <c>Saved</c> confirmation UI flashes as the slot is written. We
-        /// latch once <see cref="_afterSleepEvents"/> goes active, then commit
+        /// Sleep turnover gate, mirroring the host mod's SaveManager. The
+        /// vanilla game saves at the END of the post-sleep sequence, not when
+        /// the <c>Day</c> number ticks over (that happens earlier, before the
+        /// after-sleep events and the save). The post-sleep
+        /// <c>AfterSleepEvents</c> canvas runs first, then the <c>Saved</c>
+        /// notice flashes as the slot is written. We latch once
+        /// <see cref="_afterSleepEvents"/> goes active, then turn the packs' day
         /// the moment <see cref="_savedUI"/> appears — requiring the latch first
-        /// is what distinguishes a sleep autosave from a manual save (which
-        /// shows the Saved UI with no after-sleep sequence).
+        /// is what tells the morning's save from one made from the menu (which
+        /// shows the notice with no after-sleep sequence). The save itself is
+        /// followed by <see cref="GameSaves"/>.
         /// <para/>
-        /// A SECOND commit follows a second later, because the host mod's own
-        /// after-sleep turnover (list rebuilds, counters, …) writes pack
-        /// variables — through <c>ModForgeBridge</c> into this very store —
-        /// during the sequence, as do the OnDayChange rules armed at turnover.
-        /// It lands two FRAMES later rather than when the Saved UI goes away:
+        /// The morning's save gets the packs two frames after the turn, because
+        /// the host mod's own after-sleep turnover (list rebuilds, counters, …)
+        /// writes pack variables — through <c>ModForgeBridge</c> into this very
+        /// store — during the sequence, as do the OnDayChange rules armed at
+        /// turnover. Two FRAMES later rather than when the Saved UI goes away:
         /// that UI stands for about two seconds, all of it time the player
         /// could quit with those last values unwritten, and it may be dismissed
         /// by a parent going inactive, in which case a falling-edge test never
@@ -156,13 +157,13 @@ namespace SMSModForge.PackPlugin
         private static int _turnoverDaysPassed = -1;
 
         /// <summary>
-        /// Frame on which to write the follow-up commit, or <c>-1</c> when none
-        /// is pending. See <see cref="SecondCommitFrames"/>.
+        /// Frame on which the morning's save gets the packs, or <c>-1</c> when
+        /// none is pending. See <see cref="SecondCommitFrames"/>.
         /// </summary>
         private static int _pendingCommitFrame = -1;
 
         /// <summary>
-        /// Frames to wait after the turnover before writing again.
+        /// Frames to wait after the turnover before writing the morning's save.
         /// <para/>
         /// Counted in FRAMES rather than seconds because the thing being waited
         /// for is other components' <c>Update</c> running, which is a frame
@@ -189,25 +190,31 @@ namespace SMSModForge.PackPlugin
         /// <c>Schedule</c> is a load-order latch that writes nothing.
         /// <para/>
         /// Anything that writes later than this is not sleep turnover; it is
-        /// ordinary play, which vanilla persists at the NEXT sleep by design.
+        /// ordinary play, which the game's next save keeps, as it keeps the
+        /// game's own.
         /// </summary>
         private const int SecondCommitFrames = 2;
 
         /// <summary>
-        /// The in-game day as read at this sleep's turnover, carried to the
-        /// commit that follows a few seconds later. <c>-1</c> when no turnover
-        /// is in flight.
-        /// <para/>
-        /// The weekly backup and the daily autosave have to agree about what
-        /// day it is: they are one decision taken at one moment in the host
-        /// mod, and re-reading the day at the later commit is how they came
-        /// apart.
+        /// The weekday (<c>Core[Day]</c>) as read at this sleep's turnover.
+        /// <c>-1</c> when no turnover is in flight.
         /// </summary>
         private static int _sleepDay = -1;
 
         /// <summary>One-shot latch for <see cref="TickDailyCatchUp"/>, so the
         /// load-time reconciliation runs once per CoreGameScene.</summary>
         private static bool _dailyCatchUpDone;
+
+        /// <summary>
+        /// This scene is a new game: no save was loaded into it, and none will
+        /// bind (the game keeps no loaded slot until a save is loaded; its new
+        /// game's first save is made on the title scene). Its first day is
+        /// caught up like a loaded save's - before 2.0.0 it never was, and every
+        /// pack's rules and quests waited until the player first slept
+        /// (measured 2026-12-10: "game is on day 1 but the pack last refreshed
+        /// for day 0 - holding integration rules").
+        /// </summary>
+        private static bool _newGameSession;
 
         /// <summary>
         /// True once the vanilla calendar has stopped moving this scene — see
@@ -268,16 +275,17 @@ namespace SMSModForge.PackPlugin
         /// escape is structural: if the turnover's gate objects do not exist in
         /// this build we could never be released, so we do not hold on them.
         /// </summary>
-        private bool DailyRefreshPending(PackContext c, int today)
+        private bool DailyRefreshPending(PackContext c, int daysPassed, int weekday)
         {
-            // today <= 0 means the day isn't readable — that is VanillaDaySettled's
-            // problem, not this one, and holding on it would freeze the pack for a
-            // reason this gate can't fix.
-            if (c?.Vars == null || today <= 0 || c.Vars.LastRefreshDay == today)
+            // A weekday <= 0 means the calendar isn't readable — that is
+            // VanillaDaySettled's problem, not this one, and holding on it would
+            // freeze the pack for a reason this gate can't fix. (The day count
+            // can't say so: 0 is a new game's first day.)
+            if (c?.Vars == null || weekday <= 0 || c.Vars.RefreshedFor(daysPassed, weekday))
             {
                 if (c != null && _refreshHeld.Remove(c.PackId))
                     Logger.LogInfo("[SMSModForge.PackPlugin] " + c.PackId +
-                                   ": daily refresh done for day " + today + " — integration rules resumed.");
+                                   ": daily refresh done for day " + daysPassed + " of the game — integration rules resumed.");
                 return false;
             }
 
@@ -293,16 +301,23 @@ namespace SMSModForge.PackPlugin
             // whatever was loaded before the slot was known.
             if (!SleepTurnoverDetectable && _dailyCatchUpDone)
             {
-                EnsureDayRefreshed(c, today, "no sleep turnover to wait for");
+                EnsureDayRefreshed(c, daysPassed, weekday, "no sleep turnover to wait for");
                 return false;
             }
 
             if (_refreshHeld.Add(c.PackId))
-                Logger.LogInfo("[SMSModForge.PackPlugin] " + c.PackId + ": game is on day " + today +
-                               " but the pack last refreshed for day " + c.Vars.LastRefreshDay +
+                Logger.LogInfo("[SMSModForge.PackPlugin] " + c.PackId + ": game is on day " + daysPassed +
+                               " of the game but the pack last refreshed for " + LastRefreshText(c) +
                                " — holding integration rules until the sleep turnover refreshes them.");
             return true;
         }
+
+        /// <summary>The day a pack's refresh last ran for, for the log: a save
+        /// from before 2.0.0 has only its weekday.</summary>
+        private static string LastRefreshText(PackContext c) =>
+            c.Vars.LastRefreshDaysPassed > Shared.DayRefreshKey.Never
+                ? "day " + c.Vars.LastRefreshDaysPassed + " of the game"
+                : c.Vars.LastRefreshWeekday > 0 ? "weekday " + c.Vars.LastRefreshWeekday + " (a save from before 2.0.0)" : "no day yet";
 
         /// <summary>Whether <see cref="TickSleepAutosave"/> has resolved the two
         /// objects its turnover is keyed on. False means no turnover will ever be
@@ -320,19 +335,24 @@ namespace SMSModForge.PackPlugin
         /// resets every Daily variable again, discarding both what the schedules
         /// placed and anything written since.
         /// <para/>
-        /// <see cref="PackVariableStore.LastRefreshDay"/> is what makes that
+        /// <see cref="PackVariableStore.LastRefreshDaysPassed"/> is what makes that
         /// work, and it is persisted, so the guarantee survives a quit: reloading
         /// a save whose refresh already ran does not run it again, while one that
         /// never got its refresh committed still catches up. See
         /// <see cref="TickDailyCatchUp"/>.
+        /// <para/>
+        /// Keyed on the game's count of days, not the weekday (2.0.0,
+        /// <see cref="Shared.DayRefreshKey"/>): the weekday comes round every
+        /// five days, and a pack whose day had not turned for a while took the
+        /// same weekday a week on for a day already turned.
         /// </summary>
-        private bool EnsureDayRefreshed(PackContext c, int day, string reason)
+        private bool EnsureDayRefreshed(PackContext c, int daysPassed, int weekday, string reason)
         {
-            if (c?.Vars == null || day <= 0 || c.Vars.LastRefreshDay == day) return false;
+            if (c?.Vars == null || weekday <= 0 || c.Vars.RefreshedFor(daysPassed, weekday)) return false;
 
-            Logger.LogInfo("[SMSModForge.PackPlugin] " + c.PackId + ": daily refresh for day " + day +
-                           " (last was day " + c.Vars.LastRefreshDay + ", via " + reason + ").");
-            c.Vars.RefreshOnDayChange(day);      // Daily / DailyRandom refresh policies
+            Logger.LogInfo("[SMSModForge.PackPlugin] " + c.PackId + ": daily refresh for day " + daysPassed +
+                           " of the game, weekday " + weekday + " (last was " + LastRefreshText(c) + ", via " + reason + ").");
+            c.Vars.RefreshOnDayChange(daysPassed, weekday);      // Daily / DailyRandom refresh policies
             // Let OnDayChange integration rules know an event happened. On the
             // turnover path this runs earlier in the same frame than the rules
             // loop, so they fire while the Saved UI is still up — a schedule has
@@ -403,15 +423,6 @@ namespace SMSModForge.PackPlugin
         }
 
         /// <summary>
-        /// True once the sleep autosave has fired this gameplay session (reset
-        /// on every scene load). The manual-save copy reads this to decide its
-        /// source slot — exactly like the host mod's <c>autosaveProcedThisSession</c>:
-        /// after a sleep, manual saves copy from the autosave slot (1); before
-        /// any sleep they copy from the loaded slot.
-        /// </summary>
-        internal static bool AutosaveProcedThisSession;
-
-        /// <summary>
         /// Frames between a loaded save settling and the quest repair looking at
         /// it. The settle gate watches the game's variables; the journal is read
         /// in the same load, and a second's grace costs nothing against a check
@@ -428,6 +439,9 @@ namespace SMSModForge.PackPlugin
         /// changes — mirroring the host mod, which reads the slot once on load.
         /// </summary>
         private static int _lastSeenSlot = -1;
+
+        /// <summary>Whether this session plays a loaded save, rather than a game just begun.</summary>
+        internal static bool SaveBound { get { return _lastSeenSlot > 0; } }
 
         /// <summary>
         /// Active-state snapshot for every level token any pack's
@@ -506,8 +520,8 @@ namespace SMSModForge.PackPlugin
         /// Force an immediate write of the named pack's current in-memory state
         /// to its bound slot file. Used by the host mod's one-time legacy import
         /// so migrated values are persisted at once rather than waiting for the
-        /// next sleep (otherwise a load-then-quit would lose them, with the
-        /// legacy file already renamed). Returns true when a write happened.
+        /// game's next save (otherwise a load-then-quit would lose them, with
+        /// the legacy file already renamed). Returns true when a write happened.
         /// </summary>
         public bool FlushPackToDisk(string packId)
         {
@@ -625,6 +639,16 @@ namespace SMSModForge.PackPlugin
             return true;
         }
 
+        /// <summary>The version of a pack that runs, empty when it says none, or null when no such pack runs. However its
+        /// id's letters are written: the save's checks and the Mods folder take them so too.</summary>
+        internal static string VersionOf(string packId)
+        {
+            for (int i = 0; i < _contexts.Count; i++)
+                if (string.Equals(_contexts[i].PackId, packId, System.StringComparison.OrdinalIgnoreCase))
+                    return (string)_contexts[i].Pack?.Root?["version"] ?? "";
+            return null;
+        }
+
         /// <summary>The loaded context for a pack id, or null. Internal because
         /// the condition evaluator resolves Scene-category targets against the
         /// authoring pack's own registry — two packs may both define a "kiss01".</summary>
@@ -702,6 +726,52 @@ namespace SMSModForge.PackPlugin
         internal static string WhereWeLooked => ModsRoot + " or " + PacksRoot;
 
         /// <summary>
+        /// The packs' old folder (<see cref="PacksRoot"/>) emptied into <see cref="ModsRoot"/> and removed, at the
+        /// game's start before anything else (after 1.10.1; see <see cref="SMSModForge.Shared.OldPacksFolder"/>):
+        /// an empty one just goes; a pack in both folders keeps the copy written last. What cannot be moved stays,
+        /// is still read from there, and is tried again at the next start.
+        /// </summary>
+        private void EmptyOldPacksFolder()
+        {
+            try
+            {
+                var outcome = SMSModForge.Shared.OldPacksFolder.Empty(PacksRoot, ModsRoot, PackIdIn);
+                if (!outcome.WasThere) return;
+                const string tag = "[SMSModForge.PackPlugin] ";
+                foreach (string name in outcome.Moved)
+                    Logger.LogInfo(tag + "Moved '" + name + "' from the old packs folder into " + ModsRoot + ".");
+                foreach (string name in outcome.ReplacedInMods)
+                    Logger.LogInfo(tag + "'" + name + "' in " + ModsRoot + " was an older copy of a pack in the old packs folder: replaced by it.");
+                foreach (string name in outcome.OlderLeftBehind)
+                    Logger.LogInfo(tag + "'" + name + "' in the old packs folder was an older copy of one in " + ModsRoot + ": deleted.");
+                foreach (string failed in outcome.Failed)
+                    Logger.LogWarning(tag + "Could not empty the old packs folder: " + failed + " (tried again at the next start).");
+                if (outcome.Removed)
+                    Logger.LogInfo(tag + "Removed the old packs folder " + PacksRoot + ": packs go in " + ModsRoot + ".");
+            }
+            catch (System.Exception ex)
+            {
+                Logger.LogWarning("[SMSModForge.PackPlugin] Could not empty the old packs folder " + PacksRoot + ": " + ex.Message);
+            }
+        }
+
+        /// <summary>The pack id inside a pack file (its <c>modpack.json</c>'s <c>packId</c>), or null.</summary>
+        private static string PackIdIn(string file)
+        {
+            using (var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))
+            using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Read))
+                foreach (var entry in zip.Entries)
+                {
+                    if (!string.Equals(entry.FullName.Replace('\\', '/').TrimStart('/'), PackArchive.ManifestEntryName,
+                                       System.StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    using (var reader = new StreamReader(entry.Open(), System.Text.Encoding.UTF8))
+                        return (string)Newtonsoft.Json.Linq.JObject.Parse(reader.ReadToEnd())["packId"];
+                }
+            return null;
+        }
+
+        /// <summary>
         /// Base directory pack saves write into. We park them next to the
         /// vanilla save files — <c>%appdata%/../LocalLow/Arvus Games/Starmaker
         /// Story/Saves</c> — inside each <c>NANOSAVE_xxxx</c> folder so the
@@ -724,6 +794,8 @@ namespace SMSModForge.PackPlugin
         private void Awake()
         {
             Instance = this;
+            // Before anything else (the author, after 1.10.1): the packs' old folder emptied into Mods and taken away.
+            EmptyOldPacksFolder();
             // Before the first setting is bound, which writes the file: there
             // already, ModForge has run in this game before (the main-menu
             // notice tells such a player what is new).
@@ -752,10 +824,8 @@ namespace SMSModForge.PackPlugin
             QuestPlaceRules.Install(harmony, Logger);
             // A pack's line types for as long as it takes to show.
             TypewriterTiming.Install(harmony, Logger);
-            // Drives the manual-save copy hook (mirrors the host mod's SaveManager
-            // NanoSave listeners, but for the pack file). Self-gates until a
-            // pack is loaded in CoreGameScene.
-            gameObject.AddComponent<PackManualSaveSync>();
+            // Pictures moved by a mask drawn whole, not cut at Unity's outline of them - the game's as well as a pack's.
+            WholePictureMeshes.Install(Logger);
 #if DEBUG
             // Only when a test started the game (-mfBridge); see DebugBridge.
             DebugBridge.InstallIfAsked(gameObject);
@@ -769,7 +839,7 @@ namespace SMSModForge.PackPlugin
         }
 
         /// <summary>Plugin log, exposed so sibling components
-        /// (<see cref="PackManualSaveSync"/>) can route through the same source.</summary>
+        /// (<see cref="GameSaves"/>) can route through the same source.</summary>
         internal static BepInEx.Logging.ManualLogSource Log => Instance != null ? Instance.Logger : null;
 
         /// <summary>
@@ -875,7 +945,9 @@ namespace SMSModForge.PackPlugin
             _settleFrames = 0;
             _refreshHeld.Clear();
             ConditionEvaluator.ResetRollLog();
-            AutosaveProcedThisSession = false;
+            _newGameSession = false;
+            // A morning cannot go on across a scene.
+            GameSaves.SceneLoaded();
             // Reset slot tracking so the next CoreGameScene fresh-loads
             // the active slot's file (the player might have switched
             // saves via the main menu).
@@ -883,10 +955,12 @@ namespace SMSModForge.PackPlugin
             VanillaSaveSlot.Reset();
             // What the loaded save carried belongs to the save being left.
             SaveCarry.Reset();
+            WallpaperMemory.Reset();
             // The packs' lines are read again with the packs.
             TypewriterTiming.Reset();
             // And their sounds, so the louder copies made of them go too.
             GameAudio.Forget();
+            GameSoundChanges.Reset();
             XUnityLink.ForgetTexts();
             // Holds a material from the scene being torn down.
             NpcFactory.Reset();
@@ -907,6 +981,7 @@ namespace SMSModForge.PackPlugin
             _repairWait = RepairWaitFrames;
             NavigatorRuntime.Reset();
             RadialButtonRuntime.Reset();
+            GameMapRuntime.Reset();
             NavigatorGridSetup.Reset();
             foreach (var d in _dispatchers) d.Cleanup();
             foreach (var c in _contexts)
@@ -943,6 +1018,10 @@ namespace SMSModForge.PackPlugin
             // ...and nothing waiting to run in it, or still on screen over it.
             ActionSequence.Clear();
             TransitionRuntime.Reset();
+            CameraControls.Reset();
+            ObjectAnimations.Reset();
+            GameCalendar.Forget();
+            MusicNow.Forget();
             _dialogueHosts.Clear();
             _sharedSkin = null;
             _levelWatches.Clear();
@@ -2061,6 +2140,9 @@ namespace SMSModForge.PackPlugin
         {
             // Once XUnity.AutoTranslator has started, if it is there.
             XUnityLink.Hook();
+            // The game's saves and loads, followed in every scene: a new game's
+            // first save is made on the title scene.
+            try { GameSaves.Tick(); } catch (System.Exception ex) { FailedThisFrame("Following the game's saves", ex); }
             // The GameStart scene init: poll for the main-menu text
             // prototype to appear, then drop our pack-status banner
             // next to it. Pure diagnostics — same shape as the host mod's
@@ -2097,6 +2179,10 @@ namespace SMSModForge.PackPlugin
                 // reads pack state, so we want the file backing it to
                 // match the currently-active NanoSave slot.
                 try { TickSaveSlot(); } catch (System.Exception ex) { FailedThisFrame("Save slot check", ex); }
+                // The game's conversations as they end, before any condition below asks whether one was played.
+                try { GameCalendar.Follow(); } catch (System.Exception ex) { FailedThisFrame("The conversations played", ex); }
+                // Which track plays, whoever switched to it, before any action below asks for the one before it.
+                try { MusicNow.Follow(); } catch (System.Exception ex) { FailedThisFrame("The track playing", ex); }
                 // The rest of any action list that was waiting - a Wait, or a
                 // transition until the screen is covered (ActionSequence).
                 try { ActionSequence.Tick(); } catch (System.Exception ex) { FailedThisFrame("Waiting actions", ex); }
@@ -2105,6 +2191,7 @@ namespace SMSModForge.PackPlugin
                 try { TickLevelRefresh(); } catch (System.Exception ex) { FailedThisFrame("Level refresh", ex); }
                 try { NavigatorRuntime.Tick(); } catch (System.Exception ex) { FailedThisFrame("Navigator buttons", ex); }
                 try { RadialButtonRuntime.Tick(); } catch (System.Exception ex) { FailedThisFrame("Radial buttons", ex); }
+                try { GameMapRuntime.Tick(); } catch (System.Exception ex) { FailedThisFrame("The game's map buttons", ex); }
                 // Activate vanilla weather particles on active pack levels that
                 // declared a weatherType (Inside/Outside) — the pack-place
                 // equivalent of the per-level loop vanilla levels get natively.
@@ -2135,6 +2222,13 @@ namespace SMSModForge.PackPlugin
                 // ...and every mod's wallpaper buttons kept on the screen, however
                 // many there are.
                 try { WallpaperListFit.Tick(Logger); } catch (System.Exception ex) { FailedThisFrame("Wallpaper list", ex); }
+                // The wallpaper the loaded save was made with, wherever its mod puts it now. Once the game has given
+                // the save's variables back: before that its number is not the save's.
+                if (SaveBound && _vanillaVarsReady)
+                {
+                    try { WallpaperMemory.Tick(_contexts, Logger); }
+                    catch (System.Exception ex) { FailedThisFrame("The chosen wallpaper", ex); }
+                }
                 // Speaker-name colours, for whatever conversation is on screen
                 // rather than only the pack's own. Costs a reference compare
                 // per frame until a speech UI this has not painted turns up.
@@ -2227,7 +2321,8 @@ namespace SMSModForge.PackPlugin
                         catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Checking finished quests for new tasks failed: " + ex); }
                     }
 
-                    int today = (int)GameVariableBridge.GetNumber("Day");
+                    int daysPassed = ConditionEvaluator.CurrentRollDay();
+                    int weekday = (int)GameVariableBridge.GetNumber("Day");
                     for (int i = 0; i < _contexts.Count && answered; i++)
                     {
                         // …and not while the calendar has moved ahead of the
@@ -2236,7 +2331,7 @@ namespace SMSModForge.PackPlugin
                         // far side of the morning sequence. Ticking in between
                         // means firing edges against yesterday's variables and
                         // having them wiped. See DailyRefreshPending.
-                        if (DailyRefreshPending(_contexts[i], today)) continue;
+                        if (DailyRefreshPending(_contexts[i], daysPassed, weekday)) continue;
                         _contexts[i].UpdateRules?.Tick(_contexts[i], Logger);
                         // Quests after rules, so a variable a rule just set is
                         // seen by a quest's conditions on the same frame. Held by
@@ -2338,6 +2433,29 @@ namespace SMSModForge.PackPlugin
                 loaded = true;
                 Logger.LogInfo("----- SMSMODFORGE PACK PLUGIN LOADED -----");
             }
+
+            // No save loaded into this scene: a new game. A load sets the game's
+            // loaded slot before it brings this scene up, so it is known here.
+            if (VanillaSaveSlot.Current < 1)
+            {
+                try { StartNewGame(); }
+                catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Starting the packs' new game failed: " + ex); }
+            }
+        }
+
+        /// <summary>
+        /// The packs start a new game: each mints its daily-roll seed, the first
+        /// day is caught up like a loaded save's (<see cref="TickDailyCatchUp"/>),
+        /// and the game's first save - made on the title scene before any pack
+        /// ran - gets the packs' starting state (<see cref="GameSaves.NewGameStarted"/>).
+        /// </summary>
+        private void StartNewGame()
+        {
+            _newGameSession = true;
+            foreach (var c in _contexts)
+                c.Vars?.BeginNewGame();
+            GameSaves.NewGameStarted();
+            Logger.LogInfo("[SMSModForge.PackPlugin] No save was loaded: the packs start a new game.");
         }
 
         /// <summary>
@@ -2353,29 +2471,30 @@ namespace SMSModForge.PackPlugin
             if (!loaded || currentScene.name != "CoreGameScene") return;
             for (int i = 0; i < _contexts.Count; i++)
                 _contexts[i].Actors?.EnforceSpriteFocus();
+            // After everything the frame's rules and lines have asked of it.
+            try { CameraControls.Tick(); } catch (System.Exception ex) { FailedThisFrame("Camera controls", ex); }
         }
 
         /// <summary>
-        /// Commit pack variables when the player sleeps — the one moment the
-        /// vanilla game writes a save, and the mod's <em>daily autosave</em>.
+        /// Turn the packs' day when the player sleeps, at the moment the game's
+        /// new day begins: the morning's save.
         /// <para/>
         /// The trigger is deliberately NOT the in-game <c>Day</c> number
-        /// changing: that ticks over earlier in the sleep sequence, well
-        /// before the after-sleep events and the actual disk write, so saving
-        /// on it commits a stale snapshot (anything the player did right
-        /// before bed is missed) at the wrong time. Instead we reproduce
-        /// the host mod's SaveManager gate exactly — latch when the post-sleep
-        /// <c>AfterSleepEvents</c> canvas activates, then commit the instant
-        /// the <c>Saved</c> confirmation UI appears. Requiring the after-sleep
-        /// latch first means a manual mid-day save (which flashes the Saved UI
-        /// on its own) does NOT trigger a pack commit, matching vanilla, where
-        /// progress only persists on sleep.
+        /// changing: that ticks over earlier in the sleep sequence, well before
+        /// the morning's choice and its event, and refreshing there let rules
+        /// act on a day that had not begun. Instead we keep the host mod's
+        /// SaveManager gate - latch when the post-sleep <c>AfterSleepEvents</c>
+        /// canvas activates, then turn the day the instant the <c>Saved</c>
+        /// notice appears. Requiring the latch first means a save from the menu
+        /// mid-day (which shows the notice too) turns nothing.
         /// <para/>
-        /// On the commit, for every pack we (1) apply Daily / DailyRandom
-        /// refresh policies, (2) flush the persisted slice to disk — capturing
-        /// everything the player did up to the sleep — and (3) arm OnDayChange
-        /// integration rules (they fire on a following Tick if their
-        /// conditions also pass).
+        /// At the turn, for every pack we (1) apply Daily / DailyRandom refresh
+        /// policies and (2) arm OnDayChange integration rules (they fire on a
+        /// following Tick). The game's save itself is followed by
+        /// <see cref="GameSaves"/>, which writes the packs into a save made this
+        /// morning once their day has turned and its rules have run (2.0.0:
+        /// before, this was where the packs were written, always to slots 1 and
+        /// 2, from a wrong reading of the game).
         /// </summary>
         private void TickSleepAutosave()
         {
@@ -2407,7 +2526,12 @@ namespace SMSModForge.PackPlugin
             // own flag then reports a panel as visible while it is not, and
             // misses the moment it goes away.
             if (_afterSleepEvents.activeInHierarchy && !_afterSleepProc)
+            {
                 _afterSleepProc = true;
+                // The game's morning save comes in this sequence, before the
+                // packs' day turns: it is written again once it has.
+                GameSaves.MorningBegan();
+            }
 
             bool savedActive = _savedUI.activeInHierarchy;
 
@@ -2443,83 +2567,47 @@ namespace SMSModForge.PackPlugin
                     // DailyRefreshPending has been holding them since the calendar
                     // moved, and stamping the day lets them tick later in this
                     // same frame, against a world that is now wholly today's.
-                    EnsureDayRefreshed(c, _sleepDay, "sleep turnover");
+                    EnsureDayRefreshed(c, daysPassed, _sleepDay, "sleep turnover");
                 }
 
-                // Commit NOW, alongside the host mod's own SaveToFile(1) /
-                // SaveToFile(2). Waiting for the flash to end made the whole
-                // night's progress contingent on the player still being in the
-                // game seconds later — quit while "Saved" is up and nothing had
-                // ever reached disk, which is what kept eating the weekly
-                // backup. Stage 4 writes again to pick up the host's own
-                // turnover; this write is the one that guarantees there IS a
-                // file, and a second write of a few KB costs nothing.
-                CommitSleepSave("turnover");
-                AutosaveProcedThisSession = true;
+                // The morning's save goes in once the day has settled (stage 4).
                 _pendingCommitFrame = Time.frameCount + SecondCommitFrames;
             }
 
-            // Stage 4 — re-commit a moment later. Everything is already on disk
-            // from stage 3; this second pass catches what landed DURING the
+            // Stage 4 — a moment later, the packs' new day goes into the save
+            // the game made this morning. It waits for what lands DURING the
             // sequence — the host mod's own turnover writes pack variables
             // through ModForgeBridge into this store, and the OnDayChange rules
-            // armed above repopulate schedules a tick later. Missing this pass
-            // costs the night's last few values, not the night, which is the
-            // right way round.
+            // armed above repopulate schedules a tick later.
             //
             // Two frames later, not when the Saved UI goes away. That UI stands
             // for around two seconds, all of which the player could spend
             // quitting with these values unwritten, and it may be dismissed by
             // a parent going inactive — in which case the old falling-edge test
             // never fired and this pass simply never ran. Two frames covers
-            // every writer there actually is; see SecondCommitFrames.
+            // every writer there actually is; see SecondCommitFrames. (Until
+            // 2.0.0 the packs were written here AND at the turn; once is enough
+            // two frames apart, and each write of a dozen packs costs the disk
+            // a few hundred milliseconds.)
             if (_pendingCommitFrame < 0 || Time.frameCount < _pendingCommitFrame) return;
             _pendingCommitFrame = -1;
             _afterSleepProc = false;
-            AutosaveProcedThisSession = true;
 
-            CommitSleepSave("settled");
+            CommitSleepSave();
             _sleepDay = -1;
         }
 
         /// <summary>
-        /// Write every pack store to the autosave slot, plus the Monday backup.
-        /// <para/>
-        /// The vanilla autosave always targets the dedicated autosave slot
-        /// (slot 1), NOT the loaded slot — that's what "Continue" reloads and
-        /// what the player inspects as "the autosave". The host mod does the
-        /// same (SaveToFile(1), plus a Monday backup to slot 2). The loaded slot
-        /// is frozen by vanilla until a manual save, so writing our pack file
-        /// only to slot 1 keeps it in lockstep with the vanilla + host saves.
-        /// <para/>
-        /// Called twice per sleep, and safe to be: it is a plain overwrite of a
-        /// few KB, and running it once when the Saved UI APPEARS is what stops a
-        /// player who quits during the flash from losing the night entirely.
+        /// The packs' day has turned and its rules have run: every slot the
+        /// game saved this morning gets the packs as they are now
+        /// (<see cref="GameSaves.MorningLanded"/>). Before 2.0.0 this wrote
+        /// slot 1, and slot 2 on a Monday, whatever the game had saved.
         /// </summary>
-        private void CommitSleepSave(string reason)
+        private void CommitSleepSave()
         {
-            // Day as read at the turnover, not re-read now — see _sleepDay. The
-            // weekly backup and the daily autosave have to agree about what day
-            // it is, and re-reading is how they came apart. Falling back to a
-            // fresh read covers a turnover that was somehow skipped, rather than
-            // treating the sentinel as a day number and dropping the backup.
-            int day = _sleepDay >= 0 ? _sleepDay : (int)GameVariableBridge.GetNumber("Day");
-            bool monday = day == 1;
-            foreach (var c in _contexts)
-            {
-                if (c.Vars == null) continue;
-                c.Vars.SaveToSlot(1);             // the autosave slot
-                if (monday) c.Vars.SaveToSlot(2); // Monday backup, mirroring SaveToFile(2)
-            }
-            // And what the save keeps of the packs not running, and its record -
-            // with what this session has told the player, which only this
-            // commits.
-            SaveCarry.Complete(SavesRoot, 1, _contexts, Logger, SaveCarry.LiveTold);
-            if (monday) SaveCarry.Complete(SavesRoot, 2, _contexts, Logger, SaveCarry.LiveTold);
-
-            Logger.LogInfo("[SMSModForge.PackPlugin] Player slept (now day " + day +
-                           ") — autosave (" + reason + "): pack variables committed to slot 1" +
-                           (monday ? " (+ Monday backup to slot 2)." : "."));
+            Logger.LogInfo("[SMSModForge.PackPlugin] Player slept (now day " + (_sleepDay >= 0 ? _sleepDay : (int)GameVariableBridge.GetNumber("Day"))
+                           + ") — the packs' new day goes into the save the game made this morning.");
+            GameSaves.MorningLanded("the packs' new day");
         }
 
         /// <summary>
@@ -2553,16 +2641,12 @@ namespace SMSModForge.PackPlugin
         /// <see cref="PackVariableStore.SetActiveSlot"/> resets each store to
         /// declared defaults then overlays the slot's persisted file.
         /// <para/>
-        /// Crucially we do NOT flush the in-memory store on slot changes, nor
-        /// rebind on a mid-scene <c>SlotLoaded</c> change. In vanilla, mod
-        /// progress persists only at sleep (autosave → slot 1) and a manual
-        /// save copies the last committed file; writing the live store anywhere
-        /// else would leak uncommitted mid-day changes onto disk — that was the
-        /// bug where a variable set before sleeping appeared in a manual save
-        /// (a manual save can momentarily move <c>SlotLoaded</c>, which the old
-        /// per-frame flush wrote out). Loading a different save reloads the
-        /// scene, which resets the latch in <see cref="OnSceneLoaded"/> and
-        /// rebinds here.
+        /// Binding only READS: the stores are written when the game saves
+        /// (<see cref="GameSaves"/>), never on a slot change. Loading a
+        /// different save reloads the scene, which resets the latch in
+        /// <see cref="OnSceneLoaded"/> and rebinds here. A new game never binds:
+        /// the game reports no loaded slot until a save is loaded
+        /// (<see cref="StartNewGame"/>).
         /// </summary>
         /// <summary>Reserved key for the player. Fixed so a dialogue in any
         /// pack addressing "you" reaches the same speaker; see
@@ -2620,12 +2704,14 @@ namespace SMSModForge.PackPlugin
         /// against the day actually being played is closed here, once, on the
         /// first frame the day reads valid after binding.
         /// <para/>
-        /// A brand-new save reads day 0 and refreshes immediately, which is a
-        /// no-op — every value is already at its default.
+        /// A new game (<see cref="_newGameSession"/>) is caught up the same way
+        /// on its first day (day 0 of the game): its packs have no day
+        /// recorded (<see cref="Shared.DayRefreshKey.Never"/>), every value is
+        /// at its default already, and the day's rules are armed.
         /// </summary>
         private void TickDailyCatchUp()
         {
-            if (_dailyCatchUpDone || _lastSeenSlot <= 0) return;
+            if (_dailyCatchUpDone || (_lastSeenSlot <= 0 && !_newGameSession)) return;
 
             // The slot binds BEFORE the game restores its globals, so the
             // calendar has to be allowed to settle first — a "day > 0" test
@@ -2634,8 +2720,9 @@ namespace SMSModForge.PackPlugin
             // schedule state. See VanillaDaySettled.
             if (!VanillaDaySettled()) return;
 
-            int day = (int)GameVariableBridge.GetNumber("Day");
-            if (day <= 0) return;              // day not readable yet — try again next frame
+            int weekday = (int)GameVariableBridge.GetNumber("Day");
+            if (weekday <= 0) return;          // calendar not readable yet — try again next frame
+            int daysPassed = ConditionEvaluator.CurrentRollDay();
             _dailyCatchUpDone = true;
 
             foreach (var c in _contexts)
@@ -2644,7 +2731,7 @@ namespace SMSModForge.PackPlugin
                 // A refresh prints them itself, so this covers the other case:
                 // a session that starts mid-day never passes through a turnover,
                 // and the outcomes hold for the rest of the day.
-                if (!EnsureDayRefreshed(c, day, "loaded save"))
+                if (!EnsureDayRefreshed(c, daysPassed, weekday, _newGameSession ? "new game" : "loaded save"))
                     LogDailyChances(c);
             }
         }
@@ -2945,6 +3032,11 @@ namespace SMSModForge.PackPlugin
                 catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Radial button wiring failed in " + m.PackId + ": " + ex); }
             }
 
+            // Pass 2c' - the World Map's own look: its picture, its fade, its rings (2.0.0). After the radial
+            // buttons, so a pack's own buttons are in their rings when the rings are laid out again.
+            try { MapLookRuntime.ApplyAll(manifests, Logger); }
+            catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Map look failed: " + ex); }
+
             // Pass 2d — extended navigator bar grid. Deferred via coroutine
             // (waits 2 frames) so it detects an existing custom grid from
             // the host mod and skips if one is present.
@@ -2958,6 +3050,22 @@ namespace SMSModForge.PackPlugin
                 try { BuildDialogueRuntimeFor(m); }
                 catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Dialogue runtime failed in " + m.PackId + ": " + ex); }
             }
+
+            // The packs' own map buttons in the look of their rings, now that the packs' changes to the map's
+            // screen (the UI tab) are in: they were copied from Seaside's Beach before them (2.0.0).
+            try { RadialButtonRuntime.FollowRingLook(); RadialButtonRuntime.PutPicturesOn(Logger); }
+            catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Map buttons following their rings failed: " + ex); }
+
+            // The packs' changes to the game's own map buttons (2.0.0): after the pack's own have the rings' look, and
+            // after the UI tab's changes, so what the Map tab says of a button is what it is.
+            try { GameMapRuntime.ApplyAll(manifests, Logger); }
+            catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] The game's map buttons failed: " + ex); }
+
+            try { GameSoundChanges.ApplyAll(manifests, this, Logger); }
+            catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] The game's sounds failed: " + ex); }
+
+            try { GameMusicChanges.ApplyAll(manifests, this, Logger); }
+            catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] The game's tracks failed: " + ex); }
 
             // The new names in the game's own words, once every pack has made its
             // changes to the game's conversations and quests: a line a pack rewrote
@@ -3051,7 +3159,7 @@ namespace SMSModForge.PackPlugin
             // per-frame Tick reveals each one once its unlock condition
             // passes. Done before dialogues so an ActivateScene authored
             // alongside a wallpaper isn't accidentally ordering-sensitive.
-            try { WallpaperFactory.BuildAll(m, ctx.Wallpapers, ctx.Vars, Logger); }
+            try { WallpaperFactory.BuildAll(m, ctx, Logger); }
             catch (System.Exception ex) { Logger.LogError("[SMSModForge.PackPlugin] Wallpaper build failed in " + m.PackId + ": " + ex); }
 
             // Build music tracks. Audio loading is async on a

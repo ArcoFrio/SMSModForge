@@ -21,13 +21,20 @@ namespace SMSModForge.Validation;
 internal sealed class SavedPack
 {
     private readonly ModPack _pack;
+    private readonly string? _written;
     private JObject? _json;
     private readonly Dictionary<string, TextFile> _files = new(StringComparer.OrdinalIgnoreCase);
 
-    public SavedPack(ModPack pack) => _pack = pack;
+    /// <param name="written">The pack as just written for saving, when there is one (a save, 2.0.0): read instead of
+    /// writing the pack out again.</param>
+    public SavedPack(ModPack pack, string? written = null)
+    {
+        _pack = pack;
+        _written = written;
+    }
 
     /// <summary>The pack as it would be saved, parsed: written out the first time it is asked for.</summary>
-    public JObject Json => _json ??= JObject.Parse(PackRepository.SerializeAsSaved(_pack));
+    public JObject Json => _json ??= JObject.Parse(_written ?? PackRepository.SerializeAsSaved(_pack));
 
     /// <summary>A translation file, read the first time it is asked for. One
     /// that cannot be read is asked again, as before.</summary>

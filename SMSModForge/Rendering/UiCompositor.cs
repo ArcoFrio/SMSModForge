@@ -280,6 +280,11 @@ public static class UiEffects
     /// Draw <paramref name="graphic"/> onto <paramref name="target"/> with its
     /// shadow and outline beneath it, in uGUI's order: outline first, then
     /// shadow, then the graphic itself.
+    /// <para/>
+    /// With both, the outline goes round the shadow too: each effect copies the
+    /// mesh it is given, and the second is given the first one's copies. The
+    /// game has the two in either order on 250-odd objects, all in black, where
+    /// the order makes no difference.
     /// </summary>
     public static void Draw(byte[] target, int targetWidth, int targetHeight,
                             byte[] graphic, int graphicWidth, int graphicHeight,
@@ -290,6 +295,10 @@ public static class UiEffects
         if (outline is { } o)
         {
             var copy = UiCompositor.Silhouette(graphic, o.Color, o.UseGraphicAlpha);
+            // The shadow's own: as see-through as the shadow is.
+            var under = shadow is { } cast
+                ? UiCompositor.Silhouette(UiCompositor.Silhouette(graphic, cast.Color, cast.UseGraphicAlpha), o.Color, o.UseGraphicAlpha)
+                : null;
             // Four corners. Unity offsets by ±distance on both axes rather than
             // stroking, so the shape thickens diagonally.
             foreach (var (dx, dy) in new[]
@@ -298,6 +307,9 @@ public static class UiEffects
                          (o.OffsetX, -o.OffsetY), (-o.OffsetX, -o.OffsetY),
                      })
             {
+                if (under != null && shadow is { } s0)
+                    UiCompositor.Blend(target, targetWidth, targetHeight, under, graphicWidth, graphicHeight,
+                                       left + (int)Math.Round(s0.OffsetX + dx), top - (int)Math.Round(s0.OffsetY + dy), alpha);
                 UiCompositor.Blend(target, targetWidth, targetHeight,
                                    copy, graphicWidth, graphicHeight,
                                    left + (int)Math.Round(dx),

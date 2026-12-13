@@ -504,6 +504,66 @@ namespace SMSModForge.PackPlugin
                     // signals: the kiss and flash signals raised since the last ask.
                     HeardSignals();
                     return true;
+                case "scene-show":
+                    // scene-show: flashes, sounds and skip checks since the last ask.
+                    SceneShowSeen();
+                    return true;
+                case "recording":
+                    // recording <name>: one of the game's recordings, what is heard in its place, and whether each way the game
+                    // plays a sound gets that one (2.0.0, GameSoundChanges).
+                    RecordingSaid(all.Trim());
+                    return true;
+                case "recording-playing":
+                case "recording-stop":
+                {
+                    // recording-playing <name>: how many sources play what is heard in its place. recording-stop <name>: the same,
+                    // after telling Game Creator's channel to stop the game's own, which it does over the next frames.
+                    var game = Resources.FindObjectsOfTypeAll<AudioClip>().FirstOrDefault(c => c.name.Trim() == all.Trim() && c.GetInstanceID() > 0);
+                    if (game == null) { Say("error " + verb + ": the game has none called " + all.Trim()); return true; }
+                    var plays = GameSoundChanges.InPlaceOf(game);
+                    if (verb == "recording-stop") _ = GameCreator.Runtime.Common.Singleton<GameCreator.Runtime.Common.AudioManager>.Instance.SoundEffect.Stop(game, 0f);
+                    Say("ok " + verb + " " + Resources.FindObjectsOfTypeAll<AudioSource>().Count(s => s.isPlaying && s.clip == plays));
+                    return true;
+                }
+                case "animated":
+                {
+                    // animated <path>: what the Animate action has going on an object, where its scripts have it and where
+                    // it was last drawn - at this moment of the frame it is back at the first (2026-12-11).
+                    var it = FindPath(all);
+                    Say(it == null ? "error animated: nothing at " + all : "ok animated " + ObjectAnimations.Describe(it.gameObject));
+                    return true;
+                }
+                case "camera":
+                {
+                    // camera: what the Camera controls action has going, and where it has the picture (2026-12-11).
+                    Say("ok camera " + CameraControls.Describe());
+                    return true;
+                }
+                case "music":
+                {
+                    // music <track,track>: each of 12_AudioPlayer's tracks named - on or off, its clip, volume,
+                    // loop, whether it plays, and the fades it carries (2026-12-08).
+                    var player = GameObject.Find(MusicSwitch.PlayerPath);
+                    if (player == null) { Say("error music: no " + MusicSwitch.PlayerPath); return true; }
+                    var parts = new List<string>();
+                    foreach (var name in all.Split(',').Select(n => n.Trim()).Where(n => n.Length > 0))
+                    {
+                        var track = player.transform.Find(name);
+                        var source = track != null ? track.GetComponent<AudioSource>() : null;
+                        if (source == null) { parts.Add(name + "=(none)"); continue; }
+                        var fade = track.GetComponent<MusicFade>();
+                        parts.Add(name + "=" + (track.gameObject.activeSelf ? "on" : "off")
+                                  + " clip " + (source.clip != null ? source.clip.name : "-")
+                                  + " volume " + N(source.volume, "0.###")
+                                  + (track.GetComponent<SoundGain>() is SoundGain gain ? " gain " + N(gain.Gain, "0.###") : "")
+                                  + (source.pitch != 1f ? " speed " + N(source.pitch, "0.###") : "") + " loop " + source.loop
+                                  + " playing " + source.isPlaying + " at " + N(source.time, "0.###")
+                                  + (fade != null ? " fades " + N(fade.FadeIn, "0.##") + "/" + N(fade.FadeOut, "0.##") : "")
+                                  + (track.GetComponent<AudioLowPassFilter>() is AudioLowPassFilter low && low.enabled ? " muffled to " + N(low.cutoffFrequency, "0") : ""));
+                    }
+                    Say("ok music " + string.Join("; ", parts.ToArray()));
+                    return true;
+                }
                 case "game-text":
                 {
                     // game-text line|quest|ui <where, as VanillaNameMentions has it>:
@@ -530,6 +590,36 @@ namespace SMSModForge.PackPlugin
                         parts.Add(key + (quest.GetTask(id) == null ? "=(none)" : "=" + journal.GetTaskState(quest, id)));
                     }
                     Say("ok gquest " + a + " " + quest.name + ": " + string.Join("; ", parts.ToArray()));
+                    return true;
+                }
+                case "save-row":
+                {
+                    // save-row <slot> <button>: a button of the save menu's row for
+                    // that slot pressed - "Button (1)" overwrites it (SAVE_SYSTEM.md).
+                    // The rows are listed newest first, all of one name, so a path
+                    // cannot say which: each row's SaveSlotComponent knows its slot.
+                    int slot;
+                    var list = FindPath("NanoSave/Content/Content/List/Viewport/Content");
+                    if (!int.TryParse(a, out slot) || rest.Trim().Length == 0) { Say("error save-row: save-row <slot> <button>"); return true; }
+                    if (list == null || !list.activeInHierarchy) { Say("error save-row: the save menu is not open"); return true; }
+                    var seen = new List<string>();
+                    foreach (Transform row in list.transform)
+                    {
+                        var component = row.GetComponents<Component>().FirstOrDefault(c => c != null && c.GetType().Name == "SaveSlotComponent");
+                        var field = component != null
+                            ? component.GetType().GetField("slotNumber", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                            : null;
+                        string number = field != null ? field.GetValue(component) as string : null;
+                        int rowSlot;
+                        if (number == null || !int.TryParse(number, out rowSlot)) continue;
+                        seen.Add(number);
+                        if (rowSlot != slot) continue;
+                        var button = row.Find("Image (1)/" + rest.Trim());
+                        if (button == null) { Say("error save-row: slot " + slot + "'s row has no " + rest.Trim()); return true; }
+                        Press(button.gameObject, "save-row " + all);
+                        return true;
+                    }
+                    Say("error save-row: no row for slot " + slot + " (rows: " + string.Join(", ", seen.ToArray()) + ")");
                     return true;
                 }
                 case "set-active":
@@ -890,6 +980,8 @@ namespace SMSModForge.PackPlugin
                           + " colour " + Hex(sr.color) + " alpha " + N(sr.color.a, "0.##") + " order " + sr.sortingOrder
                           + " enabled " + sr.enabled);
                 parts.Add("texel " + Texel(sr.sprite));
+                // How it is drawn, and the size a sliced or tiled one is stretched to (a district's own picture, 2.0.0).
+                parts.Add("draw " + sr.drawMode + " " + N(sr.size.x, "0.###") + "x" + N(sr.size.y, "0.###"));
             }
             var image = go.GetComponent<UnityEngine.UI.Image>();
             if (image != null)
@@ -958,13 +1050,69 @@ namespace SMSModForge.PackPlugin
             return Convert.ToString(v, CultureInfo.InvariantCulture);
         }
 
+        private static string InWords(AudioClip clip)
+        {
+            if (clip == null) return "none";
+            var samples = GameAudio.Samples(clip);
+            float peak = 0f;
+            if (samples != null) foreach (float s in samples) peak = Mathf.Max(peak, Mathf.Abs(s));
+            return clip.samples + " frames, " + (samples == null ? "unread" : "peak " + N(peak, "0.####")) + ", " + clip.name;
+        }
+
+        private void RecordingSaid(string name)
+        {
+            var named = Resources.FindObjectsOfTypeAll<AudioClip>().Where(c => c.name.Trim() == name).ToArray();
+            var game = named.FirstOrDefault(c => c.GetInstanceID() > 0);
+            if (game == null) { Say("error recording: the game has none called " + name); return; }
+            var plays = GameSoundChanges.InPlaceOf(game);
+            var sources = Resources.FindObjectsOfTypeAll<AudioSource>();
+            string said = "game " + InWords(game) + " | plays " + InWords(plays)
+                + " | sources with the game's " + sources.Count(s => s.clip == game) + ", with what plays " + sources.Count(s => s.clip == plays)
+                + " | others so named " + named.Count(c => c.GetInstanceID() < 0) + ", changed " + named.Count(c => c.GetInstanceID() < 0 && GameSoundChanges.InPlaceOf(c) != c);
+            // Each way the game plays one: a source given it, one played over a source, and Game Creator's channel, which is also
+            // asked whether it plays by the game's recording.
+            var own = new GameObject("recording check").AddComponent<AudioSource>();
+            own.playOnAwake = false;
+            string Is(AudioClip c) => c == plays ? "plays" : c == game ? "game" : c == null ? "none" : c.name;
+            own.clip = game;
+            said += " | source " + Is(own.clip);
+            own.resource = game;
+            said += " | resource " + Is(own.clip);
+            GameSoundChanges.LastOneShot = null;
+            own.PlayOneShot(game);
+            said += " | over a source " + Is(GameSoundChanges.LastOneShot);
+            Destroy(own.gameObject);
+            var channel = GameCreator.Runtime.Common.Singleton<GameCreator.Runtime.Common.AudioManager>.Instance.SoundEffect;
+            var before = new HashSet<AudioSource>(Resources.FindObjectsOfTypeAll<AudioSource>().Where(s => s.isPlaying));
+            GameAudio.PlaySfx(game, 1f);
+            var now = Resources.FindObjectsOfTypeAll<AudioSource>().FirstOrDefault(s => s.isPlaying && !before.Contains(s) && (s.clip == game || s.clip == plays));
+            said += " | channel " + (now == null ? "nothing" : Is(now.clip)) + ", playing " + channel.IsPlaying(game);
+            Say("ok recording " + said);
+        }
+
         /// <summary>The colour at the middle of a sprite's own picture - which
         /// picture it is, whatever it is called (a sprite made from a pack's
         /// file has no name). "-" when the texture cannot be read.</summary>
         private static string Texel(Sprite sprite)
         {
-            if (sprite == null || sprite.texture == null || !sprite.texture.isReadable) return "-";
+            if (sprite == null || sprite.texture == null) return "-";
             var r = sprite.textureRect;
+            if (!sprite.texture.isReadable)
+            {
+                // Kept by the graphics card alone: drawn by it, then read.
+                var small = RenderTexture.GetTemporary(sprite.texture.width, sprite.texture.height, 0, RenderTextureFormat.ARGB32);
+                var was = RenderTexture.active;
+                Graphics.Blit(sprite.texture, small);
+                RenderTexture.active = small;
+                var one = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+                one.ReadPixels(new Rect((int)(r.x + r.width / 2), (int)(r.y + r.height / 2), 1, 1), 0, 0);
+                one.Apply();
+                RenderTexture.active = was;
+                RenderTexture.ReleaseTemporary(small);
+                var d = (Color32)one.GetPixel(0, 0);
+                Destroy(one);
+                return "#" + d.r.ToString("X2") + d.g.ToString("X2") + d.b.ToString("X2") + d.a.ToString("X2");
+            }
             var c = (Color32)sprite.texture.GetPixel((int)(r.x + r.width / 2), (int)(r.y + r.height / 2));
             return "#" + c.r.ToString("X2") + c.g.ToString("X2") + c.b.ToString("X2") + c.a.ToString("X2");
         }

@@ -27,14 +27,12 @@ public sealed class PreviewZoomTests : IDisposable
 {
     private readonly ITestOutputHelper _out;
     private readonly double _scaleWas = EditorPrefs.GetPreviewScale("characters.bust");
-    private readonly double _splitWas = EditorPrefs.CharactersPreviewSplit;
 
     public PreviewZoomTests(ITestOutputHelper o) => _out = o;
 
     public void Dispose()
     {
         EditorPrefs.SetPreviewScale("characters.bust", _scaleWas);
-        EditorPrefs.CharactersPreviewSplit = _splitWas;
     }
 
     private static IEnumerable<T> Descendants<T>(DependencyObject root) where T : DependencyObject
@@ -108,7 +106,7 @@ public sealed class PreviewZoomTests : IDisposable
             Assert.NotEmpty(options);
             Assert.All(options, o => Assert.True(o.At.Bottom <= content.ActualHeight + 0.5 && o.At.Right <= content.ActualWidth + 0.5,
                                                  $"{o.Name} is drawn at {o.At}, outside a window {content.ActualWidth:0}x{content.ActualHeight:0}"));
-            Assert.True(drawn.Width < JigglePreview.FixedSize * 2 - 1, "the bust is drawn at the size dragged to, in a window too short for it");
+            Assert.True(drawn.Width < JigglePreview.FixedWidth * 2 - 1, "the bust is drawn at the size dragged to, in a window too short for it");
             var below = Options(window).Min(o => o.At.Top);
             Assert.True(drawn.Bottom <= below + 0.5, $"the bust ({drawn.Bottom:0}) is drawn over the options ({below:0})");
         });
@@ -131,9 +129,10 @@ public sealed class PreviewZoomTests : IDisposable
             window.Height = 1900;
             Settle(window);
             double big = Drawn(window, preview).Width;
-            _out.WriteLine($"short window: {small:0} wide; roomy: {big:0} wide (the bust's own {JigglePreview.FixedSize})");
-            Assert.True(small < JigglePreview.FixedSize * 0.8 - 1, "control: in the short window the bust was not smaller");
-            Assert.InRange(big, JigglePreview.FixedSize * 0.8 - 1, JigglePreview.FixedSize * 0.8 + 1);
+            // Widths: the preview is wider than the bust's square (after 1.10.1, what its jiggle carries past its sides).
+            _out.WriteLine($"short window: {small:0} wide; roomy: {big:0} wide (the preview's own {JigglePreview.FixedWidth})");
+            Assert.True(small < JigglePreview.FixedWidth * 0.8 - 1, "control: in the short window the bust was not smaller");
+            Assert.InRange(big, JigglePreview.FixedWidth * 0.8 - 1, JigglePreview.FixedWidth * 0.8 + 1);
         });
     }
 
@@ -187,15 +186,17 @@ public sealed class PreviewZoomTests : IDisposable
     {
         // A larger share for the preview: its column wider, the bust drawn bigger
         // up to the size dragged to. Control: a smaller share draws it smaller.
+        // The share as a drag leaves it (2.0.0: kept per pack, View.Dividers).
         double DrawnAt(double share)
         {
-            EditorPrefs.CharactersPreviewSplit = share;
             double width = 0;
             WindowHarness.Run(window =>
             {
                 window.Width = 1600;
                 window.Height = 1900;
                 ShowTab(window, "Characters");
+                ((ColumnDefinition)window.FindName("OutfitFieldsColumn")).Width = new GridLength(7 * (1 - share), GridUnitType.Star);
+                ((ColumnDefinition)window.FindName("BustPreviewColumn")).Width = new GridLength(7 * share, GridUnitType.Star);
                 Bust(window).frame.Scale = 2;
                 Settle(window);
                 width = Drawn(window, Bust(window).preview).Width;

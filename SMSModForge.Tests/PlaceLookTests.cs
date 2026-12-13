@@ -92,7 +92,8 @@ public sealed class PlaceLookTests : IDisposable
                     var clock = System.Diagnostics.Stopwatch.StartNew();
                     while (place.LookPasses == before && clock.Elapsed < TimeSpan.FromSeconds(5)) WindowHarness.Wait(TimeSpan.FromMilliseconds(50));
                     WindowHarness.Wait(TimeSpan.FromMilliseconds(300));
-                    var bmp = (BitmapSource)((Image)typeof(PlacePreview).GetField("_lookImage", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(place)!).Source;
+                    // The bitmap, or the card's own picture as WPF reads it (after 1.10.1).
+                    var bmp = place.LookPicture() ?? throw new Xunit.Sdk.XunitException("no look on screen to read");
                     width = bmp.PixelWidth;
                     var px = new byte[width * 4];
                     bmp.CopyPixels(new Int32Rect(0, bmp.PixelHeight / 2, width, 1), px, width * 4, 0);

@@ -174,4 +174,87 @@ public sealed class TokenNoteTests : IDisposable
     [InlineData("Anna (in her room)", "Anna_Room", "Anna (in her room)")]  // brackets that are not the word stay
     public void TheLabelLosesOnlyTheWordTheBoxAlreadyShows(string label, string token, string note)
         => Assert.Equal(note, TokenNote.Shorten(label, token));
+
+    /// <summary>
+    /// An empty Music box on a navigator or a map button says what the button does to the music then (2.0.0, Arco's
+    /// visual round: "Music (optional)" read as if nothing would play): it keeps the music that is playing. Said where
+    /// the words would start, and gone once a track is named. Measured from the ink the note put down, in both looks.
+    /// </summary>
+    [Theory]
+    [InlineData("Light")]
+    [InlineData("Neon")]
+    public void AnEmptyMusicBoxSaysTheMusicPlayingCarriesOn(string theme)
+    {
+        var pack = PackRepository.CreateEmpty("keepsplaying.pack");
+        var cave = new PlaceDef { Key = "cave", InternalName = "cave", DisplayName = "Cave" };
+        cave.NavigatorButtons.Add(new NavigatorButtonDef { Label = "Out", Target = "vanilla:2_Kitchen" });
+        pack.Places.Add(cave);
+        pack.MapButtons.Add(new MapButtonDef { Label = "Cave", Target = "self:cave" });
+        PackRepository.Save(pack, _dir);
+
+        WindowHarness.Run(window =>
+        {
+            var before = Services.ThemeManager.Current;
+            try
+            {
+                Services.ThemeManager.Apply(Services.ThemeManager.All.First(t => t.Name == theme));
+                window.Width = 1600; window.Height = 1200;
+                var vm = (MainViewModel)window.DataContext;
+                vm.OpenPackFromPath(_dir);
+                string keeps = Localization.Loc.T("music.keepsPlaying");
+
+                ComboBox MusicBox<TRow>() => Assert.Single(Descendants<ComboBox>(window).Where(c => c.IsVisible && c.DataContext is TRow
+                    && System.Windows.Data.BindingOperations.GetBinding(c, ComboBox.TextProperty)?.Path.Path == "Music"));
+
+                void Says(ComboBox box, string where)
+                {
+                    Assert.Equal(keeps, TokenNote.GetNote(box));
+                    var drawn = TokenNote.DrawnOn(box);
+                    _out.WriteLine($"{theme} {where}: drawn at {drawn}, box {box.ActualWidth:0} wide");
+                    Assert.False(drawn.IsEmpty, $"{theme} {where}: the empty box says nothing");
+                    Assert.True(drawn.Left < box.ActualWidth / 4, $"{theme} {where}: the note is not where the words would start ({drawn.Left:0})");
+                    Assert.True(InkIn(box, drawn) > 30, $"{theme} {where}: the note put down no ink");
+                    // A picture for a person to look at, when asked for (SMSMODFORGE_RECORD_SHOTS=<folder>).
+                    if (Environment.GetEnvironmentVariable("SMSMODFORGE_RECORD_SHOTS") is { Length: > 0 } folder)
+                    {
+                        var root = (FrameworkElement)window.Content;
+                        var shot = ThemeSnapshotTests.Render(root, window.Background);
+                        var r = ((FrameworkElement)VisualTreeHelper.GetParent(box)).TransformToAncestor(root)
+                            .TransformBounds(new Rect(((FrameworkElement)VisualTreeHelper.GetParent(box)).RenderSize));
+                        r.Inflate(12, 40);
+                        r.Intersect(new Rect(0, 0, shot.PixelWidth, shot.PixelHeight));
+                        var png = new PngBitmapEncoder();
+                        png.Frames.Add(BitmapFrame.Create(new CroppedBitmap(shot, new Int32Rect((int)r.X, (int)r.Y, (int)r.Width, (int)r.Height))));
+                        Directory.CreateDirectory(folder);
+                        using var file = File.Create(Path.Combine(folder, $"{theme}-music-{where.Replace(' ', '-')}.png"));
+                        png.Save(file);
+                    }
+                }
+
+                vm.SelectedTabIndex = MainTab.Places;
+                vm.SelectedPlace = vm.Places.Single();
+                Settle(window);
+                var nav = MusicBox<NavigatorButtonViewModel>();
+                nav.BringIntoView();
+                Settle(window);
+                Says(nav, "navigator button");
+
+                // A track named: the note is gone (control: the note is the box's, not drawn whatever it holds).
+                ((NavigatorButtonViewModel)nav.DataContext).Music = "Music";
+                Settle(window);
+                Assert.NotEqual(keeps, TokenNote.GetNote(nav));
+
+                // A map button's Music is behind its tick (2.0.0, G5): ticked, the box is there and empty, and says so.
+                vm.SelectedTabIndex = MainTab.MapButtons;
+                Settle(window);
+                var tick = Descendants<CheckBox>(window).Single(c => c.IsVisible && c.DataContext is MapButtonViewModel
+                    && System.Windows.Data.BindingOperations.GetBinding(c, Optional.ValueProperty)?.Path.Path == "Music");
+                ((System.Windows.Automation.Provider.IToggleProvider)new System.Windows.Automation.Peers.CheckBoxAutomationPeer(tick)
+                    .GetPattern(System.Windows.Automation.Peers.PatternInterface.Toggle)).Toggle();
+                Settle(window);
+                Says(MusicBox<MapButtonViewModel>(), "map button");
+            }
+            finally { Services.ThemeManager.Apply(before); }
+        });
+    }
 }

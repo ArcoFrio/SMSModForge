@@ -374,17 +374,7 @@ namespace SMSModForge.PackPlugin
             GameVariableBridge.SetDouble("Upcoming-Level", siblingIndex);
             GameVariableBridge.SetBool("Start-Transfer", true);
 
-            if (!string.IsNullOrEmpty(music))
-            {
-                var audioPlayer = GameObject.Find("12_AudioPlayer");
-                if (audioPlayer != null)
-                {
-                    foreach (Transform child in audioPlayer.transform)
-                        child.gameObject.SetActive(false);
-                    var t = audioPlayer.transform.Find(music);
-                    if (t != null) t.gameObject.SetActive(true);
-                }
-            }
+            if (!string.IsNullOrEmpty(music)) MusicSwitch.To(music);
 
             // Fire the vanilla TransferScene trigger. It's under
             // 10_Gameplay/TransferScene and carries the actual scene-transition

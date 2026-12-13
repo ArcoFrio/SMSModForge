@@ -71,7 +71,31 @@ public sealed class IssuePlaceTests
         string place = IssuePlace.Describe(issue.Where, pack);
         _out.WriteLine(place);
         Assert.Equal("Naga at the beach › “Huff! One more time, then.” › "
-                     + SMSModForge.Localization.Loc.T("issue.place.onStart") + ": SetGameObjectActive", place);
+                     + SMSModForge.Localization.Loc.T("issue.place.onStart") + ": "
+                     + SMSModForge.Localization.Loc.T("choice.actionType.setGameObjectActive"), place);   // by the Type list's name (2.0.0)
+    }
+
+    /// <summary>A problem's place names an action or condition as the Type list does (2.0.0): one of a
+    /// family by the family and which of it, one stored under an old type by what it is now.</summary>
+    [Fact]
+    public void ActionsAndConditionsAreNamedAsTheTypeListNamesThem()
+    {
+        Assert.Equal("Character Focus", SMSModForge.ViewModel.TypeFamilies.ActionName(NodeActionTypes.CharacterFocus));
+        Assert.Equal("Lists (Add a value)", SMSModForge.ViewModel.TypeFamilies.ActionName(NodeActionTypes.AddToList));
+        Assert.Equal("Variable Controls", SMSModForge.ViewModel.TypeFamilies.ActionName(NodeActionTypes.IncrementVariable));
+        Assert.Equal("Show/Hide", SMSModForge.ViewModel.TypeFamilies.ActionName(NodeActionTypes.ActivateScene));
+        Assert.Equal("RNG Roll (Every time)", SMSModForge.ViewModel.TypeFamilies.ConditionName(NodeConditionTypes.Random));
+        Assert.Equal("Variable Conditions", SMSModForge.ViewModel.TypeFamilies.ConditionName(NodeConditionTypes.VariableStartsWith));
+        // The control: a type nothing knows stays as it was written.
+        Assert.Equal("NoSuchAction", SMSModForge.ViewModel.TypeFamilies.ActionName("NoSuchAction"));
+    }
+
+    [Fact]
+    public void ASoundsProblemIsPlacedByTheSoundsName()
+    {
+        var pack = new ModPack { Sfx = { new SfxDef { Key = "sfx1", DisplayName = "Door creak" } } };
+        Assert.Equal("Door creak", IssuePlace.Describe("sfx[sfx1].changes", pack));
+        Assert.Equal("sfx9", IssuePlace.Describe("sfx[sfx9].changes", pack));   // the control: none of that key
     }
 
     [Fact]

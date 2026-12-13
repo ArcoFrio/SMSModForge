@@ -97,8 +97,19 @@ namespace SMSModForge.PackPlugin
             if (string.IsNullOrEmpty(name)) return null;
             EnsureSounds();
             AudioClip found;
-            return _sounds.TryGetValue(name, out found) ? found : null;
+            if (_sounds.TryGetValue(name, out found) && found != null) return found;
+            // Scanned in another scene (the menu, before the game's own were loaded): once more in this one.
+            int scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
+            if (scene != _soundsScene)
+            {
+                _sounds = null;
+                EnsureSounds();
+                if (_sounds.TryGetValue(name, out found) && found != null) return found;
+            }
+            return null;
         }
+
+        private static int _soundsScene;
 
         /// <summary>Every sound the game has loaded, by name. For saying what
         /// IS there when a pack asks for something that is not.</summary>
@@ -123,6 +134,7 @@ namespace SMSModForge.PackPlugin
                 if (!found.ContainsKey(clip.name)) found[clip.name] = clip;
             }
             _sounds = found;
+            _soundsScene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().handle;
             return;
         }
 

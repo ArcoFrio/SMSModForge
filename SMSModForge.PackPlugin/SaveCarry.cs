@@ -21,8 +21,10 @@ namespace SMSModForge.PackPlugin
     ///   this save's;</item>
     ///   <item>the save's record (<see cref="SaveRecord"/>).</item>
     /// </list>
-    /// Run after each of the session's writes: the autosave on sleeping (and
-    /// its Monday copy) and a save from the save menu.
+    /// Run after each of the session's writes, which follow the game's own
+    /// saves (<see cref="GameSaves"/>). Every file goes in whole or not at all
+    /// (<see cref="SaveSlotFile"/>), and nothing here makes the slot's folder:
+    /// it is the game's.
     /// </summary>
     internal static class SaveCarry
     {
@@ -34,8 +36,8 @@ namespace SMSModForge.PackPlugin
         private static readonly List<string> _carriedNames = new List<string>();
 
         /// <summary>What was read of them when the save was loaded.</summary>
-        private static readonly Dictionary<string, byte[]> _carried =
-            new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, string> _carried =
+            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The loaded save's record, or null: a new game, or a save
         /// made before there were records.</summary>
@@ -80,7 +82,9 @@ namespace SMSModForge.PackPlugin
             {
                 try
                 {
-                    Loaded = SaveRecord.Parse(File.ReadAllText(Path.Combine(folder, SaveRecord.FileName)));
+                    string text = SaveSlotFile.Read(Path.Combine(folder, SaveRecord.FileName), out bool fromBackup, out string problem);
+                    Loaded = SaveRecord.Parse(text);
+                    if (problem != null) log?.LogWarning(Tag + "slot " + slot + "'s " + SaveRecord.FileName + ": " + problem + ".");
                     if (Loaded == null) log?.LogWarning(Tag + "slot " + slot + "'s " + SaveRecord.FileName + " could not be read; it is written again at the next save.");
                 }
                 catch (Exception e)
@@ -92,7 +96,14 @@ namespace SMSModForge.PackPlugin
             _carriedNames.AddRange(SaveRecord.Carried(LoadedFiles, running));
             foreach (string name in _carriedNames)
             {
-                try { _carried[name] = File.ReadAllBytes(Path.Combine(folder, name)); }
+                try
+                {
+                    string text = SaveSlotFile.Read(Path.Combine(folder, name), out bool fromBackup, out string problem);
+                    if (text != null) _carried[name] = text;
+                    if (problem != null || text == null)
+                        log?.LogWarning(Tag + name + " in slot " + slot + ": " + (problem ?? "it could not be read")
+                                        + (text == null ? ", so the saves made from this one will not have it." : "."));
+                }
                 catch (Exception e)
                 {
                     log?.LogWarning(Tag + name + " in slot " + slot + " could not be read, so the saves made from "
@@ -107,7 +118,7 @@ namespace SMSModForge.PackPlugin
         /// <summary>
         /// Change what this session knows it has told the player about packs
         /// that are not running (<see cref="SaveRecord.ToldMissing"/>). Only in
-        /// memory: it reaches a save when the autosave commits it
+        /// memory: it reaches a save at the game's next save
         /// (<see cref="LiveTold"/>), like every other change a session makes.
         /// </summary>
         public static void NoteTold(IList<string> told)
@@ -121,30 +132,10 @@ namespace SMSModForge.PackPlugin
             if (told != null) Loaded.ToldMissing.AddRange(told);
         }
 
-        /// <summary>What the autosave commits: the session's told list as it stands.</summary>
+        /// <summary>What a save keeps: the session's told list as it stands.</summary>
         public static List<string> LiveTold
         {
             get { return Loaded != null ? Loaded.ToldMissing.ToList() : new List<string>(); }
-        }
-
-        /// <summary>
-        /// What a save from the menu carries: the told list the source slot's
-        /// record holds - what the last commit wrote there - and never the
-        /// session's own, which only the autosave commits. None when the slot
-        /// has no record.
-        /// </summary>
-        public static List<string> CommittedTold(string savesRoot, int slot, ManualLogSource log)
-        {
-            string path = Path.Combine(SlotFolder(savesRoot, slot), SaveRecord.FileName);
-            try
-            {
-                return File.Exists(path) ? SaveRecord.ToldIn(File.ReadAllText(path)) : new List<string>();
-            }
-            catch (Exception e)
-            {
-                log?.LogWarning(Tag + "slot " + slot + "'s " + SaveRecord.FileName + " could not be read: " + e.Message);
-                return new List<string>();
-            }
         }
 
         /// <summary>
@@ -153,9 +144,8 @@ namespace SMSModForge.PackPlugin
         /// the replaced save's files of packs this one has no data for, and
         /// write the record.
         /// </summary>
-        /// <param name="told">The told list the record keeps: <see cref="LiveTold"/>
-        /// from the autosave, which commits; <see cref="CommittedTold"/> of the
-        /// source slot from a save from the menu, which only transfers.</param>
+        /// <param name="told">The told list the record keeps: <see cref="LiveTold"/>,
+        /// or none for a new game's first save.</param>
         public static void Complete(string savesRoot, int slot, IReadOnlyList<PackContext> contexts, ManualLogSource log,
                                     IList<string> told)
         {
@@ -163,15 +153,20 @@ namespace SMSModForge.PackPlugin
             string folder = SlotFolder(savesRoot, slot);
             var running = (contexts ?? new List<PackContext>()).Where(c => c != null && c.Vars != null).ToList();
             var runningIds = running.Select(c => c.PackId).ToList();
+            if (!Directory.Exists(folder))
+            {
+                log?.LogWarning(Tag + "slot " + slot + " has no folder; its record was not written.");
+                return;
+            }
             try
             {
-                Directory.CreateDirectory(folder);
                 foreach (var file in _carried)
-                    File.WriteAllBytes(Path.Combine(folder, file.Key), file.Value);
+                    GameSaves.Write(Path.Combine(folder, file.Key), file.Value, file.Key);
 
                 foreach (string name in SaveRecord.Stale(FilesIn(folder, log), runningIds, _carriedNames))
                 {
-                    File.Delete(Path.Combine(folder, name));
+                    // With its backup: one left behind would be read as this save's.
+                    SaveSlotFile.Remove(Path.Combine(folder, name));
                     log?.LogInfo(Tag + "slot " + slot + ": " + name + " taken out - it was the replaced save's, "
                                  + "and this one has no data for that pack.");
                 }
@@ -188,7 +183,8 @@ namespace SMSModForge.PackPlugin
                                     running.Select(c => new KeyValuePair<string, string>(c.PackId, VersionOf(c))),
                                     _carriedNames, Installed, PackSwitchSetting.Off, Loaded);
                 if (told != null) record.ToldMissing.AddRange(told);
-                File.WriteAllText(Path.Combine(folder, SaveRecord.FileName), record.ToJson());
+                WallpaperMemory.Keep(record, Plugin.SaveBound);
+                GameSaves.Write(Path.Combine(folder, SaveRecord.FileName), record.ToJson(), SaveRecord.FileName);
             }
             catch (Exception e)
             {

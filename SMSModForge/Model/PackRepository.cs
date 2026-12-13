@@ -61,10 +61,24 @@ public static class PackRepository
         // only - the file is untouched until the author saves. What changed is
         // hung on the pack so the editor can tell them, and so the first save
         // knows to keep a copy of the original first.
-        LastMigration = PackMigration.Apply(pack, packRoot);
-        LastMigration.SourceManifest = manifest;
+        var report = PackMigration.Apply(pack, packRoot);
+        report.SourceManifest = manifest;
+        Reports[FolderKey(packRoot)] = report;
+        LastMigration = report;
         return pack;
     }
+
+    /// <summary>
+    /// What each pack folder picked up when it was last loaded, by its folder: a save keeps the original of the pack
+    /// it writes, not of whichever pack was opened last. Going by <see cref="LastMigration"/> (before 2026-12-10),
+    /// making a new pack while a migrated one was open and unsaved left the open pack's original manifest in the new
+    /// pack's folder, and a pack saved after another was opened got the other's.
+    /// </summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, PackMigration.Report> Reports =
+        new(System.StringComparer.OrdinalIgnoreCase);
+
+    private static string FolderKey(string packRoot)
+        => Path.TrimEndingDirectorySeparator(Path.GetFullPath(packRoot));
 
     /// <summary>
     /// What the most recently loaded pack picked up on the way in.
@@ -81,7 +95,9 @@ public static class PackRepository
     /// atomic. If a legacy <c>bustpack.json</c> sits next to it, it is removed
     /// so the loader only sees one manifest.
     /// </summary>
-    public static void Save(ModPack pack, string packRoot)
+    /// <returns>The text written: what <see cref="SerializeAsSaved"/> gives for the pack now, so a caller that needs it
+    /// again does not write the pack out a second time.</returns>
+    public static string Save(ModPack pack, string packRoot)
     {
         // Stamp the game version this editor targets — every saved pack
         // records what it was authored against, and the runtime banner flags
@@ -100,7 +116,7 @@ public static class PackRepository
         // Before anything is overwritten: if this pack was brought up to date
         // when it was loaded, the version the author had is kept beside it.
         // Once, and only when something actually migrated.
-        PackMigration.KeepOriginal(LastMigration, packRoot);
+        PackMigration.KeepOriginal(Reports.TryGetValue(FolderKey(packRoot), out var report) ? report : null, packRoot);
 
         var manifest = Path.Combine(packRoot, ManifestFileName);
 
@@ -123,10 +139,11 @@ public static class PackRepository
         if (File.Exists(legacy)) File.Delete(legacy);
 
         DecodeAnimations(pack, packRoot);
+        return json;
     }
 
     /// <summary>
-    /// Turn every GIF a scene points at into the frames the game plays.
+    /// Turn every GIF a scene or a wallpaper points at into the frames the game plays.
     /// <para/>
     /// Done at save, in the editor, rather than in the game every time a scene
     /// opens: composing GIF frames correctly is real work — they are patches
@@ -141,10 +158,11 @@ public static class PackRepository
     /// </summary>
     private static void DecodeAnimations(ModPack pack, string packRoot)
     {
-        foreach (var scene in pack.Scenes ?? new System.Collections.Generic.List<SceneDef>())
+        var pictures = (pack.Scenes ?? new System.Collections.Generic.List<SceneDef>()).Select(s => s.SceneSprite)
+            .Concat((pack.Wallpapers ?? new System.Collections.Generic.List<WallpaperDef>()).SelectMany(w => w.Files()).Select(f => f.Path));
+        foreach (string rel in pictures.Select(p => p ?? "").Distinct(System.StringComparer.OrdinalIgnoreCase))
         {
-            string rel = scene.SceneSprite ?? "";
-            if (Shared.MediaKinds.KindOf(rel) != Shared.MediaKinds.Gif) continue;
+            if (Shared.MediaKinds.KindOf(rel) != Shared.MediaKinds.Gif || Shared.PackPaths.IsFullPath(rel)) continue;
 
             string gif = Path.Combine(packRoot, rel.Replace('/', Path.DirectorySeparatorChar));
             if (!File.Exists(gif)) continue;

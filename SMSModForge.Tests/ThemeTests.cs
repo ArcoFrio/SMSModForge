@@ -77,10 +77,34 @@ public sealed class ThemeTests
         Assert.NotEmpty(ThemeManager.ExLightThemes);
         Assert.NotEmpty(ThemeManager.ExDarkThemes);
         Assert.True(ThemeManager.All.Take(ThemeManager.LightThemes.Count).All(t => !t.IsDark));
-        // The names ModForge has saved since 1.1 - a person's choice must
-        // still find its theme after the rework.
-        foreach (var old in new[] { "Light", "Slate", "Forest", "Plum", "Ocean", "Sandstone", "Rose", "Dark", "Midnight", "Carbon" })
-            Assert.Contains(ThemeManager.All, t => t.Name == old);
+        // Every name ModForge has ever saved - 1.1's, 1.8.0's EX ones, all thirty-two of 1.10.1 - finds the theme of
+        // that name (2.0.0, Arco: "each has an equivalent when users switch to the new version"), in the same look,
+        // light or dark.
+        var was = new (string Name, bool Ex, bool Dark)[]
+        {
+            ("Light", false, false), ("Slate", false, false), ("Forest", false, false), ("Plum", false, false),
+            ("Ocean", false, false), ("Sandstone", false, false), ("Rose", false, false), ("Paper", false, false),
+            ("Daylight", false, false),
+            ("Dark", false, true), ("Midnight", false, true), ("Carbon", false, true), ("Graphite", false, true),
+            ("Nightshade", false, true), ("Fjord", false, true), ("Ember", false, true), ("DeepSea", false, true),
+            ("Moss", false, true), ("Wine", false, true),
+            ("Frost", true, false), ("Volt", true, false), ("Cobalt", true, false), ("Mint", true, false), ("Solar", true, false),
+            ("Neon", true, true), ("Pulse", true, true), ("Venom", true, true), ("Blaze", true, true), ("Phantom", true, true),
+            ("Abyss", true, true), ("Aurum", true, true), ("Jade", true, true),
+        };
+        Assert.Equal(32, was.Length);
+        foreach (var (name, ex, dark) in was)
+        {
+            var found = ThemeManager.Find(name);
+            Assert.True(found != null, $"{name} finds no theme");
+            Assert.Equal(name, found!.Name);
+            Assert.False(found.IsCustom, name);
+            Assert.Equal((ex, dark), (found.IsEx, found.IsDark));
+        }
+        Assert.Null(ThemeManager.Find("NoSuchTheme"));                // control: a name that was never a theme
+        // At least ten to each look's light and dark (Arco, 2026-12-09).
+        foreach (var group in new[] { ThemeManager.LightThemes, ThemeManager.DarkThemes, ThemeManager.ExLightThemes, ThemeManager.ExDarkThemes })
+            Assert.True(group.Count >= 10, $"a group of {group.Count}");
         // Every theme has a name in the English file, and ids carry no spaces
         // (an id is part of a text key).
         foreach (var t in ThemeManager.All)
@@ -88,6 +112,96 @@ public sealed class ThemeTests
             Assert.DoesNotContain(' ', t.Name);
             Assert.NotEqual(t.NameKey, t.DisplayName);
         }
+    }
+
+    /// <summary>
+    /// Themes are materials (2.0.0, Arco: changing theme felt like "full color changes instead of a difference of
+    /// theme"): no two of a look, light or dark, may differ only in their colours. Each differs from every other in
+    /// at least two of what it is made of, each by enough to see.
+    /// </summary>
+    [Fact]
+    public void EveryThemeIsAMaterialNotOnlyAColour()
+    {
+        var failures = new List<string>();
+        foreach (var a in ThemeManager.All)
+            foreach (var b in ThemeManager.All.Where(b => b.IsEx == a.IsEx && b.IsDark == a.IsDark && string.CompareOrdinal(a.Name, b.Name) < 0))
+            {
+                int apart = new[]
+                {
+                    Math.Abs(a.Corner - b.Corner) >= 2, Math.Abs(a.Light - b.Light) >= 0.3,
+                    Math.Abs(a.Grain - b.Grain) >= 0.3, Math.Abs(a.Rules - b.Rules) >= 0.3,
+                }.Count(x => x);
+                if (apart < 2) failures.Add($"{a.Name} and {b.Name} differ in {apart} of what they are made of");
+            }
+        foreach (var f in failures) _out.WriteLine(f);
+        Assert.Empty(failures);
+    }
+
+    /// <summary>
+    /// The ring circles what is selected in the theme's accent, so it must stand 3:1 off what it is drawn on (WCAG's
+    /// measure for a line that carries meaning), on every theme and on a theme of one's own whose accent does not -
+    /// and keep the theme's colour wherever it already does.
+    /// </summary>
+    [Fact]
+    public void EveryThemesRingStandsOffWhatItCircles()
+    {
+        var failures = new List<string>();
+        var light = ThemeManager.Find("Light")!;
+        // A theme of one's own in amber: amber on white does not reach 3:1 as it comes (the control below).
+        foreach (var theme in ThemeManager.All.Append(ThemeManager.With(light, name: "Amber", accent: "#F5B400")))
+        {
+            var p = ThemeManager.Palette(theme);
+            foreach (var under in new[] { ThemeManager.KeyControl, ThemeManager.KeySurface, ThemeManager.KeySelection })
+            {
+                double r = ThemeManager.Contrast(p[ThemeManager.KeyMarker], p[under]);
+                if (r < 3.0) failures.Add($"{theme.Name} on {under}: {r:0.00}");
+            }
+        }
+        foreach (var f in failures) _out.WriteLine(f);
+        Assert.Empty(failures);
+
+        // Kept where it reads: Neon's pink is drawn as it is.
+        var neon = ThemeManager.Find("Neon")!;
+        Assert.Equal(ThemeManager.Hex(neon.Accent), ThemeManager.Palette(neon)[ThemeManager.KeyMarker]);
+        // Control: amber on white does not reach 3:1, so the ring must have been moved off it.
+        Assert.True(ThemeManager.Contrast(ThemeManager.Hex("#F5B400"), Colors.White) < 3.0);
+        Assert.NotEqual(ThemeManager.Hex("#F5B400"),
+                        ThemeManager.Palette(ThemeManager.With(light, accent: "#F5B400"))[ThemeManager.KeyMarker]);
+    }
+
+    /// <summary>
+    /// The film border is also the ground a bust is drawn on with no room behind it, so every built-in theme keeps it
+    /// as dark as the #222 it replaced: the snapshots showed Slide mount's busts on white and Chrome's on yellow.
+    /// </summary>
+    [Fact]
+    public void EveryThemesPreviewsSitOnADarkGround()
+    {
+        double old = ThemeManager.Contrast(ThemeManager.Hex("#222222"), Colors.White);
+        foreach (var theme in ThemeManager.All)
+        {
+            var ground = ThemeManager.Palette(theme)[ThemeManager.KeyRebate];
+            Assert.True(ThemeManager.Contrast(ground, Colors.White) >= old, $"{theme.Name}'s film border {ground} is lighter than #222");
+        }
+        // Control: a white border is lighter.
+        Assert.True(ThemeManager.Contrast(Colors.White, Colors.White) < old);
+    }
+
+    /// <summary>A theme of one's own saved before 2.0.0 has no material; it takes its look's first, light or dark.</summary>
+    [Fact]
+    public void AnOldThemeOfOnesOwnTakesItsLooksMaterial()
+    {
+        var dark = ThemeManager.MakeCustom("Mine", ex: true, "#101010", "#080808", "#181818", "#202020", "#EEEEEE", "#22CC88");
+        var neon = ThemeManager.Find("Neon")!;
+        Assert.True(dark.IsDark);
+        Assert.Equal((neon.Corner, neon.Light, neon.Grain, neon.Rules, neon.EdgePrint, neon.Rebate),
+                     (dark.Corner, dark.Light, dark.Grain, dark.Rules, dark.EdgePrint, dark.Rebate));
+        var classicLight = ThemeManager.MakeCustom("Mine", ex: false, "#EEEEEE", "#E0E0E0", "#FFFFFF", "#FFFFFF", "#111111", "#2255EE");
+        var table = ThemeManager.Find("Light")!;
+        Assert.Equal((table.Corner, table.Light), (classicLight.Corner, classicLight.Light));
+        // With keeps what it is made of, and changes what it is asked to.
+        var rounder = ThemeManager.With(classicLight, corner: 9, grain: 0.5);
+        Assert.Equal((9.0, 0.5, table.Light), (rounder.Corner, rounder.Grain, rounder.Light));
+        Assert.Equal(ThemeManager.MaxCorner, ThemeManager.With(classicLight, corner: 99).Corner);
     }
 }
 
@@ -192,11 +306,14 @@ public sealed class ThemeWindowTests : IDisposable
                 var moved = ThemeManager.MovedAtStart;
                 Assert.NotNull(moved);
                 Assert.Equal("Midnight", moved!.Value.From.Name);
-                Assert.Equal("Pulse", moved.Value.To.Name);
+                Assert.Equal("Arctic", moved.Value.To.Name);   // Midnight's sky blue -> the dark EX theme nearest it
                 Assert.Same(moved.Value.To, ThemeManager.Current);
                 string said = SMSModForge.Localization.Loc.F("theme.moved.body", "from", moved.Value.From.DisplayName, "to", moved.Value.To.DisplayName);
                 Assert.Contains(moved.Value.From.DisplayName, said);
                 Assert.Contains(moved.Value.To.DisplayName, said);
+                // Drawn in the theme's own accent (the Marker menu that could change it is gone, 2.0.0).
+                Assert.Equal(ThemeManager.Palette(ThemeManager.Current)[ThemeManager.KeyMarker],
+                             ((System.Windows.Media.SolidColorBrush)Application.Current.Resources[ThemeManager.KeyMarker]).Color);
             }
             finally
             {
@@ -226,9 +343,11 @@ public sealed class ThemeWindowTests : IDisposable
         // An EX choice is never moved.
         Assert.Equal((ThemeManager.All.First(t => t.Name == "Neon"), false), ThemeManager.ThemeAtStart("neon", movedBefore: false));
 
-        // Nearest accent: Ember's orange lands on Blaze, Moss's lime on Venom.
-        Assert.Equal("Blaze", ThemeManager.ExEquivalent(ThemeManager.All.First(t => t.Name == "Ember")).Name);
-        Assert.Equal("Venom", ThemeManager.ExEquivalent(ThemeManager.All.First(t => t.Name == "Moss")).Name);
+        // The nearest accent of the same lightness: Carbon's gold to Aurum, Wine's pink-red to Crimson, Forest's
+        // green to Mint.
+        Assert.Equal("Aurum", ThemeManager.ExEquivalent(ThemeManager.Find("Carbon")!).Name);
+        Assert.Equal("Crimson", ThemeManager.ExEquivalent(ThemeManager.Find("Wine")!).Name);
+        Assert.Equal("Mint", ThemeManager.ExEquivalent(ThemeManager.Find("Forest")!).Name);
     }
 
     [Fact]

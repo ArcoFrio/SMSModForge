@@ -134,16 +134,9 @@ public sealed class NodeButtonsTests : IDisposable
         });
     }
 
-    /// <summary>What the bar under the nodes shows, left to right.</summary>
+    /// <summary>The words after the last line, left to right.</summary>
     private static List<string> Shown(NavigatorBar bar)
-        => bar.Items.OfType<StackPanel>().Where(s => s.IsVisible)
-              .Select(s => s.Children[0] switch
-              {
-                  Button b when (b.Tag as string)?.StartsWith("nav:") == true => b.Tag + "=" + b.Content,
-                  Button b => "own=" + b.Content,
-                  FrameworkElement f => f.Tag as string ?? "?",
-                  _ => "?",
-              }).ToList();
+        => bar.Foot!.Buttons.Where(b => b.IsVisible).Select(b => (string)b.Content).ToList();
 
     [Fact]
     public void AnEmptyConversationShowsNewNodeAlone()
@@ -156,21 +149,24 @@ public sealed class NodeButtonsTests : IDisposable
             var bar = (NavigatorBar)window.FindName("NodeNavigator");
             var empty = Shown(bar);
             _out.WriteLine("empty: " + string.Join(" | ", empty));
-            Assert.Equal(new[] { "nav:add=" + Loc.T("dialogues.addFirstNode"), "nav:keys" }, empty);
+            Assert.Equal(new[] { Loc.T("dialogues.addFirstNode") }, empty);
 
-            bar.Role("add")!.Command.Execute(null);
+            bar.Foot!.Buttons.First().Command.Execute(null);
             WindowHarness.Pump();
             window.UpdateLayout();
             var then = Shown(bar);
             _out.WriteLine("then: " + string.Join(" | ", then));
-            Assert.Equal(new[]
-            {
-                "nav:add=" + Loc.T("dialogues.addDialogueSiblingNode"),
-                "own=" + Loc.T("dialogues.addDialogueChildNode"),
-                "nav:duplicate=" + Loc.T("navigator.duplicate"),
-                "nav:delete=" + Loc.T("dialogues.removeDialogue"),
-                "nav:keys",
-            }, then);
+            Assert.Equal(new[] { Loc.T("dialogues.addDialogueSiblingNode") }, then);
+
+            // + Child, Duplicate and Delete are on the line's own row.
+            var list = (ListBox)window.FindName("NodeList");
+            var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(0);
+            var tools = (RowTools)row.Template.FindName("rowTools", row);
+            tools.Visibility = Visibility.Visible;
+            window.UpdateLayout();
+            var onRow = tools.Children.OfType<Button>().Where(b => b.IsVisible).Select(b => (string)b.Tag).ToList();
+            _out.WriteLine("on its row: " + string.Join(" | ", onRow));
+            Assert.Equal(new[] { "row:addInside", "row:duplicate", "row:delete" }, onRow);
         });
     }
 

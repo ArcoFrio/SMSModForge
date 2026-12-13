@@ -9,7 +9,7 @@ namespace SMSModForge.Validation;
 /// <summary>
 /// Where an issue is, in words an author recognises: the dialogue's name, the
 /// line by its first words, the action by its type - "Chat at the cave ›
-/// "Huff!" › on start: CharacterFocus" - instead of the path the editor uses
+/// "Huff!" › on start: Character Focus" - instead of the path the editor uses
 /// to find it (<see cref="ValidationIssue.Where"/>), which the list used to
 /// show cut off at its first twenty letters (the author, 2026-10-21: a
 /// warning that did not say where it was).
@@ -76,8 +76,14 @@ public static class IssuePlace
             }
             case "integrationRules":
                 return Named(pack.IntegrationRules.FirstOrDefault(r => r.Key == inner)?.DisplayName, inner) + Field(rest);
+            case "actionSets":
+                return Named(pack.ActionSets.FirstOrDefault(s => s.Key == inner)?.DisplayName, inner) + Field(rest);
             case "effects":
                 return Named(pack.Effects.FirstOrDefault(e => e.Key == inner)?.DisplayName, inner) + Field(rest);
+            case "sfx":
+                return Named(pack.Sfx.FirstOrDefault(s => s.Key == inner)?.DisplayName, inner) + Field(rest);
+            case "gameMapButtons":
+                return (Rendering.GameMapButtons.Find(inner)?.Words ?? inner) + Field(rest);
             case "vanillaExtensions":
             case "mapButtons":
             {
@@ -109,6 +115,8 @@ public static class IssuePlace
         var row = Regex.Match(rest, @"^(?<list>actionsOnStart|actionsOnFinish|startConditions|conditions|actions)(\[\d+\])?\.(?<type>[A-Za-z]+)");
         if (row.Success)
         {
+            string type = row.Groups["type"].Value;
+            bool conditions = row.Groups["list"].Value is "startConditions" or "conditions";
             string list = row.Groups["list"].Value switch
             {
                 "actionsOnStart" => Loc.T("issue.place.onStart"),
@@ -117,7 +125,8 @@ public static class IssuePlace
                 "conditions" => Loc.T("issue.place.condition"),
                 _ => Loc.T("issue.place.action"),
             };
-            return Step + list + ": " + row.Groups["type"].Value;
+            // By the name the Type list shows (2.0.0), not the one the pack stores.
+            return Step + list + ": " + (conditions ? ViewModel.TypeFamilies.ConditionName(type) : ViewModel.TypeFamilies.ActionName(type));
         }
         return "";
     }

@@ -284,10 +284,15 @@ namespace SMSModForge.Shared
             var order = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < english.Entries.Count; i++) order[english.Entries[i].Key] = i;
 
+            // The plurals each file has some form of, by the key without its
+            // form: looked up rather than searched for under every key (2.0.0 -
+            // neither file changes in here, and a large pack's translation was
+            // a fifth of a second of every save's check).
+            var englishPlurals = PluralBases(english);
+            var translationPlurals = PluralBases(translation);
+
             Func<string, bool> known = key =>
-                english.Has(key) || (TextFile.FormOf(key) != null && english.Entries.Any(e =>
-                    TextFile.FormOf(e.Key) != null
-                    && string.Equals(TextFile.BaseOf(e.Key), TextFile.BaseOf(key), StringComparison.OrdinalIgnoreCase)));
+                english.Has(key) || (TextFile.FormOf(key) != null && englishPlurals.Contains(TextFile.BaseOf(key)));
 
             // What English has that the translation lacks, a plural it has any
             // form of counting as present.
@@ -295,10 +300,9 @@ namespace SMSModForge.Shared
             {
                 if (translation.Has(e.Key)) return false;
                 if (TextFile.FormOf(e.Key) == null) return true;
-                string b = TextFile.BaseOf(e.Key);
-                return !translation.Entries.Any(x => TextFile.FormOf(x.Key) != null
-                    && string.Equals(TextFile.BaseOf(x.Key), b, StringComparison.OrdinalIgnoreCase));
+                return !translationPlurals.Contains(TextFile.BaseOf(e.Key));
             };
+            List<string> lackingKeys = null;
 
             var entries = translation.Entries;
             int at = 0;
@@ -339,14 +343,24 @@ namespace SMSModForge.Shared
                 }
                 foreach (var e in run)
                 {
+                    if (stretch.Count == 0 && lackingKeys == null)
+                        lackingKeys = english.Entries.Where(lacking).Select(x => x.Key).ToList();
                     string guess = stretch.Count > 0
                         ? stretch.Where(k => !claimed.Contains(k)).OrderBy(k => Distance(e.Key.ToLowerInvariant(), k.ToLowerInvariant())).FirstOrDefault()
-                        : Nearest(e.Key, english.Entries.Where(lacking).Select(x => x.Key).ToList());
+                        : Nearest(e.Key, lackingKeys);
                     if (guess != null) claimed.Add(guess);
                     found.Add(new KeyValuePair<TextFile.Entry, string>(e, guess));
                 }
             }
             return found;
+        }
+
+        private static HashSet<string> PluralBases(TextFile file)
+        {
+            var bases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var e in file.Entries)
+                if (TextFile.FormOf(e.Key) != null) bases.Add(TextFile.BaseOf(e.Key));
+            return bases;
         }
 
         private static List<string> CodesIn(string text) => TextCodes.Of(text).Distinct().ToList();

@@ -12,7 +12,7 @@ back to - keep them identical in every chunk.
 | Back / Front (level sprites) | Hinten / Vorne | Arrière / Avant | Задний / Передний | 奥 / 手前 | 뒤 / 앞 |
 | Kind: Text / Choice / Random | Text / Auswahl / Zufall | Texte / Choix / Aléatoire | Текст / Выбор / Случайно | テキスト / 選択肢 / ランダム | 텍스트 / 선택지 / 무작위 |
 | Jump: Continue / Exit / Jump | Weiter / Beenden / Springen | Continuer / Quitter / Sauter | Продолжить / Выход / Переход | 続ける / 終了 / ジャンプ | 계속 / 종료 / 이동 |
-| Duration: UntilInteraction / Timeout | kept in English (the tooltip names them so) | same | same | same | same |
+| Duration: Until interaction / Timeout | translated since 2.0.0 (the list shows words, not code names) | same | same | same | same |
 | Weather: None / Inside / Outside | Keines / Drinnen / Draußen | Aucune / Intérieur / Extérieur | Нет / Внутри / Снаружи | なし / 屋内 / 屋外 | 없음 / 실내 / 실외 |
 | Start active | Aktiv beim Start | Actif au départ | Активен в начале | 最初から有効 | 처음부터 활성 |
 | Active when | Aktiv, wenn | Actif quand | Активен, когда | 有効にする条件 | 활성 조건 |
@@ -39,7 +39,7 @@ back to - keep them identical in every chunk.
 | File ▸ Pack translations ▸ Check the pack's translations (menu.packTranslations.check, later chunk) | Übersetzungen des Pakets prüfen | Vérifier les traductions du pack | Проверить переводы пака | パックの翻訳をチェック | 팩 번역 검사 |
 | Issue severities Error / Warning / Info | kept in English (the issue list shows the raw names) | same | same | same | same |
 | pinned level gate | angeheftete Level-Bedingung | condition de niveau épinglée | закреплённое условие уровня | 固定されたレベル条件 | 고정된 레벨 조건 |
-| Scene sound Silent / Kiss / Flash / None; refresh Never / Daily / DailyRandom / LevelRandom; trigger modes OnRisingEdge... | kept in English (the dropdowns show them so) | same | same | same | same |
+| Scene sound Kiss / Camera flash / Silent; refresh Never / Daily / RNG on day change / RNG on place enter; trigger modes "When it becomes true"... | translated since 2.0.0 (the lists show words, not code names); a pack's JSON keeps OnRisingEdge, DailyRandom... | same | same | same | same |
 | Quest place groups, the rest (quests.site.group.*): Asked about by / Also named by / Completed by / Counted by / Failed by / Abandoned by | Abgefragt von / Außerdem genannt von / Abgeschlossen von / Gezählt von / Zum Scheitern gebracht von / Abgebrochen von | Interrogée par / Aussi nommée par / Achevée par / Comptée par / Mise en échec par / Abandonnée par | Проверяется через / Также упоминается в / Завершается через / Считается через / Проваливается через / Бросается через | 問い合わせるもの / ほかに名前を挙げるもの / 完了させるもの / 数えるもの / 失敗させるもの / 破棄させるもの | 확인하는 곳 / 그 밖에 이름을 언급하는 곳 / 완료시키는 곳 / 세는 곳 / 실패시키는 곳 / 포기시키는 곳 |
 | New item names (*.newName): New Scene / New Character / New quest | Neue Szene / Neue Figur / Neue Quest | Nouvelle scène / Nouveau personnage / Nouvelle quête | Новая сцена / Новый персонаж / Новый квест | 新しいシーン / 新しいキャラクター / 新しいクエスト | 새 씬 / 새 캐릭터 / 새 퀘스트 |
 | UI template "Dialog" (a window, not a conversation) | Dialogfenster | Boîte de dialogue | Диалоговое окно | ダイアログ | 대화 상자 |

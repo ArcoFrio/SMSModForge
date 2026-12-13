@@ -350,21 +350,7 @@ namespace SMSModForge.PackPlugin
             }
             if (string.IsNullOrEmpty(kind)) kind = hasMask ? "level" : "none";
             if (kind == "backLayer") return;
-            if (kind == "level" && hasMask && LevelPassMaterial() is Material levelPass)
-            {
-                var mat = new Material(levelPass);
-                mat.SetTexture("_MaskTex", ObjectMaskTexture(pack, maskRel));
-                sr.material = mat;
-                return;
-            }
-            if (kind == "jiggle" && hasMask && (npcCtx?.JiggleProto ?? JigglePassMaterial()) is Material jigglePass)
-            {
-                var mat = new Material(jigglePass);
-                mat.SetTexture("_MaskTex", ObjectMaskTexture(pack, maskRel));
-                if (ov["jiggle"] is JObject j) BustFactory.ApplyJiggle(mat, j);
-                sr.material = mat;
-                return;
-            }
+            if (hasMask && MoveByMask(sr, kind, maskRel, ov["jiggle"] as JObject, pack, npcCtx)) return;
             // Still: the back layer's material only when it moves nothing.
             var cloned = sr.sharedMaterial;
             if (cloned != null && cloned.HasProperty("_MaskTex"))
@@ -372,6 +358,31 @@ namespace SMSModForge.PackPlugin
                 var plain = PlainLitMaterial(level.transform);
                 if (plain != null) sr.sharedMaterial = plain;
             }
+        }
+
+        /// <summary>Puts the material that moves a picture by a mask of its own on it: the level's pass, or the
+        /// characters' jiggle with its settings. False when there is none to be had, or for another kind.</summary>
+        internal static bool MoveByMask(SpriteRenderer sr, string kind, string maskRel, JObject jiggle, PackManifest pack, NpcFactory.Context npcCtx)
+        {
+            if (kind == "level" && LevelPassMaterial() is Material levelPass)
+            {
+                var mat = new Material(levelPass);
+                mat.SetTexture("_MaskTex", ObjectMaskTexture(pack, maskRel));
+                sr.material = mat;
+                return true;
+            }
+            if (kind == "jiggle" && (npcCtx?.JiggleProto ?? JigglePassMaterial()) is Material jigglePass)
+            {
+                // Clamped at its edges, as a bust's and an NPC's art is (1.9.1): loaded with Unity's default (Repeat),
+                // whatever the jiggle carried past one edge came back in at the opposite one (after 1.10.1, S41).
+                if (sr.sprite != null && sr.sprite.texture != null) sr.sprite.texture.wrapMode = TextureWrapMode.Clamp;
+                var mat = new Material(jigglePass);
+                mat.SetTexture("_MaskTex", ObjectMaskTexture(pack, maskRel));
+                if (jiggle != null) BustFactory.ApplyJiggle(mat, jiggle);
+                sr.material = mat;
+                return true;
+            }
+            return false;
         }
 
         /// <summary>An object's mask: one per mask while the packs load (LoadedArt), linear (data, not colour), not
@@ -400,7 +411,7 @@ namespace SMSModForge.PackPlugin
 
         /// <summary>The characters' jiggle material, where an NPC's comes from (a bust's body) - for an extension
         /// built without the pack's NPC context.</summary>
-        private static Material JigglePassMaterial()
+        internal static Material JigglePassMaterial()
         {
             if (_jigglePass != null) return _jigglePass;
             var anna = TransformExtensions.FindGlobalIncludingInactive("Anna_Towel");
@@ -583,7 +594,9 @@ namespace SMSModForge.PackPlugin
                 }
 
                 // Renderer properties belong to the existing object too, so a
-                // bound node never touches them (it has no sprite of its own).
+                // bound node touches none but the picture, the mask and the
+                // blink it is given (2.0.0, GamePictures).
+                if (bind) GamePictures.Apply(go, ov, pack, npcCtx, logger, "'" + name + "' in '" + placeKey + "'");
                 var sr = asFound ? null : go.GetComponent<SpriteRenderer>();
                 if (sr != null)
                 {

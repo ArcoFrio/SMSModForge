@@ -372,6 +372,10 @@ public sealed partial class PlacePreview : Grid
         _canvas.Children.Add(_lookImage);
         // An NPC's wet drops while the look is off (PlacePreview.Wet): over the scene, under the interface.
         AddWetLayer();
+        // A pack place's own ambience, its seagulls, followed as its Keep seagulls changes (PlacePreview.Ambience).
+        AddAmbience();
+        // The weather button over the picture's top right, and the weather it shows (PlacePreview.Weather).
+        AddWeather();
         // What the player sees of the place: outside it a little darker (PlacePreview.View).
         AddPlayersView();
         // The level's own canvases over the screen (the player's room's buttons): under the interface (PlacePreview.LevelCanvas).
@@ -434,6 +438,7 @@ public sealed partial class PlacePreview : Grid
         IsVisibleChanged += (_, _) =>
         {
             SyncWetClock();
+            SyncAmbientClock();
             // The shaders' clock too (1.9.0): it ticked on behind another tab or
             // the mask studio, waking the editor 30 times a second to draw
             // nothing. Back on screen, it starts again where the shaders are.
@@ -456,8 +461,12 @@ public sealed partial class PlacePreview : Grid
     {
         // The picture as large as its corner was dragged to, the hierarchy and
         // the selection beside it as wide as their longest name - and when
-        // that is more than the room, the lists give way first, down to
-        // ListMin each, and only then the picture (the author, 1.8.0).
+        // that is more than the room, the picture gives way first, down to
+        // PictureMin, and only then the lists, down to ListMin each. The lists
+        // gave way first until after 1.10.1 (the author, 1.8.0), when the
+        // selection held three buttons: holding the picked one's settings, both
+        // squeezed to 90 points on a 1080p screen under a size dragged at
+        // 1440p (the author: "option 1" - the dragged size is the most it is).
         double room = availableSize.Width;
         bool lists = _objectMenu.Visibility == Visibility.Visible;
         // Over the picture (filling the screen) the panels are given their widths below: measured free of them.
@@ -492,12 +501,14 @@ public sealed partial class PlacePreview : Grid
             SetWidth(0, 0);
             SetWidth(1, whole);
             SetWidth(2, 0);
+            // The weather button beside the settings over the picture's right side (PlacePreview.Weather).
+            PlaceWeatherButton(whole, lists ? _gizmoToolbar.Margin.Right + _gizmoToolbar.Width + WeatherGap : WeatherGap);
             base.MeasureOverride(new Size(whole, whole / Aspect));
             return new Size(whole, whole / Aspect);
         }
-        double picture = !double.IsNaN(_pictureScale) ? FixedWidth * _pictureScale
-                       : roomKnown ? Math.Max(PictureMin, Math.Min(FixedWidth, room - left - right))
-                       : FixedWidth;
+        // Not dragged: its own size, at most. Dragged: that size, at most. Either way no more than the lists leave.
+        double wanted = !double.IsNaN(_pictureScale) ? FixedWidth * _pictureScale : FixedWidth;
+        double picture = roomKnown ? Math.Max(PictureMin, Math.Min(wanted, room - left - right)) : wanted;
         if (roomKnown && picture + left + right > room)
         {
             double listsNow = left + right;
@@ -524,6 +535,7 @@ public sealed partial class PlacePreview : Grid
         SetWidth(0, left);
         SetWidth(1, picture);
         SetWidth(2, right);
+        PlaceWeatherButton(picture, WeatherGap);
         base.MeasureOverride(new Size(left + picture + right, height));
         return new Size(left + picture + right, height);
     }
@@ -655,7 +667,11 @@ public sealed partial class PlacePreview : Grid
             double w = Math.Max(1, _viewport.ActualWidth), h = Math.Max(1, _viewport.ActualHeight);
             double along = (e.HorizontalChange * w + e.VerticalChange * h) / (w * w + h * h);
             double shown = w / FixedWidth;
-            _pictureScale = Math.Round(Math.Clamp(shown * (1 + along), 0.4, 3), 3);
+            double next = Math.Round(Math.Clamp(shown * (1 + along), 0.4, 3), 3);
+            // Held smaller than its size by the room (the lists keep theirs): pulled out, it cannot be shown larger,
+            // and the size kept for a bigger screen must not come down to what fits on this one.
+            if (!double.IsNaN(_pictureScale) && shown < _pictureScale - 0.002 && next >= shown) return;
+            _pictureScale = next;
             InvalidateMeasure();
         };
         grip.DragCompleted += (_, _) => Services.EditorPrefs.SetPreviewScale(SizeKey, _pictureScale);
@@ -1015,19 +1031,25 @@ public sealed partial class PlacePreview : Grid
         _placeholder.Visibility = Visibility.Collapsed;
         LookAgain();
         SyncLook();
+        UpdateWeatherButton();
     }
 
     /// <summary>Chooses the standard or extended HUD frame based on the
     /// current navigator-button count.</summary>
     private void ApplyOverlay()
     {
+        var before = _overlayImage.Source;
         // The game's own interface, drawn with the place's buttons in it (PlacePreview.Hud); the old picture only
         // without the game's extracted interface.
-        if (ShowGameHud()) return;
-        bool extended = CountButtons() > Columns;
-        var src = extended ? LoadOverlayExtended() : LoadOverlay();
-        _overlayImage.Source = src;
-        _overlayImage.Visibility = src != null ? Visibility.Visible : Visibility.Collapsed;
+        if (!ShowGameHud())
+        {
+            bool extended = CountButtons() > Columns;
+            var src = extended ? LoadOverlayExtended() : LoadOverlay();
+            _overlayImage.Source = src;
+            _overlayImage.Visibility = src != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+        // The weather button sits under the interface: placed again under another picture of it.
+        if (!ReferenceEquals(before, _overlayImage.Source)) InterfaceChanged();
     }
 
     private void RebuildButtons()
@@ -1252,10 +1274,12 @@ public sealed partial class PlacePreview : Grid
         _buttonLayer.Children.Clear();
         SeeThroughUndo();
         _worldLayer.Children.Clear();
+        ClearAmbience();
         _viewport.Visibility = Visibility.Collapsed;
         _placeholder.Text = message;
         _placeholder.Visibility = Visibility.Visible;
         SyncLook();
+        UpdateWeatherButton();
         // The hierarchy and the picked one's settings stay: a place's objects are made and set there, art or not.
         RefreshObjectMenu();
     }
@@ -1852,12 +1876,15 @@ public sealed partial class PlacePreview : Grid
 
         string root = PackRoot ?? "";
         _scene = BuildScene();
+        MarkPicked();
         DrawLevelCanvases(_scene);
         Mark(1);
         // The place's own lights, from what it shows on arrival (1.9.2).
         UpdateLights();
         SyncLook();
-        DrawEffects();
+        _effectsInRebuild = true;
+        try { DrawEffects(); }
+        finally { _effectsInRebuild = false; }
         ScheduleStandIn();
         Mark(2);
 
@@ -1923,8 +1950,17 @@ public sealed partial class PlacePreview : Grid
             _baseImage.Source = LoadCachedBitmap(Path.Combine(root, Normalize(BaseSprite)));
         Mark(3);
 
+        // The place's own ambience - a pack place's seagulls - at its sorting order, drifting with the level's root
+        // (PlacePreview.Ambience). Before the objects: one at the same order is the pack's, made after it, in front.
+        CollectAmbience(drawables, baseGain);
+        // The weather the button shows, at the scene's root - not drifting with the level (PlacePreview.Weather).
+        CollectWeather(drawables);
+        // The objects' effects that are the game's own systems, each at its object (PlacePreview.Effects).
+        CollectObjectEffects(drawables);
+
         if (!string.IsNullOrEmpty(root) && _placeholder.Visibility != Visibility.Visible)
         {
+            var reflected = ReflectionsOfNewPictures(GameObjects);
             foreach (var entry in _scene)
             {
                 if (entry.Hidden) continue;   // hidden from the preview only
@@ -1934,7 +1970,9 @@ public sealed partial class PlacePreview : Grid
                 // PreviewSprite is the pack's own sprite, or — for a node bound
                 // to an existing vanilla object — that object's extracted art,
                 // so a vanilla level previews fully populated.
-                string art = o?.PreviewSprite ?? "";
+                // A reflection of one of the game's people given a picture shows that one (2.0.0, PlacePreview.GamePictures).
+                var person = o != null && reflected.TryGetValue(o, out var whose) ? whose : null;
+                string art = (person ?? o)?.PreviewSprite ?? "";
                 if (o == null || string.IsNullOrWhiteSpace(art)) continue;   // containers have no art
                 string abs = Path.Combine(root, Normalize(art));
                 var bmp = LoadCachedBitmap(abs);   // cached — no per-rebuild PNG decode
@@ -1945,7 +1983,8 @@ public sealed partial class PlacePreview : Grid
                 // creates, the vanilla sprite's for one it binds to. A constant
                 // here drew every vanilla sprite as though it were 100 ppu, so a
                 // 512px NPC imported at 51.98 came out at less than half size.
-                var m = LeafMatrix(entry.World, w, h, o.SpritePpu, o.Model.SpritePivotX, o.Model.SpritePivotY);
+                var fit = FitOf(o, person, bmp.PixelWidth, bmp.PixelHeight);
+                var m = LeafMatrix(entry.World, w, h, fit.Ppu, fit.PivotX, fit.PivotY);
 
                 var img = new Image
                 {
@@ -1958,10 +1997,8 @@ public sealed partial class PlacePreview : Grid
                     // at all under a switched-off parent, so a whole group of
                     // vanilla NPCs waiting to be activated should read as
                     // scenery notes rather than as part of the picture.
-                    Opacity = Math.Clamp(o.StartAlpha, 0.0, 1.0) *
-                              (entry.ParentInactive && DimUnderInactiveParent ? 0.15
-                               : !o.StartActive && DimInactive ? 0.35
-                               : 1.0),
+                    // (PlacePreview.Picked: but for what is picked.)
+                    Opacity = DrawnAlpha(o) * Ghost(entry, o.StartActive, 0.35),
                     RenderTransform = new MatrixTransform(m),
                     ToolTip = o.Name +
                               "\n" + Loc.F("preview.place.sortingOrder", "order", o.SortingOrder) +
@@ -1972,7 +2009,7 @@ public sealed partial class PlacePreview : Grid
                 RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
                 // How it moves (after 1.10.0): by its own mask, the level's pass or the characters' jiggle, or by the
                 // back layer's read over its own picture - as the game moves it (PlaceFactory.ApplyObjectMask).
-                if (Shaders && o.Model.AppliesOwnVisuals) ShadeObject(o, img, abs, root, m);
+                if (Shaders && (o.Model.AppliesOwnVisuals || o.Model.GivesMovement)) ShadeObject(o, img, abs, root, m);
                 var pathForClick = entry.Path;
                 var oForClick = o;
                 img.MouseLeftButtonDown += (_, e) => { SelectNode(oForClick, pathForClick); e.Handled = true; };
@@ -2035,6 +2072,7 @@ public sealed partial class PlacePreview : Grid
         SyncShaderTimer();
         Mark(7);
         RefreshGizmo();
+        FadeForThePick();   // an undo made its rows again, and the one picked was found among them just now
         Mark(8);
         // The object set only changes on structural rebuilds, not per drag frame.
         if (_activeHandle == GizmoHandle.None) RefreshObjectMenu();
@@ -2142,6 +2180,9 @@ public sealed partial class PlacePreview : Grid
         /// node has to be judged on the whole chain — reading its own flag alone
         /// drew every member of a switched-off group at full strength.</summary>
         public bool ParentInactive;
+
+        /// <summary>It is, or stands under, the one picked, drawn in full for it (PlacePreview.Picked).</summary>
+        public bool InPicked;
 
         /// <summary>Whether it, or an ancestor, is shown only when its conditions hold (1.9.2): what the place
         /// shows by itself leaves it out (<see cref="AsTheGameShows"/>).</summary>
@@ -2286,6 +2327,39 @@ public sealed partial class PlacePreview : Grid
         public string MaskKey = "", TintKey = "";
         /// <summary>Its picture has been drawn at least once: there is something in its bitmap to show.</summary>
         public bool Shown;
+        /// <summary>An NPC's or a jiggling object's strips past its picture's edges, where the game draws what its
+        /// jiggle carries out (after 1.10.1, Shared/PastTheEdgeRule) - its picture covers them too; null for none.</summary>
+        public Shared.EdgeStrips? Strips;
+        /// <summary>The jiggle's strength and noise strength its strips were reckoned for.</summary>
+        public (float Strength, float Noise) StripsFor;
+        /// <summary>The picture drawn - its art and the strips past it - in the art's pixels.</summary>
+        public int FullW => SrcW + 2 * (Strips?.ReachX ?? 0);
+        public int FullH => SrcH + 2 * (Strips?.ReachY ?? 0);
+    }
+
+    /// <summary>
+    /// A jiggling picture's strips past its edges (after 1.10.1, the author: "What I wanted was for the movement to flow
+    /// as normal, even past the borders set before"), as the game plugin draws them (PastTheEdge): reckoned for its
+    /// jiggle's strength now, and its image grown to cover them - as much more of the art's pixels each way, moved back
+    /// by as much, so the art stays exactly where it was. Whatever later reads the image's box (the card's scene,
+    /// the parallax) finds the grown one.
+    /// </summary>
+    private static void CoverStrips(ShaderTarget t, Image img, Matrix toCanvas)
+    {
+        var p = t.Params;
+        if (p == null) return;
+        if (t.Strips == null || t.StripsFor != (p.Strength, p.NoiseStrength))
+        {
+            var strips = JiggleShader.StripsOf(t.Base, t.SrcW, t.SrcH, p);
+            t.Strips = strips.Count > 0 ? strips : null;
+            t.StripsFor = (p.Strength, p.NoiseStrength);
+        }
+        int rx = t.Strips?.ReachX ?? 0, ry = t.Strips?.ReachY ?? 0;
+        img.Width = t.SrcW + 2 * rx;
+        img.Height = t.SrcH + 2 * ry;
+        var m = new Matrix(1, 0, 0, 1, -rx, -ry);
+        m.Append(toCanvas);
+        img.RenderTransform = new MatrixTransform(m);
     }
 
     private readonly List<ShaderTarget> _shaderTargets = new();
@@ -2356,6 +2430,7 @@ public sealed partial class PlacePreview : Grid
         {
             double wasX = kept.CanvasPerArtX, wasY = kept.CanvasPerArtY;
             kept.CanvasPerArtX = perArtX; kept.CanvasPerArtY = perArtY;
+            CoverStrips(kept, img, toCanvas);
             var (nw, nh) = NpcPictureSize(kept);
             bool sized = Resized(kept, nw, nh);
             // New buffers only while nothing is drawing into the old ones.
@@ -2391,6 +2466,7 @@ public sealed partial class PlacePreview : Grid
             BaseSource = baseSource, MaskKey = maskKey, TintKey = tintKey,
             LiveMask = live, LiveSource = live ? liveMask : null,
         };
+        CoverStrips(target, img, toCanvas);
         var (outW, outH) = NpcPictureSize(target);
         SizeNpcPicture(target, outW, outH);
         _shaderTargets.Add(target);
@@ -2407,9 +2483,10 @@ public sealed partial class PlacePreview : Grid
     private (int w, int h) NpcPictureSize(ShaderTarget t)
     {
         var dpi = VisualTreeHelper.GetDpi(this);
-        double sw = t.SrcW * t.CanvasPerArtX * _displayScale * dpi.DpiScaleX, sh = t.SrcH * t.CanvasPerArtY * _displayScale * dpi.DpiScaleY;
-        int w = Math.Clamp((int)Math.Ceiling(sw), Math.Min(16, t.SrcW), t.SrcW);
-        int h = Math.Clamp((int)Math.Ceiling(sh), Math.Min(16, t.SrcH), t.SrcH);
+        // Its art and the strips past it (FullW, FullH: the art's own size when it has none).
+        double sw = t.FullW * t.CanvasPerArtX * _displayScale * dpi.DpiScaleX, sh = t.FullH * t.CanvasPerArtY * _displayScale * dpi.DpiScaleY;
+        int w = Math.Clamp((int)Math.Ceiling(sw), Math.Min(16, t.FullW), t.FullW);
+        int h = Math.Clamp((int)Math.Ceiling(sh), Math.Min(16, t.FullH), t.FullH);
         return (w, h);
     }
 
@@ -2420,7 +2497,7 @@ public sealed partial class PlacePreview : Grid
     /// PlaceZoomDetailTests).
     /// </summary>
     private static bool Resized(ShaderTarget t, int w, int h)
-        => w == t.SrcW && h == t.SrcH ? w != t.OutW || h != t.OutH
+        => w == t.FullW && h == t.FullH ? w != t.OutW || h != t.OutH
          : Math.Abs(w - t.OutW) > Math.Max(2, t.OutW / 8) || Math.Abs(h - t.OutH) > Math.Max(2, t.OutH / 8);
 
     /// <param name="showNow">Put the new picture up at once (blank until drawn) - else the last one stays up until the
@@ -2735,13 +2812,13 @@ public sealed partial class PlacePreview : Grid
         // game's 2x2 a screen pixel there took four points between the art's pixels and blended neighbours, and
         // zoomed in a character was a blur of its art (after 1.10.0, the author: "when I zoom in I can still see
         // things pixelated ... things should show at full size when zoomed in close enough"; PlaceZoomDetailTests).
-        if (s.Params != null && s.OutW >= s.SrcW && s.OutH >= s.SrcH) sampling = new JiggleShader.Sampling(1, 1, 1);
+        if (s.Params != null && s.OutW >= s.FullW && s.OutH >= s.FullH) sampling = new JiggleShader.Sampling(1, 1, 1);
         var card = s.Params != null && useCard ? (s.Card ??= Rendering.Gpu.GpuAlone.TryCreate()) : null;
         if (card != null)
-            card.Draw(s.Base, s.Mask, s.SrcW, s.SrcH, s.Params!, s.Tint, t, s.Output, s.OutW, s.OutH, sampling, maskStill: !s.LiveMask);
+            card.Draw(s.Base, s.Mask, s.SrcW, s.SrcH, s.Params!, s.Tint, t, s.Output, s.OutW, s.OutH, sampling, maskStill: !s.LiveMask, past: s.Strips);
         else if (s.Params != null)
             JiggleShader.Render(s.Base, s.Mask, s.SrcW, s.SrcH, s.Params, s.Tint, t,
-                                s.Output, s.OutW, s.OutH, sampling);
+                                s.Output, s.OutW, s.OutH, sampling, s.Strips);
         else if (useCard && (s.Milk ??= Rendering.Gpu.GpuMilking.TryCreate()) is { } milk)
             milk.Draw(s.Base, s.SrcW, s.SrcH, s.Mask, s.MaskW, s.MaskH, s.Milking, t, s.Output, s.OutW, s.OutH, maskStill: !s.LiveMask);
         else
@@ -3136,9 +3213,7 @@ public sealed partial class PlacePreview : Grid
             Aff body = entry.ParentWorld.Then(LeafAff(pl.Body));
             // Same three-way reading the GameObject rows use: an inactive
             // ancestor means the game draws nothing here at all.
-            double ghost = entry.ParentInactive && DimUnderInactiveParent ? 0.15
-                         : !pl.StartActive && DimInactive ? 0.4
-                         : 1.0;
+            double ghost = Ghost(entry, pl.StartActive, 0.4);
             // The placement's own order wins — depth belongs to the room.
             int bodyOrder = pl.Model.SortingOrder ?? def.SortingOrder;
             string tip = (string.IsNullOrWhiteSpace(pl.Name) ? pl.Npc : pl.Name)
@@ -3561,8 +3636,25 @@ public sealed partial class PlacePreview : Grid
     /// <summary>What is picked: a character standing in the place, an object, or nothing - for tests.</summary>
     internal object? PickedRow => (object?)_selPlacement ?? _selNode;
 
+    /// <summary>The picked character's part the handles are for - for tests.</summary>
+    internal GizmoPart PickedPart => _selPart;
+
+    /// <summary>
+    /// Another character or object picked than the one picked: its handles are its own - a character's body, an
+    /// object's picture - not the part (Shadow, Blink, Wet, Reflection; Light, Effect) the last one had chosen (after
+    /// 1.10.1, the author: "So if I have Shadow selected in an NPC and move to another NPC, it shouldn't stick to
+    /// Shadow"). The same one found again - an undo put back, its rows made again - keeps the part chosen.
+    /// </summary>
+    private void BackToTheWhole(object picked)
+    {
+        if (ViewsMadeAgain || ReferenceEquals(picked, _selPlacement) || ReferenceEquals(picked, _selNode)) return;
+        _selPart = _partChosen = GizmoPart.Body;
+        _objPartChosen = ObjectPart.Object;
+    }
+
     private void SelectPlacement(NpcPlacementViewModel pl, string path)
     {
+        BackToTheWhole(pl);
         _lostNodePath = _lostPlacementPath = null;
         _pickedFrom = GameObjects;
         _selPlacement = pl;
@@ -3570,6 +3662,7 @@ public sealed partial class PlacePreview : Grid
         _selPlacementTwin = TwinInScene(pl);
         (_selPlacementAt, _selPlacementCount) = OrdinalInScene(pl);
         _selNode = null;
+        FadeForThePick();
         UpdateGizmoToolbar();
         RefreshGizmo();
         RefreshObjectMenu();
@@ -3598,6 +3691,7 @@ public sealed partial class PlacePreview : Grid
 
     private void SelectNode(GameObjectViewModel o, string path)
     {
+        BackToTheWhole(o);
         _lostNodePath = _lostPlacementPath = null;
         _pickedFrom = GameObjects;
         _selNode = o;
@@ -3605,6 +3699,7 @@ public sealed partial class PlacePreview : Grid
         _selNodeTwin = TwinInScene(o);
         (_selNodeAt, _selNodeCount) = OrdinalInScene(o);
         _selPlacement = null;
+        FadeForThePick();
         UpdateGizmoToolbar();
         RefreshGizmo();
         RefreshObjectMenu();
@@ -3618,6 +3713,7 @@ public sealed partial class PlacePreview : Grid
         _selNode = null;
         _gizmoTarget = null;
         _gizmoLayer.Children.Clear();
+        FadeForThePick();
         UpdateGizmoToolbar();
         RefreshObjectMenu();
     }
@@ -4213,7 +4309,7 @@ public sealed partial class PlacePreview : Grid
 
         _gizmoToolbar = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x22, 0x24, 0x28)),
+            Background = new SolidColorBrush(Color.FromArgb(PanelAlpha, 0x22, 0x24, 0x28)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x55, 0x5A, 0x60)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
@@ -4353,7 +4449,7 @@ public sealed partial class PlacePreview : Grid
 
         _objectMenu = new Border
         {
-            Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x22, 0x24, 0x28)),
+            Background = new SolidColorBrush(Color.FromArgb(PanelAlpha, 0x22, 0x24, 0x28)),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x55, 0x5A, 0x60)),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(4),
@@ -4365,11 +4461,13 @@ public sealed partial class PlacePreview : Grid
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
-                Content = _objectMenuList,
+                // The rows, and over them where a row dragged would land (PlacePreview.Drag).
+                Content = new Grid { Children = { _objectMenuList, _dropLayer } },
                 // A click on its empty room leaves the keyboard on the preview, for its keys.
                 Focusable = false,
             },
         };
+        HookRowDrag(_objectMenuScroll);
         // A click in the hierarchy puts the keyboard on the preview, for its keys: its rows are made again on every
         // change, and the keyboard went with the row clicked.
         _objectMenu.PreviewMouseLeftButtonDown += (_, _) => TakeKeyboard();
@@ -4468,6 +4566,7 @@ public sealed partial class PlacePreview : Grid
         AddBinRows();
         // As wide as the widest row of every place shown (PlacePreview.Panels).
         AddWidestRow();
+        RowsMadeAgain();
     }
 
     /// <summary>
@@ -4542,6 +4641,7 @@ public sealed partial class PlacePreview : Grid
         };
         if (onToggle != null)
         {
+            arrow.Tag = NoDragTag;   // a press on it folds; it starts no drag (PlacePreview.Drag)
             arrow.Cursor = Cursors.Hand;
             arrow.ToolTip = Loc.T("preview.place.fold.tip");
             // Handling the DOWN is what keeps the row's own click from firing:
@@ -4565,6 +4665,7 @@ public sealed partial class PlacePreview : Grid
                            : RowInk,   // shown: readable (was 3.31:1)
                 VerticalAlignment = VerticalAlignment.Center,
                 Cursor = Cursors.Hand,
+                Tag = NoDragTag,   // a press on it hides; it starts no drag (PlacePreview.Drag)
                 ToolTip = entry.HiddenBySelf ? Loc.T("preview.place.hidden.tip")
                         : entry.Hidden ? Loc.T("preview.place.hiddenByParent.tip")
                         : Loc.T("preview.place.hide.tip"),
@@ -4602,8 +4703,11 @@ public sealed partial class PlacePreview : Grid
             Cursor = Cursors.Hand,
             // The keyboard stays on the preview, for its keys: the row is made again on every change.
             Focusable = false,
+            // What the drag reads the row as (PlacePreview.Drag).
+            Tag = entry,
         };
         b.Click += (_, _) => onClick();
+        b.PreviewMouseLeftButtonDown += OnRowPress;
         return b;
     }
 

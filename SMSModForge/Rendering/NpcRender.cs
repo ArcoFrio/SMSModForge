@@ -55,7 +55,7 @@ internal static class NpcRender
     public static void Body(byte[] baseTex, byte[] maskTex, int w, int h, JiggleParams p, (float r, float g, float b, float a) tint, float time,
                             FakeGi? gi, FakeGi.Art? art, Func<float, float, (float r, float g, float b)> light,
                             float left, float bottom, float width, float height, int frameLeft, int frameBottom,
-                            float[] body, bool exactBlur, float[]? decode, int zoom)
+                            float[] body, bool exactBlur, float[]? decode, int zoom, Shared.EdgeStrips? past = null)
     {
         const int N = BackdropRender.FrameSize;
         if (zoom < 1) throw new ArgumentOutOfRangeException(nameof(zoom));
@@ -74,8 +74,9 @@ internal static class NpcRender
         static float Lin(float c) => (float)(c <= 0.04045 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4));
         float tr = white ? 1f : Lin(tint.r), tg = white ? 1f : Lin(tint.g), tb = white ? 1f : Lin(tint.b), ta = tint.a;
         float share = 1f / (zoom * zoom);
-        // The frame rows and columns the quad covers (beyond them nothing of it).
-        int x0 = Math.Max(0, (int)MathF.Floor(left - frameLeft)), x1 = Math.Min(N - 1, (int)MathF.Ceiling(left + width - frameLeft));
+        // The frame rows and columns the quad covers, and its strips past its edges (beyond them nothing of it).
+        float reach = past != null ? past.ReachU * width : 0f;
+        int x0 = Math.Max(0, (int)MathF.Floor(left - reach - frameLeft)), x1 = Math.Min(N - 1, (int)MathF.Ceiling(left + width + reach - frameLeft));
         Parallel.For(0, N, y =>
         {
             int row = y * N * 4;
@@ -89,13 +90,14 @@ internal static class NpcRender
                 {
                     int gy = y * zoom + sub;
                     float vy = v[gy];
-                    if (!(vy >= 0f && vy < 1f)) continue;
+                    if (past == null && !(vy >= 0f && vy < 1f)) continue;
                     float syc = sy + (zoom - 1 - sub + 0.5f) / zoom;
                     for (int subX = 0; subX < zoom; subX++)
                     {
                         int gx = x * zoom + subX;
                         float ux = u[gx];
-                        if (!(ux >= 0f && ux < 1f)) continue;
+                        // On the art, or in its strips past the edges (Shared/PastTheEdgeRule, as NpcBody.hlsl).
+                        if (past == null ? !(ux >= 0f && ux < 1f) : !past.DrawsUv(ux, vy)) continue;
                         int mx = Math.Clamp((int)MathF.Floor(ux * w), 0, w - 1);
                         int my = Math.Clamp((int)MathF.Floor(vy * h), 0, h - 1);
                         int mi = (h - 1 - my) * stride + mx * 4;

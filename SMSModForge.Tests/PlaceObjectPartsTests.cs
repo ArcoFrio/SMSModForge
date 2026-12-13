@@ -267,44 +267,77 @@ public sealed class PlaceObjectPartsTests : IDisposable
                 fire.ScaleX /= 2; fire.ScaleY /= 2;
                 Settle(window);
 
-                // A grip dragged twice as far out: twice the Scale, the grip under the pointer, the particles playing on.
+                // The right side dragged out by the box's width: the area twice as wide, its left side where it was, its height and
+                // the particles' size as they were (the Scale untouched), the grip under the pointer, the particles playing on.
                 box = Box();
-                var right = Grips().OrderByDescending(g => g.X).ThenBy(g => Math.Abs(g.Y - Mid(box).Y)).First();
-                var to = Mid(box) + (right - Mid(box)) * 2;
+                Assert.Equal(8, Grips().Length);   // it spreads both ways: four sides and four corners
+                Point SideGrip(Rect b, int x, int y) => Grips().OrderBy(g => (g - new Point(b.X + b.Width / 2 * (1 + x), b.Y + b.Height / 2 * (1 + y))).Length).First();
+                var right = SideGrip(box, 1, 0);
+                var to = right + new Vector(box.Width, 0);
                 object sim = Field<object>(view, "_sim");
                 vm.Undo.Checkpoint();
                 int depth = vm.Undo.Depth;
                 preview.BeginHandle(PlacePreview.GizmoHandle.EffectSize, right);
-                preview.DragHandleTo(Mid(box) + (right - Mid(box)) * 1.5);
+                preview.DragHandleTo(right + new Vector(box.Width / 2, 0));
                 bool playedOnInTheDrag = ReferenceEquals(sim, Field<object>(view, "_sim"));
                 preview.DragHandleTo(to);
                 preview.EndHandle();
                 Settle(window);
                 var sized = Box();
-                var rightNow = Grips().OrderByDescending(g => g.X).ThenBy(g => Math.Abs(g.Y - Mid(sized).Y)).First();
-                _out.WriteLine($"its right grip dragged from {right} to {to}: Scale {effect.Scale}, the box {sized}, the grip at {rightNow}; "
-                               + $"the same particles in the drag {playedOnInTheDrag}, after it {ReferenceEquals(sim, Field<object>(view, "_sim"))}");
-                Assert.Equal(2, effect.Scale, 2);
+                var rightNow = SideGrip(sized, 1, 0);
+                _out.WriteLine($"its right side dragged from {right} to {to}: Area {effect.AreaWidth} x {effect.AreaHeight}, Scale {effect.Scale}, the box {sized}, "
+                               + $"the grip at {rightNow}; the same particles in the drag {playedOnInTheDrag}, after it {ReferenceEquals(sim, Field<object>(view, "_sim"))}");
+                Assert.Equal(2, effect.AreaWidth, 2);
+                Assert.Equal(1, effect.AreaHeight, 3);
+                Assert.Equal(1, effect.Scale, 3);
                 Assert.InRange(sized.Width / box.Width, 1.99, 2.01);
-                Assert.InRange(sized.Height / box.Height, 1.99, 2.01);
+                Assert.InRange(sized.Height / box.Height, 0.999, 1.001);
+                Assert.True(Math.Abs(sized.Left - box.Left) < 0.5, $"the side across moved: {box.Left:F1} -> {sized.Left:F1}");
                 Assert.True((rightNow - to).Length < 1, "the grip is not under the pointer");
-                Assert.True(playedOnInTheDrag, "the effect started again as its box was sized");
+                Assert.True(playedOnInTheDrag, "the effect started again as its area was dragged");
                 Assert.Same(sim, Field<object>(view, "_sim"));
                 Assert.Equal(depth + 1, vm.Undo.Depth);
+
+                // The top-left corner pulled out by a quarter of the box each way: both ways at once, the bottom-right corner stays.
+                var corner = SideGrip(sized, -1, -1);
+                preview.BeginHandle(PlacePreview.GizmoHandle.EffectSize, corner);
+                preview.DragHandleTo(corner - new Vector(sized.Width / 4, sized.Height / 4));
+                preview.EndHandle();
+                Settle(window);
+                var cornered = Box();
+                _out.WriteLine($"its top-left corner pulled out: Area {effect.AreaWidth} x {effect.AreaHeight}, the box {cornered}");
+                Assert.Equal(2.5, effect.AreaWidth, 2);
+                Assert.Equal(1.25, effect.AreaHeight, 2);
+                Assert.True((cornered.BottomRight - sized.BottomRight).Length < 0.5, "the corner across moved");
+                Assert.Equal(depth + 2, vm.Undo.Depth);
                 // Control: another of its settings starts it again.
+                sim = Field<object>(view, "_sim");
                 effect.Size = 1.5;
                 Settle(window);
                 Assert.NotSame(sim, Field<object>(view, "_sim"));
                 effect.Size = 1;
                 Settle(window);
+                // Started again (the harness holds the effect at one moment), its particles spread over the whole new area, no farther:
+                // the area grew, and nothing else did.
+                var spread = Particles();
+                var bounds = cornered; bounds.Inflate(10, 10);
+                _out.WriteLine($"started again: the particles over {spread}, the area {cornered}");
+                Assert.True(bounds.Contains(spread), $"particles drawn outside the area: {spread} against {cornered}");
+                Assert.True(spread.Width > box.Width * 2, $"the particles do not spread over the wider area: {spread.Width:F0} px against {box.Width:F0}");
+                Assert.True(spread.Height > box.Height * 1.05, $"the particles do not spread over the taller area: {spread.Height:F0} px against {box.Height:F0}");
 
-                // Ctrl+Z: the size, then the object's move, then the effect's move.
+                // Ctrl+Z: the corner, the side, then the object's move, then the effect's move.
+                RealKeys.Press(window, Key.Z, ModifierKeys.Control);
+                Settle(window);
+                Assert.Equal(2, Row("Fire").Effect!.AreaWidth, 2);
                 RealKeys.Press(window, Key.Z, ModifierKeys.Control);
                 Settle(window);
                 var back = Box();
-                _out.WriteLine($"Ctrl+Z: Scale {Row("Fire").Effect!.Scale}, the box {back}, the part {preview.PickedObjectPart}");
-                Assert.Equal(1, Row("Fire").Effect!.Scale, 3);
+                _out.WriteLine($"Ctrl+Z twice: Area {Row("Fire").Effect!.AreaWidth} x {Row("Fire").Effect!.AreaHeight}, the box {back}, the part {preview.PickedObjectPart}");
+                Assert.Null(Row("Fire").Effect!.Model.AreaWidth);
+                Assert.Null(Row("Fire").Effect!.Model.AreaHeight);
                 Assert.InRange(back.Width / box.Width, 0.999, 1.001);
+                Assert.True((Mid(back) - Mid(box)).Length < 0.5, "taken back, the area is not where it was");
                 Assert.Equal(PlacePreview.ObjectPart.Effect, preview.PickedObjectPart);
                 RealKeys.Press(window, Key.Z, ModifierKeys.Control);
                 Settle(window);

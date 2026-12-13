@@ -81,7 +81,8 @@ public sealed class PreviewPaneLayoutTests : IDisposable
             ((TabControl)window.FindName("MainTabs")).SelectedIndex = MainTab.Characters;
             WindowHarness.Pump();
             ((PreviewFrame)window.FindName("BustPreviewResizer")).Scale = 1;
-            Check(window, "BustPreviewResizer", "BustQualityBar", "BustPreviewOptions", "BustBackdropBar", "BustPreviewPane");
+            // The preview as drawn: in its film rebate, edge print and all (2.0.0).
+            Check(window, "BustRebate", "BustQualityBar", "BustPreviewOptions", "BustBackdropBar", "BustPreviewPane");
         });
     }
 
@@ -102,7 +103,7 @@ public sealed class PreviewPaneLayoutTests : IDisposable
             vm.SelectedNpc = vm.Npcs.First();
             WindowHarness.Pump();
             ((PreviewFrame)window.FindName("NpcPreviewResizer")).Scale = 1;
-            Check(window, "NpcPreviewResizer", "NpcQualityBar", "NpcPreviewNote", "NpcBackdropBar", "NpcPreviewPane");
+            Check(window, "NpcRebate", "NpcQualityBar", "NpcPreviewNote", "NpcBackdropBar", "NpcPreviewPane");
         });
     }
 }

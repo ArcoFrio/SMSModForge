@@ -34,6 +34,7 @@ namespace SMSModForge.PackPlugin
     internal sealed partial class DebugBridge
     {
         private float _timeScaleBefore = 1f;
+        private readonly Dictionary<GamePictureWas, KeyValuePair<Sprite, Material>> _packsPictures = new Dictionary<GamePictureWas, KeyValuePair<Sprite, Material>>();
 
         // parallax rest: every level held where it rests, whatever the mouse does (1.9.2).
         private bool _parallaxRest;
@@ -68,6 +69,33 @@ namespace SMSModForge.PackPlugin
         {
             switch (verb)
             {
+                case "wallpaper":
+                {
+                    // wallpaper [mouse <x> <y> | mouse off]: the mouse taken to be there (0 to 1, from the bottom left), and
+                    // what the wallpaper that is up shows: each of its pictures, where it stands, and the clock its jiggle reads.
+                    if (a == "mouse")
+                    {
+                        var at = rest.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                        WallpaperSheet.MouseHeld = at.Length == 2
+                            ? new Vector2(float.Parse(at[0], CultureInfo.InvariantCulture), float.Parse(at[1], CultureInfo.InvariantCulture)) : (Vector2?)null;
+                    }
+                    var shows = UnityEngine.Object.FindObjectsOfType<WallpaperShow>();
+                    var said = new System.Text.StringBuilder("ok wallpaper time=" + Time.time.ToString("R", CultureInfo.InvariantCulture) + " up=" + shows.Length.ToString(CultureInfo.InvariantCulture));
+                    foreach (var show in shows)
+                    {
+                        said.Append(" | " + show.name);
+                        foreach (var sheet in show.Sheets)
+                        {
+                            var rt = (RectTransform)sheet.transform;
+                            var tex = sheet.Graphic.texture;
+                            said.Append(string.Format(CultureInfo.InvariantCulture, " ; {0} file={1} drawn={2} size={3}x{4} at={5:0.00},{6:0.00} scale={7:0.0000} of={8:0.##}x{9:0.##}",
+                                sheet.name.Replace(' ', '_'), sheet.Now, sheet.Drawn, tex != null ? tex.width : 0, tex != null ? tex.height : 0,
+                                rt.anchoredPosition.x, rt.anchoredPosition.y, rt.localScale.x, rt.rect.width, rt.rect.height));
+                        }
+                    }
+                    Say(said.ToString());
+                    return true;
+                }
                 case "parallax":
                 {
                     if (a == "rest") { _parallaxRest = true; _parallaxScanAt = 0f; ParallaxTick(); }
@@ -89,6 +117,37 @@ namespace SMSModForge.PackPlugin
                     }
                     else Time.timeScale = _timeScaleBefore;
                     Say("ok freeze " + a + " timeScale=" + Time.timeScale.ToString(CultureInfo.InvariantCulture));
+                    return true;
+                }
+                case "whole-mesh":
+                {
+                    // whole-mesh [on|off] [path]: moving pictures drawn over their whole pictures or not (the in-game
+                    // checks' control), how many were in the last frame, and the points of the mesh the sprite at
+                    // path has now - outside drawing, its own.
+                    if (a == "on") WholePictureMeshes.Enabled = true;
+                    else if (a == "off") WholePictureMeshes.Enabled = false;
+                    string path = (a == "on" || a == "off" ? rest : (a + " " + rest)).Trim();
+                    string points = "";
+                    if (path.Length > 0)
+                    {
+                        var target = FindPath(path);
+                        var sr = target != null ? target.GetComponent<SpriteRenderer>() : null;
+                        if (sr == null) { Say("error whole-mesh: no sprite renderer at " + path); return true; }
+                        points = " points=" + WholePictureMeshes.PointsOf(sr.sprite).ToString(CultureInfo.InvariantCulture);
+                    }
+                    Say("ok whole-mesh " + (WholePictureMeshes.Enabled ? "on" : "off")
+                        + " whole=" + WholePictureMeshes.LastFrameWhole.ToString(CultureInfo.InvariantCulture)
+                        + " watched=" + WholePictureMeshes.Watched.ToString(CultureInfo.InvariantCulture) + points);
+                    return true;
+                }
+                case "past-edge":
+                {
+                    // past-edge [on|off]: strips past moving pictures' edges drawn or not (the in-game checks'
+                    // control), and how many were drawn in the last frame.
+                    if (a == "on") PastTheEdge.Enabled = true;
+                    else if (a == "off") PastTheEdge.Enabled = false;
+                    Say("ok past-edge " + (PastTheEdge.Enabled ? "on" : "off")
+                        + " strips=" + PastTheEdge.LastFrameStrips.ToString(CultureInfo.InvariantCulture));
                     return true;
                 }
                 case "sprite-textures":
@@ -146,10 +205,14 @@ namespace SMSModForge.PackPlugin
                 {
                     // rt-save <name start> <file>: at the end of the frame, that
                     // render texture as it is, as raw floats (int32 w, h, then RGBA
-                    // float32, rows from the bottom).
+                    // float32, rows from the bottom). The file is the last word, so a
+                    // name may have spaces in it ("TempBuffer 78": Beautify's own).
+                    string all = (a + " " + rest).Trim();
+                    int cut = all.LastIndexOf(' ');
+                    if (cut <= 0) { Say("error rt-save: rt-save <name start> <file>"); return true; }
                     _waitingFor = "frame";
                     _waitDeadline = Time.unscaledTime + 10f;
-                    StartCoroutine(SaveRenderTexture(a, rest.Trim()));
+                    StartCoroutine(SaveRenderTexture(all.Substring(0, cut), all.Substring(cut + 1)));
                     return true;
                 }
                 case "shadow-mesh":
@@ -270,9 +333,14 @@ namespace SMSModForge.PackPlugin
                 case "texture-save":
                 {
                     // texture-save <name> <file>: a loaded texture as the shaders read it
-                    // (sRGB decoded), raw floats like rt-save.
-                    var tex = Resources.FindObjectsOfTypeAll<Texture2D>().FirstOrDefault(x => x != null && x.name == a);
-                    if (tex == null) { Say("error texture-save: no texture " + a); return true; }
+                    // (sRGB decoded), raw floats like rt-save. The file is the last word, so
+                    // a name may have spaces in it (the weathers' LUTs: "Dreamy LUT #10").
+                    string all = (a + " " + rest).Trim();
+                    int cut = all.LastIndexOf(' ');
+                    if (cut <= 0) { Say("error texture-save: texture-save <name> <file>"); return true; }
+                    string texName = all.Substring(0, cut), file = all.Substring(cut + 1);
+                    var tex = Resources.FindObjectsOfTypeAll<Texture2D>().FirstOrDefault(x => x != null && x.name == texName);
+                    if (tex == null) { Say("error texture-save: no texture " + texName); return true; }
                     var full = RenderTexture.GetTemporary(tex.width, tex.height, 0, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
                     Graphics.Blit(tex, full);
                     var before = RenderTexture.active;
@@ -284,12 +352,13 @@ namespace SMSModForge.PackPlugin
                     RenderTexture.ReleaseTemporary(full);
                     var px = read.GetPixels();
                     UnityEngine.Object.Destroy(read);
-                    using (var w = new BinaryWriter(File.Create(Path.Combine(_dir, rest.Trim()))))
+                    using (var w = new BinaryWriter(File.Create(Path.Combine(_dir, file))))
                     {
                         w.Write(tex.width); w.Write(tex.height);
                         foreach (var c in px) { w.Write(c.r); w.Write(c.g); w.Write(c.b); w.Write(c.a); }
                     }
-                    Say("ok texture-save " + tex.name + " " + tex.width + "x" + tex.height + " " + tex.graphicsFormat + " readable " + tex.isReadable);
+                    Say("ok texture-save " + tex.name + " " + tex.width + "x" + tex.height + " " + tex.graphicsFormat + " readable " + tex.isReadable
+                        + " filter " + tex.filterMode + " wrap " + tex.wrapMode + " mips " + tex.mipmapCount);
                     return true;
                 }
                 case "lights-list":
@@ -533,7 +602,8 @@ namespace SMSModForge.PackPlugin
                         if (!(bool)overridden.GetValue(param, null)) continue;
                         object val;
                         try { val = value.GetValue(param, null); } catch { val = "?"; }
-                        string text = val is Color c ? Lc(c) : val is float fl ? Lf(fl) : val is Vector2 v2 ? Lv(v2) : val is Vector4 v4 ? Lf(v4.x) + "," + Lf(v4.y) + "," + Lf(v4.z) + "," + Lf(v4.w) : val is UnityEngine.Object o ? (o != null ? o.name : "null") : Convert.ToString(val, CultureInfo.InvariantCulture);
+                        string text = val is Color c ? Lc(c) : val is float fl ? Lf(fl) : val is Vector2 v2 ? Lv(v2) : val is Vector4 v4 ? Lf(v4.x) + "," + Lf(v4.y) + "," + Lf(v4.z) + "," + Lf(v4.w) : val is UnityEngine.Object o ? (o != null ? o.name : "null")
+                            : val is LayerMask mask ? LayerNames(mask.value) : Convert.ToString(val, CultureInfo.InvariantCulture);
                         settings.Add(f.Name + "=" + text);
                     }
                     lines.Add("  effect " + ct.Name + (active ? "" : " (off)") + ": " + string.Join("; ", settings.ToArray()));
@@ -541,6 +611,17 @@ namespace SMSModForge.PackPlugin
             }
             return lines;
         }
+
+        /// <summary>A layer mask as its bits and the layers' names: "33 (Default|UI)" - what a volume's layer
+        /// filter takes (a weather's Beautify flares leave out what is drawn on them).</summary>
+        private static string LayerNames(int mask)
+        {
+            var names = new List<string>();
+            for (int i = 0; i < 32; i++)
+                if ((mask & (1 << i)) != 0) names.Add(LayerMask.LayerToName(i) is string n && n.Length > 0 ? n : i.ToString(CultureInfo.InvariantCulture));
+            return mask.ToString(CultureInfo.InvariantCulture) + " (" + string.Join("|", names.ToArray()) + ")";
+        }
+
         private readonly List<(Behaviour light, bool enabled, Color colour, float intensity)> _lightsBefore = new List<(Behaviour, bool, Color, float)>();
 
         private static Type Light2DType()

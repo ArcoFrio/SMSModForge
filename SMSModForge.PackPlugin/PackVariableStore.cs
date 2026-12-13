@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using SMSModForge.Shared;
 
 namespace SMSModForge.PackPlugin
 {
@@ -111,9 +112,11 @@ namespace SMSModForge.PackPlugin
             // Intrinsic, not manifest-authored: every store has the roll seed
             // so DailyChance works regardless of what the pack declares.
             Declare(RollSeedName, PackVariableType.Int, "0", persisted: true);
-            // Which in-game day the Daily refresh last ran for. Persisted so it
-            // travels with the save — see LastRefreshDay.
-            Declare(LastRefreshDayName, PackVariableType.Int, "0", persisted: true);
+            // Which of the game's days the Daily refresh last ran for. Persisted
+            // so it travels with the save — see RefreshedFor.
+            Declare(DayRefreshKey.DaysPassedName, PackVariableType.Int,
+                    DayRefreshKey.Never.ToString(CultureInfo.InvariantCulture), persisted: true);
+            Declare(DayRefreshKey.WeekdayName, PackVariableType.Int, "0", persisted: true);
             // Which of the pack's changes to the game's own content this save
             // has been played with. Persisted so the warning about them is
             // shown once per save, not once per load.
@@ -128,7 +131,35 @@ namespace SMSModForge.PackPlugin
             // The tasks each of the pack's quests had the last time this save
             // was played, so a later version's new ones can be told apart.
             Declare(QuestStepsName, PackVariableType.String, "{}", persisted: true);
+            // The conversations played and the variables changed in this save, with their days (2.0.0).
+            Declare(PlayedName, PackVariableType.String, "{}", persisted: true);
+            Declare(ChangedName, PackVariableType.String, "{}", persisted: true);
         }
+
+        // ── What this save remembers of its days ─────────────────────────
+
+        private const string PlayedName = "__conversationsPlayed", ChangedName = "__variablesChanged";
+        private DayLog _played, _changed;
+
+        /// <summary>The conversations played in this save, the pack's own and the game's: how many times, and the day each
+        /// last ended (<see cref="GameCalendar"/>).</summary>
+        public DayLog ConversationsPlayed => _played = _played ?? DayLog.Parse(_values[PlayedName]);
+
+        /// <summary>The pack's variables and the day each last got another value: by an action, or another mod. The
+        /// daily refresh putting one back to its default is not one - "3 days since the gift" would be the next
+        /// morning's.</summary>
+        public DayLog VariablesChanged => _changed = _changed ?? DayLog.Parse(_values[ChangedName]);
+
+        /// <summary>The two above as text, which is what a save keeps: written only when one is made, as a variable may
+        /// change every frame.</summary>
+        private void WriteDays()
+        {
+            if (_played != null) _values[PlayedName] = _played.Text();
+            if (_changed != null) _values[ChangedName] = _changed.Text();
+        }
+
+        /// <summary>Their text was replaced - a reset, a save loaded: read again when next asked for.</summary>
+        private void ForgetDays() { _played = null; _changed = null; }
 
         private const string QuestStepsName = "__questSteps";
 
@@ -299,25 +330,36 @@ namespace SMSModForge.PackPlugin
             _revealedFrom = raw;
         }
 
-        /// <summary>Internal marker, underscored like the roll seed so it stays
-        /// out of the pack's public variable surface.</summary>
-        private const string LastRefreshDayName = "__lastRefreshDay";
-
         /// <summary>
-        /// The in-game day the Daily / DailyRandom refresh last ran for, or 0
-        /// on a save that has never seen one.
+        /// The game's day count (<c>Core[DaysPassed]</c>) the Daily /
+        /// DailyRandom refresh last ran for, or <see cref="DayRefreshKey.Never"/>
+        /// on a save that has no record of it: a new pack, a new game, or a save
+        /// from before 2.0.0 (which kept only the weekday, <see cref="LastRefreshWeekday"/>).
         /// <para/>
-        /// The refresh is edge-triggered off sleeping, and the commit that
-        /// follows is what puts the refreshed values on disk. If that commit
-        /// never lands — a crash, or quitting during the save flash — the file
-        /// keeps YESTERDAY's values while the game has moved on a day, and
-        /// nothing would ever reset them: loading restores the file verbatim
-        /// and the next refresh only comes at the next sleep. Recording the day
-        /// alongside the values lets a load notice the gap and close it.
+        /// The refresh is edge-triggered off sleeping, and the pack's day
+        /// reaches the save the game makes that morning. If it does not - a
+        /// crash, a quit during the save flash, or a save the game made before
+        /// the pack's day had turned - the file keeps YESTERDAY's values while
+        /// the game has moved on a day, and nothing would ever reset them:
+        /// loading restores the file verbatim and the next refresh only comes
+        /// at the next sleep. Recording the day alongside the values lets a
+        /// load notice the gap and close it.
         /// </summary>
-        public int LastRefreshDay =>
-            _values.TryGetValue(LastRefreshDayName, out var s) &&
-            int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
+        public int LastRefreshDaysPassed => IntOf(DayRefreshKey.DaysPassedName, DayRefreshKey.Never);
+
+        /// <summary>The weekday (1-5) the refresh last ran for, 0 when never: the
+        /// only record until 2.0.0, still written for a save taken back to an
+        /// older ModForge.</summary>
+        public int LastRefreshWeekday => IntOf(DayRefreshKey.WeekdayName, 0);
+
+        /// <summary>Whether the day being played has had its refresh
+        /// (<see cref="DayRefreshKey.RefreshedFor"/>).</summary>
+        public bool RefreshedFor(int daysPassed, int weekday) =>
+            DayRefreshKey.RefreshedFor(LastRefreshDaysPassed, LastRefreshWeekday, daysPassed, weekday);
+
+        private int IntOf(string name, int otherwise) =>
+            _values.TryGetValue(name, out var s) &&
+            int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : otherwise;
 
         /// <summary>Internal seed variable. Underscored so
         /// <see cref="EnumerateNames"/> keeps it out of the public surface —
@@ -342,15 +384,27 @@ namespace SMSModForge.PackPlugin
 
         /// <summary>Mint a seed when the freshly-bound save doesn't carry one.
         /// Called after the disk load so an existing save's seed always wins.</summary>
-        private void EnsureRollSeed()
+        private void EnsureRollSeed(string why = "this save")
         {
             if (RollSeed != 0) return;
             int seed = UnityEngine.Random.Range(int.MinValue, int.MaxValue);
             if (seed == 0) seed = 1;   // 0 is the "unset" sentinel
             _values[RollSeedName] = seed.ToString(CultureInfo.InvariantCulture);
             _log?.LogInfo("[SMSModForge.PackPlugin] " + PackId +
-                          ": minted a new DailyChance seed for this save (" + seed +
+                          ": minted a new DailyChance seed for " + why + " (" + seed +
                           ") — its daily rolls are unique to this playthrough.");
+        }
+
+        /// <summary>
+        /// The pack starts a new game: no save is loaded, and none ever binds
+        /// this session (the game keeps no loaded slot until a save is loaded).
+        /// Its seed is minted now - before 2.0.0 a new game played its whole
+        /// first session on seed 0, the same daily rolls for every new game,
+        /// which changed the first time the save was loaded.
+        /// </summary>
+        public void BeginNewGame()
+        {
+            EnsureRollSeed("a new game");
         }
 
         /// <summary>
@@ -439,6 +493,7 @@ namespace SMSModForge.PackPlugin
         {
             foreach (var d in _decls.Values)
                 _values[d.Name] = ResetValueFor(d);
+            ForgetDays();
         }
 
         /// <summary>The value a reset should give a declaration: a fresh roll
@@ -528,13 +583,20 @@ namespace SMSModForge.PackPlugin
             if (!File.Exists(SaveFilePath)) return;
             try
             {
-                var obj = JObject.Parse(File.ReadAllText(SaveFilePath));
+                // Whole or from the copy kept beside it: a file a crash left
+                // broken is read from its backup (SaveSlotFile).
+                string text = SMSModForge.Shared.SaveSlotFile.Read(SaveFilePath, out bool fromBackup, out string problem);
+                if (problem != null)
+                    _log?.LogWarning("[SMSModForge.PackPlugin] " + PackId + "'s save file: " + problem + ".");
+                if (text == null) return;
+                var obj = JObject.Parse(text);
                 WrittenBeforeChangeMarks = obj[GameChangesSeenName] == null;
                 foreach (var prop in obj.Properties())
                 {
                     if (!_decls.TryGetValue(prop.Name, out var decl) || !decl.Persisted) continue;
                     _values[prop.Name] = prop.Value?.ToString() ?? "";
                 }
+                ForgetDays();
             }
             catch (System.Exception ex)
             {
@@ -543,27 +605,16 @@ namespace SMSModForge.PackPlugin
         }
 
         /// <summary>
-        /// Write the persisted slice back to disk. Invoked at the sleep
-        /// autosave — when the post-sleep "Saved" UI fires (see
-        /// <c>Plugin.TickSleepAutosave</c>) — plus on slot-change to flush
-        /// the outgoing slot. Variable writes made during the day live in
-        /// memory until then, mirroring vanilla: progress is persisted
-        /// only when the player sleeps, and a manual save mid-day copies
-        /// the last committed file rather than the current in-memory state.
-        /// <para/>
-        /// No-op when <see cref="SaveFilePath"/> is null. Creates the
-        /// per-slot folder on first write — vanilla's save manager will
-        /// also create it but if the player saves to a brand-new slot,
-        /// we might race ahead of NanoSave creating <c>NANOSAVE_xxxx</c>.
+        /// Write the persisted slice to the bound slot's file now - only for
+        /// another mod that has just changed this pack's values on loading a
+        /// save and must not lose them before the next save
+        /// (<c>Plugin.FlushPackToDisk</c>). Every save the game makes writes
+        /// the packs itself (<c>GameSaves</c>). No-op when no slot is bound.
         /// </summary>
         public void SaveToDisk()
         {
             if (string.IsNullOrEmpty(SaveFilePath)) return;
-            try { WritePersistedSlice(SaveFilePath); }
-            catch (System.Exception ex)
-            {
-                _log?.LogError("[SMSModForge.PackPlugin] Variable save write failed for " + PackId + ": " + ex.Message);
-            }
+            GameSaves.Write(SaveFilePath, PersistedJson(), PackId);
         }
 
         /// <summary>
@@ -575,39 +626,17 @@ namespace SMSModForge.PackPlugin
             => slot < 1 ? null
                : Path.Combine(_savesRoot, "NANOSAVE_" + slot.ToString("D4"), "SMSModForge_" + PackId + ".json");
 
-        /// <summary>
-        /// Write the persisted slice to an explicit slot's file, regardless of
-        /// which slot is currently bound. The sleep autosave uses this to
-        /// target the dedicated autosave slot (slot 1) — and the Monday
-        /// backup slot (slot 2) — exactly like the host mod's SaveManager calls
-        /// <c>SaveToFile(1)</c> / <c>SaveToFile(2)</c>. Writing to the loaded
-        /// slot instead left the autosave the player actually reloads (slot 1)
-        /// stale.
-        /// </summary>
-        public void SaveToSlot(int slot)
+        /// <summary>The persisted variables as they are now, as a save keeps them.</summary>
+        public string PersistedJson()
         {
-            var path = SlotFilePath(slot);
-            if (path == null) return;
-            try { WritePersistedSlice(path); }
-            catch (System.Exception ex)
-            {
-                _log?.LogError("[SMSModForge.PackPlugin] Variable save write to slot " + slot +
-                               " failed for " + PackId + ": " + ex.Message);
-            }
-        }
-
-        /// <summary>Serialize the persisted variables to <paramref name="path"/>,
-        /// creating the slot folder if the player hasn't saved there yet.</summary>
-        private void WritePersistedSlice(string path)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            WriteDays();
             var obj = new JObject();
             foreach (var kv in _values)
             {
                 if (_decls.TryGetValue(kv.Key, out var decl) && decl.Persisted)
                     obj[kv.Key] = kv.Value;
             }
-            File.WriteAllText(path, obj.ToString(Newtonsoft.Json.Formatting.Indented));
+            return obj.ToString(Newtonsoft.Json.Formatting.Indented);
         }
 
         /// <summary>
@@ -627,15 +656,17 @@ namespace SMSModForge.PackPlugin
         /// Apply the day-change refresh: every <see cref="RefreshMode.Daily"/>
         /// variable resets to its default, and every
         /// <see cref="RefreshMode.DailyRandom"/> variable rolls a fresh
-        /// random number within its declared bounds. Called by the daily
-        /// autosave right before the disk commit — the generalised form of
-        /// the host mod's <c>RefreshDailyVariables</c>. The bool return (true
-        /// when a refreshed variable was persisted) is informational only;
-        /// the daily autosave commits unconditionally.
+        /// random number within its declared bounds. Called when the pack's
+        /// day turns (the morning's "Saved" notice, a load that owes it one,
+        /// or a new game's first day) - the generalised form of the host mod's
+        /// <c>RefreshDailyVariables</c>. The bool return (true when a refreshed
+        /// variable was persisted) is informational only.
         /// </summary>
-        /// <param name="day">The in-game day being refreshed INTO, recorded so
-        /// a later load can tell whether this ever reached disk.</param>
-        public bool RefreshOnDayChange(int day)
+        /// <param name="daysPassed">The game's day count being refreshed INTO
+        /// (<c>Core[DaysPassed]</c>, 0 on a new game's first day), recorded so a
+        /// later load can tell whether this ever reached disk.</param>
+        /// <param name="weekday">Its weekday (1-5), recorded beside it.</param>
+        public bool RefreshOnDayChange(int daysPassed, int weekday)
         {
             bool anyPersisted = false;
             int dailyReset = 0;
@@ -676,10 +707,12 @@ namespace SMSModForge.PackPlugin
             // Stamped last, so it is only ever recorded alongside a refresh that
             // actually ran. It rides the same persisted slice as the values it
             // vouches for, so the two can't disagree on disk.
-            if (day > 0) _values[LastRefreshDayName] = day.ToString(CultureInfo.InvariantCulture);
+            if (daysPassed > DayRefreshKey.Never)
+                _values[DayRefreshKey.DaysPassedName] = daysPassed.ToString(CultureInfo.InvariantCulture);
+            if (weekday > 0) _values[DayRefreshKey.WeekdayName] = weekday.ToString(CultureInfo.InvariantCulture);
 
             _log?.LogInfo("[SMSModForge.PackPlugin] " + PackId + ": daily refresh reset " +
-                          dailyReset + " variable(s) for day " + day +
+                          dailyReset + " variable(s) for day " + daysPassed + " of the game (weekday " + weekday + ")" +
                           (changed != null ? " — " + changed : " — none had drifted from default"));
             return anyPersisted;
         }
@@ -933,7 +966,10 @@ namespace SMSModForge.PackPlugin
             // resets and idempotent SetVariable actions would spam
             // subscribers with no-op notifications.
             if (!string.Equals(oldValue, clamped, StringComparison.Ordinal))
+            {
+                if (d != null) VariablesChanged.Note(name, GameCalendar.Today.Passed);
                 ValueChanged?.Invoke(name, oldValue ?? "", clamped);
+            }
             return d != null && d.Persisted;
         }
 
@@ -975,6 +1011,68 @@ namespace SMSModForge.PackPlugin
         }
 
         /// <summary>
+        /// Change a variable in one of the ways <see cref="Shared.VarChange"/> names: multiply it, give it a random
+        /// number, keep it within limits, add to a text (2.0.0). A change its kind cannot take - a sum on a text, or
+        /// a number that was not written as one - leaves it alone and says so.
+        /// </summary>
+        public bool Change(string name, string operation, string value, string valueTo)
+        {
+            if (!_decls.TryGetValue(name, out var d))
+            {
+                _log?.LogWarning("[SMSModForge.PackPlugin] Variable change '" + operation + "' on undeclared variable '" + name + "'");
+                return false;
+            }
+            if (operation == Shared.VarChange.AddText)
+            {
+                if (d.Type == PackVariableType.String) return ApplyWrite(name, d, GetString(name) + value);
+                _log?.LogWarning("[SMSModForge.PackPlugin] Adding text to '" + name + "', which holds no text: type=" + d.Type);
+                return false;
+            }
+            if (d.Type != PackVariableType.Int && d.Type != PackVariableType.Float)
+            {
+                _log?.LogWarning("[SMSModForge.PackPlugin] Variable change '" + operation + "' on non-numeric variable '" + name + "' type=" + d.Type);
+                return false;
+            }
+            bool whole = d.Type == PackVariableType.Int;
+            double? to = Shared.VarChange.Number(operation, whole ? GetInt(name) : GetFloat(name), value, valueTo,
+                                                 UnityEngine.Random.value);
+            if (to == null)
+            {
+                _log?.LogWarning("[SMSModForge.PackPlugin] Variable change '" + operation + "' on '" + name + "': '" + value
+                                 + "'" + (Shared.VarChange.TakesRange(operation) ? " to '" + valueTo + "'" : "") + " is no number.");
+                return false;
+            }
+            return ApplyWrite(name, d, whole
+                ? ((long)Shared.VarChange.Whole(to.Value)).ToString(CultureInfo.InvariantCulture)
+                : ((float)to.Value).ToString(CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>A variable's value as its own kind - true or false, a number, or text - for a comparison that
+        /// goes by what it holds (<see cref="Shared.VarCompare"/>).</summary>
+        public object Value(string name)
+        {
+            if (!_decls.TryGetValue(name, out var d)) return GetString(name);
+            switch (d.Type)
+            {
+                case PackVariableType.Bool: return GetBool(name);
+                case PackVariableType.Int: return GetInt(name);
+                case PackVariableType.Float: return GetFloat(name);
+                default: return GetString(name);
+            }
+        }
+
+        /// <summary>A variable's number: its own, or the one written in a text. False when there is none.</summary>
+        public bool TryNumber(string name, out double number)
+        {
+            if (_decls.TryGetValue(name, out var d))
+            {
+                if (d.Type == PackVariableType.Int) { number = GetInt(name); return true; }
+                if (d.Type == PackVariableType.Float) { number = GetFloat(name); return true; }
+            }
+            return Shared.VarChange.Read(GetString(name), out number);
+        }
+
+        /// <summary>
         /// Best-effort string-to-comparable coercion, used by the condition
         /// evaluator for equality and ordering checks. Numeric types are
         /// compared as floats; bools as booleans; strings as ordinal.
@@ -988,8 +1086,9 @@ namespace SMSModForge.PackPlugin
                     bool.TryParse(against, out var bAgainst);
                     return GetBool(name).CompareTo(bAgainst);
                 case PackVariableType.Int:
-                    int.TryParse(against, NumberStyles.Integer, CultureInfo.InvariantCulture, out var iAgainst);
-                    return GetInt(name).CompareTo(iAgainst);
+                    // Read as any number: "more than 2.5" on a whole-number variable read as "more than 0" until 2.0.0.
+                    double.TryParse(against, NumberStyles.Float, CultureInfo.InvariantCulture, out var iAgainst);
+                    return ((double)GetInt(name)).CompareTo(iAgainst);
                 case PackVariableType.Float:
                     float.TryParse(against, NumberStyles.Float, CultureInfo.InvariantCulture, out var fAgainst);
                     return GetFloat(name).CompareTo(fAgainst);

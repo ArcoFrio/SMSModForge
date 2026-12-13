@@ -11,7 +11,8 @@ namespace SMSModForge.ViewModel;
 /// Themes of one's own (the author, 1.8.0: "How about giving users the
 /// ability to create custom themes?"), as the window that makes them shows
 /// them: a list, and for the one selected its name, its look - EX or Classic -
-/// and the six colours every theme is made of.
+/// its six colours and, since 2.0.0, what it is made of: the colour of its
+/// numbers and its film border, its corners, light, grain and lines.
 /// <para/>
 /// The editor is its own preview: the theme selected here is the one in use,
 /// and every change shows on the whole window at once and is kept at once.
@@ -99,6 +100,37 @@ public sealed class CustomThemesViewModel : ObservableObject
     public string TextColour    { get => Selected?.Text ?? "";    set => SetColour(value, nameof(TextColour)); }
     public string AccentColour  { get => Selected?.Accent ?? "";  set => SetColour(value, nameof(AccentColour)); }
 
+    // What it is made of besides its colours (2.0.0): everything a built-in theme of its look can set (Arco: "More
+    // than 6 colours").
+    public string EdgePrintColour { get => Selected?.EdgePrint ?? ""; set => SetColour(value, nameof(EdgePrintColour)); }
+    public string RebateColour    { get => Selected?.Rebate ?? "";    set => SetColour(value, nameof(RebateColour)); }
+
+    /// <summary>How round Classic's corners are, or how deep EX's cut goes, 0 to <see cref="ThemeManager.MaxCorner"/>.</summary>
+    public double Corner { get => Selected?.Corner ?? 0; set => SetAmount(value, nameof(Corner)); }
+    /// <summary>How lit its panels are, 0-1.</summary>
+    public double Light  { get => Selected?.Light ?? 0;  set => SetAmount(value, nameof(Light)); }
+    /// <summary>How much grain its film border has, 0-1.</summary>
+    public double Grain  { get => Selected?.Grain ?? 0;  set => SetAmount(value, nameof(Grain)); }
+    /// <summary>How firmly it outlines, 0-1.</summary>
+    public double Rules  { get => Selected?.Rules ?? 0;  set => SetAmount(value, nameof(Rules)); }
+
+    public double MaxCorner => ThemeManager.MaxCorner;
+
+    private void SetAmount(double value, string which)
+    {
+        if (Selected == null || double.IsNaN(value)) return;
+        var t = Selected;
+        double v = Math.Round(value, 2);
+        if (which switch { nameof(Corner) => t.Corner, nameof(Light) => t.Light, nameof(Grain) => t.Grain, _ => t.Rules } == v) return;
+        Put(which switch
+        {
+            nameof(Corner) => ThemeManager.With(t, corner: Math.Round(value)),
+            nameof(Light) => ThemeManager.With(t, light: v),
+            nameof(Grain) => ThemeManager.With(t, grain: v),
+            _ => ThemeManager.With(t, rules: v),
+        });
+    }
+
     /// <summary>"#RRGGBB" for anything that reads as a colour (alpha dropped:
     /// a theme's colours are solid), or null.</summary>
     internal static string? Solid(string? text)
@@ -119,6 +151,8 @@ public sealed class CustomThemesViewModel : ObservableObject
             nameof(SurfaceColour) => ThemeManager.With(t, surface: hex),
             nameof(ControlColour) => ThemeManager.With(t, control: hex),
             nameof(TextColour) => ThemeManager.With(t, text: hex),
+            nameof(EdgePrintColour) => ThemeManager.With(t, edgePrint: hex),
+            nameof(RebateColour) => ThemeManager.With(t, rebate: hex),
             _ => ThemeManager.With(t, accent: hex),
         });
     }
@@ -131,13 +165,13 @@ public sealed class CustomThemesViewModel : ObservableObject
         if (chosen != null) SetColour(chosen, which);
     }
 
-    /// <summary>A theme to start from: the one in use, colours and look,
+    /// <summary>A theme to start from: the one in use, colours, material and look,
     /// under a name of its own.</summary>
     private void New()
     {
         var from = ThemeManager.Current;
         var theme = ThemeManager.MakeCustom(ThemeManager.UniqueCustomName(Loc.T("theme.custom.newName")), from.IsEx,
-                                            from.Window, from.Chrome, from.Surface, from.Control, from.Text, from.Accent);
+                                            from.Window, from.Chrome, from.Surface, from.Control, from.Text, from.Accent, from);
         ThemeManager.PutCustom(null, theme);
         Selected = theme;
     }
@@ -175,7 +209,8 @@ public sealed class CustomThemesViewModel : ObservableObject
     {
         foreach (var p in new[] { nameof(Selected), nameof(HasSelection), nameof(Name), nameof(IsEx), nameof(IsDark), nameof(HasUnreadable),
                                   nameof(WindowColour), nameof(ChromeColour), nameof(SurfaceColour), nameof(ControlColour),
-                                  nameof(TextColour), nameof(AccentColour) })
+                                  nameof(TextColour), nameof(AccentColour), nameof(EdgePrintColour), nameof(RebateColour),
+                                  nameof(Corner), nameof(Light), nameof(Grain), nameof(Rules) })
             OnPropertyChanged(p);
         DuplicateCommand.Raise();
         RemoveCommand.Raise();

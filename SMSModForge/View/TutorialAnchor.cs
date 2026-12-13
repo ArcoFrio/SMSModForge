@@ -37,6 +37,8 @@ public static class TutorialAnchor
             var child = VisualTreeHelper.GetChild(root, i);
             if (child is FrameworkElement fe)
             {
+                if (GetId(fe) == id && !fe.IsVisible && Optional.Reveal(fe))
+                    fe.UpdateLayout();   // an optional field behind its tick, ticked open to be pointed at (2.0.0)
                 if (GetId(fe) == id && fe.IsVisible && fe.ActualWidth > 0 && fe.ActualHeight > 0)
                     return fe;
             }

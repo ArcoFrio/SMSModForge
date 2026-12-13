@@ -428,7 +428,7 @@ public static class WetDrops
     internal static void BlendInto(GamePost.Target t, Over o, BackdropScene? scene, float[]? coverage)
     {
         float perCanvas = t.W / o.CanvasW;
-        const int N = BackdropRender.FrameSize;
+        int FW = scene?.Width ?? 0, FH = scene?.Height ?? 0;
         for (int i = 0; i < o.Count; i++)
         {
             ref readonly var d = ref o.Drops[i];
@@ -444,10 +444,10 @@ public static class WetDrops
                     if (coverage != null && scene != null)
                     {
                         float a = AlphaAt(cx, cy, perCanvas, d, o.Mips);
-                        int fx = x - scene.Left, fy = N - 1 - (y - scene.FrameBottom);
-                        if (a > 0f && fx >= 0 && fx < N && fy >= 0 && fy < N)
+                        int fx = x - scene.Left, fy = FH - 1 - (y - scene.FrameBottom);
+                        if (a > 0f && fx >= 0 && fx < FW && fy >= 0 && fy < FH)
                         {
-                            int c = fy * N + fx;
+                            int c = fy * FW + fx;
                             coverage[c] = 1f - (1f - coverage[c]) * (1f - a);
                         }
                     }
@@ -497,16 +497,21 @@ public static class WetDrops
     /// The drops over a bust drawn alone (no backdrop: <paramref name="bgra"/>, premultiplied, <paramref name="size"/>
     /// square, rows from the top), each as the game blends it - white through its alpha, in linear light - with the
     /// picture's own alpha growing under it, there being nothing behind.
+    /// <para/>
+    /// <paramref name="width"/> (after 1.10.1, the bust preview's wider frame): the picture is that wide, the bust's
+    /// square <paramref name="offsetX"/> pixels in from its left; a drop past the square shows there too.
     /// </summary>
-    internal static void BlendAlone(byte[] bgra, int size, Over o)
+    internal static void BlendAlone(byte[] bgra, int size, Over o, int width = 0, int offsetX = 0)
     {
+        if (width <= 0) width = size;
         float perCanvas = size / o.CanvasW;
         for (int i = 0; i < o.Count; i++)
         {
             ref readonly var d = ref o.Drops[i];
             double x0 = (d.X - d.W * 0.5) * size / o.CanvasW, x1 = (d.X + d.W * 0.5) * size / o.CanvasW;
             double y0 = (d.Y - d.H * 0.5) * size / o.CanvasH, y1 = (d.Y + d.H * 0.5) * size / o.CanvasH;
-            int left = Math.Max(0, (int)Math.Floor(x0) - 1), right = Math.Min(size - 1, (int)Math.Ceiling(x1) + 1);
+            // Columns of the square, past it as far as the picture reaches.
+            int left = Math.Max(-offsetX, (int)Math.Floor(x0) - 1), right = Math.Min(width - offsetX - 1, (int)Math.Ceiling(x1) + 1);
             int top = Math.Max(0, (int)Math.Floor(y0) - 1), bottom = Math.Min(size - 1, (int)Math.Ceiling(y1) + 1);
             for (int y = top; y <= bottom; y++)
                 for (int x = left; x <= right; x++)
@@ -514,7 +519,7 @@ public static class WetDrops
                     float cx = (x + 0.5f) * o.CanvasW / size, cy = (y + 0.5f) * o.CanvasH / size;
                     float a = AlphaAt(cx, cy, perCanvas, d, o.Mips);
                     if (!(a > 0f)) continue;
-                    int p = (y * size + x) * 4;
+                    int p = (y * width + x + offsetX) * 4;
                     float under = bgra[p + 3] / 255f;
                     float outA = a + under * (1f - a);
                     float Lin(int c) => under > 0f ? SrgbToLinear[Math.Clamp((int)MathF.Round(bgra[p + c] / under), 0, 255)] : 0f;

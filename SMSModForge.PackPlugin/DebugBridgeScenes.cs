@@ -103,6 +103,92 @@ namespace SMSModForge.PackPlugin
             _ear.Heard.Clear();
         }
 
+        /// <summary>What scenes did as they appeared, frame by frame since the last ask (2026-12-08).</summary>
+        private sealed class ShowSeen
+        {
+            public float Pink, White;
+            /// <summary>The skip check's count when last asked: it turns itself off in the frame it comes on.</summary>
+            public int SkipAsked;
+            public CanvasGroup PinkGroup, WhiteGroup;
+            public EnableCount Skip;
+            public readonly List<string> Sounds = new List<string>();
+            public Dictionary<int, AudioClip> Playing = new Dictionary<int, AudioClip>();
+        }
+
+        private ShowSeen _showSeen;
+
+        /// <summary>
+        /// scene-show: what appearing scenes did since the last ask - the most the game's pink and white flashes
+        /// showed (their CanvasGroups' alpha), the sounds that started (clip@source volume: seen playing whether or
+        /// not the game is muted), and how many times SkipUntilPhotoCheck came on. Watching starts at the first ask.
+        /// </summary>
+        private void SceneShowSeen()
+        {
+            if (_showSeen == null)
+            {
+                _showSeen = new ShowSeen();
+                ShowTick();
+                _showSeen.Sounds.Clear();     // what was playing already is not news
+                _showSeen.Pink = _showSeen.White = 0f;
+                _showSeen.SkipAsked = SkipCount(_showSeen);
+                Say("ok scene-show (watching from now)" + (_showSeen.Skip == null ? " - no skip check found" : ""));
+                return;
+            }
+            var s = _showSeen;
+            int skips = SkipCount(s);
+            Say("ok scene-show pink=" + N(s.Pink) + "; white=" + N(s.White) + "; skip=" + (skips - s.SkipAsked)
+                + "; sounds=[" + string.Join(",", s.Sounds.ToArray()) + "]");
+            s.Pink = s.White = 0f;
+            s.SkipAsked = skips;
+            s.Sounds.Clear();
+        }
+
+        private static int SkipCount(ShowSeen s) => s.Skip != null ? s.Skip.Count : 0;
+
+        /// <summary>Counts the times its object comes on, however soon it goes off again.</summary>
+        private sealed class EnableCount : MonoBehaviour
+        {
+            public int Count;
+            private void OnEnable() { Count++; }
+        }
+
+        private void ShowTick()
+        {
+            var s = _showSeen;
+            if (s == null) return;
+            if (s.PinkGroup == null) s.PinkGroup = GroupAt(SMSModForge.Shared.Effects.GameFlashes.PathOf(SMSModForge.Shared.Effects.PinkFlash));
+            if (s.WhiteGroup == null) s.WhiteGroup = GroupAt(SMSModForge.Shared.Effects.GameFlashes.PathOf(SMSModForge.Shared.Effects.CameraFlash));
+            if (s.PinkGroup != null) s.Pink = Math.Max(s.Pink, s.PinkGroup.alpha);
+            if (s.WhiteGroup != null) s.White = Math.Max(s.White, s.WhiteGroup.alpha);
+
+            if (s.Skip == null)
+            {
+                var check = TransformExtensions.ResolveGameObject(SMSModForge.Shared.SceneShow.SkipCheckPath);
+                if (check != null)
+                {
+                    s.Skip = check.GetComponent<EnableCount>();
+                    if (s.Skip == null) s.Skip = check.AddComponent<EnableCount>();   // Unity's ==, not ??
+                }
+            }
+
+            var now = new Dictionary<int, AudioClip>();
+            foreach (var src in FindObjectsOfType<AudioSource>())
+            {
+                if (src == null || !src.isPlaying || src.clip == null) continue;
+                int id = src.GetInstanceID();
+                now[id] = src.clip;
+                AudioClip was;
+                if (!s.Playing.TryGetValue(id, out was) || was != src.clip) s.Sounds.Add(src.clip.name + "@" + N(src.volume));
+            }
+            s.Playing = now;
+        }
+
+        private static CanvasGroup GroupAt(string path)
+        {
+            var go = TransformExtensions.ResolveGameObject(path);
+            return go != null ? go.GetComponent<CanvasGroup>() : null;
+        }
+
         /// <summary>scene-catalog [max side]: writes DebugBridge/&lt;run&gt;/scenes/scenes.tsv
         /// and one PNG per scene's art, then answers.</summary>
         private bool SceneCatalog(string arg)

@@ -180,10 +180,25 @@ public sealed class MarkupTextBlock : TextBlock, ILineRuns
         }
     }
 
-    private static Run CopyOf(Run run, string text) => new(text)
+    /// <summary>
+    /// A piece of <paramref name="run"/>: what it was given of its own, and nothing it would only inherit. The run is
+    /// not in the row yet, so reading its colour gave the default black rather than the row's - and set on the piece,
+    /// that black stayed: every line with a misspelled word went black, unreadable in a dark theme (2.0.0, Arco's
+    /// visual round: "barely readable black text").
+    /// </summary>
+    private static Run CopyOf(Run run, string text)
     {
-        Foreground = run.Foreground, Background = run.Background, FontWeight = run.FontWeight, FontStyle = run.FontStyle,
-        FontSize = run.FontSize, TextDecorations = run.TextDecorations, Tag = run.Tag,
+        var piece = new Run(text) { Tag = run.Tag };
+        foreach (var property in Carried)
+            if (run.ReadLocalValue(property) is var own && own != DependencyProperty.UnsetValue)
+                piece.SetValue(property, own);
+        return piece;
+    }
+
+    private static readonly DependencyProperty[] Carried =
+    {
+        TextElement.ForegroundProperty, TextElement.BackgroundProperty, TextElement.FontWeightProperty,
+        TextElement.FontStyleProperty, TextElement.FontSizeProperty, Inline.TextDecorationsProperty,
     };
 
     /// <summary>The speller's wavy red mark, as Windows draws it under a misspelled word.</summary>

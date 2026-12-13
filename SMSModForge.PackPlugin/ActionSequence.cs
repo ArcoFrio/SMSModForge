@@ -28,19 +28,39 @@ namespace SMSModForge.PackPlugin
             public int From;
             public PackContext Ctx;
             public float At;
+            public Rest After;
+        }
+
+        /// <summary>The list a set of actions was run from (2.0.0): where it goes on once the set is through, and the
+        /// list that one was run from in turn.</summary>
+        internal sealed class Rest
+        {
+            public JArray Actions;
+            public int From;
+            /// <summary>The set that is running meanwhile.</summary>
+            public string Set;
+            public Rest Next;
+
+            /// <summary>Whether a set is on the way here already: running it again would never end.</summary>
+            public static bool Runs(Rest rest, string set)
+            {
+                for (; rest != null; rest = rest.Next)
+                    if (rest.Set == set) return true;
+                return false;
+            }
         }
 
         private static readonly List<Pending> _pending = new List<Pending>();
 
         /// <summary>Run <paramref name="actions"/> from <paramref name="from"/>
         /// on, <paramref name="afterSeconds"/> from now.</summary>
-        public static void Resume(JArray actions, int from, PackContext ctx, float afterSeconds)
+        public static void Resume(JArray actions, int from, PackContext ctx, float afterSeconds, Rest after = null)
         {
-            if (actions == null || from >= actions.Count) return;
+            if (actions == null || (from >= actions.Count && after == null)) return;
             _pending.Add(new Pending
             {
                 Actions = actions, From = from, Ctx = ctx,
-                At = Time.unscaledTime + Mathf.Max(0f, afterSeconds),
+                At = Time.unscaledTime + Mathf.Max(0f, afterSeconds), After = after,
             });
         }
 
@@ -56,7 +76,7 @@ namespace SMSModForge.PackPlugin
                 var p = _pending[i];
                 if (p.At > now) { i++; continue; }
                 _pending.RemoveAt(i);
-                ActionRuntime.ExecuteFrom(p.Actions, p.From, p.Ctx);
+                ActionRuntime.ExecuteFrom(p.Actions, p.From, p.Ctx, p.After);
             }
         }
 

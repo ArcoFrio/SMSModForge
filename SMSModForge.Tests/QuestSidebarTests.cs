@@ -54,7 +54,7 @@ public sealed class QuestSidebarTests
         Assert.Equal("", waiting.Model.Source);
         Assert.Contains(waiting, vm.VanillaQuestEntries);
         Assert.DoesNotContain(waiting, InTree(vm));
-        Assert.Equal("(choose one of the game's quests)", waiting.VanillaListName);
+        Assert.Equal(SMSModForge.Localization.Loc.T("quests.chooseGamesQuest"), waiting.VanillaListName);
     }
 
     [Fact]
@@ -181,7 +181,7 @@ public sealed class QuestSidebarTests
             var list = (ListBox)window.FindName("VanillaQuestList");
             Assert.Single(list.Items);
             var vanillaBar = (NavigatorBar)window.FindName("VanillaQuestNavigator");
-            Assert.True(vanillaBar.Role("add")!.IsVisible);
+            Assert.True(vanillaBar.Foot!.Buttons.First().IsVisible);
             Assert.True(vanillaBar.Role("delete")!.IsEnabled);
             Assert.False(((NavigatorBar)window.FindName("QuestNavigator")).Role("delete")!.IsEnabled,
                          "the tree's Remove is live while one of the game's quests is selected");

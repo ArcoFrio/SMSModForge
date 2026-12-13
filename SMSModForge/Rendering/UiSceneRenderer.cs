@@ -193,10 +193,14 @@ public static class UiSceneRenderer
                                   UiRenderReport report, string path)
     {
         var image = node.Image;
-        if (image == null || !image.Enabled || string.IsNullOrEmpty(image.SpriteKey)) return;
+        if (image == null || !image.Enabled) return;
+        bool plain = image.IsPlain;
+        if (!plain && string.IsNullOrEmpty(image.SpriteKey)) return;
 
         var tint = Model.UiGameLook.Rested(UiColor.Parse(image.Color), node.RestingTint);
         if (tint.IsInvisible) return;
+
+        if (plain) { DrawPlain(target, w, h, node, rect, tint, surface, alpha, clip); report.Drawn++; return; }
 
         var sprite = assets.Sprite(image.SpriteKey);
         if (sprite == null) { report.MissingSprite(image.Sprite + " (" + image.SpriteKey + ")"); return; }
@@ -235,6 +239,34 @@ public static class UiSceneRenderer
 
         Place(target, w, h, pixels, dw, dh, screen, node, clip, alpha, surface);
         report.Drawn++;
+    }
+
+    private static void DrawPlain(byte[] target, int w, int h, VanillaUiSurface.Node node, UiRect rect, UiColor tint,
+                                  VanillaUiSurface surface, double alpha, UiRect? clip)
+    {
+        if (PlainBox(UiLayout.ToScreen(rect, surface.Width, surface.Height), w, h, tint, node.Shadow != null || node.Outline != null, out var box) is { } pixels)
+            Place(target, w, h, pixels, (int)box.Width, (int)box.Height, box, node, clip, alpha, surface);
+    }
+
+    /// <summary>A plain box of one colour: an image with no picture (2.0.0 - it was left out, so the game's desktop had no
+    /// browser bar). Only what of it is on the canvas, unless it is drawn <paramref name="whole"/> for an outline or a shadow
+    /// of its own: some are far larger. Null when none of it is.</summary>
+    internal static byte[]? PlainBox(UiRect screen, int w, int h, UiColor tint, bool whole, out UiRect box)
+    {
+        box = default;
+        double left = Math.Round(screen.X), top = Math.Round(screen.Y), right = Math.Round(screen.X + screen.Width), bottom = Math.Round(screen.Y + screen.Height);
+        if (!whole)
+        {
+            left = Math.Max(0, left); top = Math.Max(0, top);
+            right = Math.Min(w, right); bottom = Math.Min(h, bottom);
+        }
+        int dw = (int)(right - left), dh = (int)(bottom - top);
+        if (dw <= 0 || dh <= 0) return null;
+        var pixels = new byte[dw * dh * 4];
+        Array.Fill(pixels, (byte)255);
+        UiSlice.Tint(pixels, tint.B, tint.G, tint.R, tint.A);
+        box = new UiRect(left, top, dw, dh);
+        return pixels;
     }
 
     /// <summary>
@@ -292,7 +324,7 @@ public static class UiSceneRenderer
         int dw = (int)Math.Round(screen.Width), dh = (int)Math.Round(screen.Height);
         if (dw <= 0 || dh <= 0) return;
 
-        var style = UiTextStyle.Parse((string.Equals(text.Kind, "UI.Text", StringComparison.OrdinalIgnoreCase) ? UiTextStyle.LegacyMark : "") + text.FontStyle);
+        var style = UiTextStyle.Parse((string.Equals(text.Kind, "UI.Text", StringComparison.OrdinalIgnoreCase) ? UiTextStyle.LegacyMark : "") + text.StyleWithParagraphs);
         double lineSpacing = text.Number(text.LineSpacing) ?? 0, characterSpacing = text.Number(text.CharacterSpacing) ?? 0;
         double size = text.AutoSizes
             ? UiTextBlock.FitSize(set.Font, text.Value, style, dw, dh, text.Wraps,

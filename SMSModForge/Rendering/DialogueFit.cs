@@ -54,7 +54,21 @@ public static class DialogueFit
     /// <see cref="Of"/> costs and is not needed to tell (1.9.0: validation asks
     /// this of every line in every language).
     /// </summary>
-    public static bool Spills(TmpFont font, string? line) => Decide(font, line, findSize: false).Verdict == Verdict.Spills;
+    public static bool Spills(TmpFont font, string? line)
+    {
+        // Remembered per font and line (2.0.0): every save checks every line in every language, and the answer for
+        // the same words in the same font never changes - a character the font lacks is baked or found unbakeable
+        // the same way whenever it is first asked for. Measuring them all again was a fifth of a large pack's save.
+        string text = line ?? "";
+        var known = SpillsKnown.GetOrCreateValue(font);
+        if (known.TryGetValue(text, out bool spills)) return spills;
+        spills = Decide(font, text, findSize: false).Verdict == Verdict.Spills;
+        if (known.Count > 200_000) known.Clear();   // words edited away over a long session, not kept for ever
+        known[text] = spills;
+        return spills;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TmpFont, System.Collections.Concurrent.ConcurrentDictionary<string, bool>> SpillsKnown = new();
 
     private static Result Decide(TmpFont font, string? line, bool findSize)
     {

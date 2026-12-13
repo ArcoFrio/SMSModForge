@@ -27,15 +27,31 @@ public static class OptionNotes
     public static string GetKind(DependencyObject o) => (string)o.GetValue(KindProperty);
     public static void SetKind(DependencyObject o, string value) => o.SetValue(KindProperty, value);
 
+    /// <summary>
+    /// The field whose words a list shows its options in (<see cref="ParamSchema.ChoiceText"/>), for a search to find them by
+    /// those words as well as by what the pack stores (2.0.0: the Type lists show names in words, and "SetSprite" typed by an
+    /// author who knew the old names still finds Change Texture).
+    /// </summary>
+    public static readonly DependencyProperty ShownAsProperty =
+        DependencyProperty.RegisterAttached("ShownAs", typeof(string), typeof(OptionNotes), new PropertyMetadata(""));
+
+    public static string GetShownAs(DependencyObject o) => (string)o.GetValue(ShownAsProperty);
+    public static void SetShownAs(DependencyObject o, string value) => o.SetValue(ShownAsProperty, value);
+
     public const string ActionType = "actionType";
     public const string ConditionType = "conditionType";
     public const string Category = "category";
     public const string Signal = "signal";
     public const string VariableOperation = "variableOperation";
+    /// <summary>The second list of a Type entry that stands for several (Lists, RNG Roll, ...): each member's own note.</summary>
+    public const string TypeMember = "typeMember";
     public const string Component = "component";
     public const string Target = "target";
     public const string GameScreen = "gameScreen";
     public const string GameQuest = "gameQuest";
+
+    /// <summary>An option that carries its own note (a scene's Sound and Effect choices, 2026-12-08).</summary>
+    public const string Own = "own";
 
     /// <summary>
     /// One of the game's own variables: what the game does with it, from the
@@ -65,30 +81,31 @@ public static class OptionNotes
         [NodeActionTypes.LeaveBust] = "note.action.leaveBust",
         [NodeActionTypes.SetGameObjectActive] = "note.action.setActive",
         [NodeActionTypes.SetSprite] = "note.action.setSprite",
-        [NodeActionTypes.FadeSprite] = "note.action.fadeSprite",
-        [NodeActionTypes.MoveGameObject] = "note.action.move",
-        [NodeActionTypes.SpinGameObject] = "note.action.spin",
-        [NodeActionTypes.TransformGameObject] = "note.action.transform",
+        [NodeActionTypes.Animate] = "note.action.animate",
         [NodeActionTypes.PlayDialogue] = "note.action.playDialogue",
         [NodeActionTypes.SetComponentProperty] = "note.action.component",
         [NodeActionTypes.DeactivateAllScenes] = "note.action.deactivateAllScenes",
         [NodeActionTypes.Travel] = "note.action.travel",
         [NodeActionTypes.TransitionLevels] = "note.action.transitionLevels",
         [NodeActionTypes.Transitions] = "note.action.transitions",
+        [NodeActionTypes.RunActionSet] = "note.action.runActionSet",
         [NodeActionTypes.PlayEffect] = "note.action.playEffect",
         [NodeActionTypes.StopEffect] = "note.action.stopEffect",
         [NodeActionTypes.LeaveUiFaded] = "note.action.leaveUiFaded",
         [NodeActionTypes.EmitSignal] = "note.action.emitSignal",
         [NodeActionTypes.SetWeather] = "note.action.setWeather",
-        [NodeActionTypes.SwitchMusic] = "note.action.switchMusic",
+        [NodeActionTypes.Music] = "note.action.music",
         [NodeActionTypes.PlaySFX] = "note.action.playSfx",
         [ViewModel.NodeActionViewModel.VariableFamilyType] = "note.action.variable",
         [NodeActionTypes.AddToList] = "note.action.addToList",
         [NodeActionTypes.RemoveFromList] = "note.action.removeFromList",
         [NodeActionTypes.ClearList] = "note.action.clearList",
+        [ViewModel.TypeFamilies.Lists] = "note.action.lists",
         [NodeActionTypes.Wait] = "note.action.wait",
         [NodeActionTypes.DiceRoll] = "note.action.diceRoll",
         [NodeActionTypes.Quest] = "note.action.quest",
+        [NodeActionTypes.SelectPcWallpaper] = "note.action.selectPcWallpaper",
+        [NodeActionTypes.CameraControls] = "note.action.cameraControls",
     };
 
     private static readonly Dictionary<string, string> ConditionNotes = new(StringComparer.Ordinal)
@@ -101,6 +118,10 @@ public static class OptionNotes
         [NodeConditionTypes.LevelActive] = "note.condition.levelActive",
         [NodeConditionTypes.GameObjectActive] = "note.condition.gameObjectActive",
         [NodeConditionTypes.Weather] = "note.condition.weather",
+        [NodeConditionTypes.Day] = "note.condition.day",
+        [NodeConditionTypes.ConversationPlayed] = "note.condition.conversationPlayed",
+        [NodeConditionTypes.PcWallpaperIs] = "note.condition.pcWallpaperIs",
+        [NodeConditionTypes.PackInstalled] = "note.condition.packInstalled",
         [NodeConditionTypes.QuestState] = "note.condition.questState",
         [NodeConditionTypes.QuestCounter] = "note.condition.questCounter",
         [NodeConditionTypes.DailyChance] = "note.condition.dailyChance",
@@ -108,10 +129,14 @@ public static class OptionNotes
         [NodeConditionTypes.Timer] = "note.condition.timer",
         [NodeConditionTypes.InputKey] = "note.condition.inputKey",
         [NodeConditionTypes.AlwaysTrue] = "note.condition.alwaysTrue",
+        [ViewModel.TypeFamilies.ListConditions] = "note.condition.listConditions",
+        [ViewModel.TypeFamilies.QuestConditions] = "note.condition.questConditions",
+        [ViewModel.TypeFamilies.Chance] = "note.condition.chance",
     };
 
     private static readonly Dictionary<string, string> CategoryNotes = new(StringComparer.Ordinal)
     {
+        [ViewModel.NodeActionViewModel.CatCharacter] = "note.kind.character",
         [ViewModel.NodeActionViewModel.CatBust] = "note.kind.bust",
         [ViewModel.NodeActionViewModel.CatOverlay] = "note.kind.gameObjects",
         [ViewModel.NodeActionViewModel.CatNpcs] = "note.kind.npcs",
@@ -136,6 +161,10 @@ public static class OptionNotes
     {
         ["Set"] = "note.operation.set",
         ["Increment"] = "note.operation.increment",
+        [ViewModel.NodeActionViewModel.OpMultiply] = "note.operation.multiply",
+        [ViewModel.NodeActionViewModel.OpRandomNumber] = "note.operation.randomNumber",
+        [ViewModel.NodeActionViewModel.OpLimit] = "note.operation.limit",
+        [ViewModel.NodeActionViewModel.OpAddText] = "note.operation.addText",
         [ViewModel.NodeActionViewModel.OpRandomFromList] = "note.operation.randomFromList",
         [ViewModel.NodeActionViewModel.OpCountList] = "note.operation.countList",
     };
@@ -217,6 +246,8 @@ public static class OptionNotes
             case Category: return Keyed(CategoryNotes, text);
             case Signal: return Keyed(SignalNotes, text);
             case VariableOperation: return Keyed(OperationNotes, text);
+            case TypeMember:
+                return Keyed(ActionNotes, text) is { Length: > 0 } member ? member : Keyed(ConditionNotes, text);
             case Component:
                 if (text == null) return "";
                 return ComponentNotes.TryGetValue(text, out var key) ? Loc.T(key) : "";
@@ -226,6 +257,8 @@ public static class OptionNotes
                 return Short(VanillaQuests.Find(item is ViewModel.NavigatorTargetOption q ? q.Token : text)?.Description);
             case GameVariable:
                 return VanillaVariableHints.For(text);
+            case Own:
+                return item is ViewModel.SceneShowOption own ? own.Note : "";
             case Target:
             case PackVariable:
                 return text == null ? "" : FromPack?.Invoke(kind, text) ?? "";

@@ -151,7 +151,8 @@ public sealed class NameTokenOnScreenTests
 
             Assert.Equal(Localization.Loc.T("dialogues.nameToken.speaking"), Words(top[0]));
             Assert.Equal("Josef {name:josef}", Words(top[1]));
-            Assert.Equal(Localization.Loc.T("dialogues.nameToken.own"), Words(top[2]));
+            // Under the pack's name, its Pack ID (2.0.0, Arco's visual round): "This pack's characters" only while it has none.
+            Assert.Equal(vm.Pack.PackId, Words(top[2]));
             Assert.Contains(top, m => Words(m) == "Neighbour {name:" + mine.Key + "}");
             var games = top.Last();
             Assert.Equal(Localization.Loc.T("dialogues.nameToken.games"), Words(games));

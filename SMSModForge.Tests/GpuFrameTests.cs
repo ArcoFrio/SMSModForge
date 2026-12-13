@@ -264,15 +264,20 @@ public sealed class GpuFrameTests
     [InlineData("MyRoom", 0.55f, true)]
     [InlineData("MyRoom", 0f, false)]
     [InlineData("Beach", 0f, true)]   // a lamp whose glow is drawn with the room, under the bust (1.9.2)
-    public void TheCardsFrameIsTheProcessors(string backdropName, float silhouette, bool bodyShows)
+    // The bust preview's wide frame (after 1.10.1): the room past the bust's square each side, and what the jiggle
+    // carries past the art's sides drawn there (the rule's strips).
+    [InlineData("MyRoom", 0f, true, BackdropScene.BustMargin)]
+    [InlineData("MyRoom", 0.55f, true, BackdropScene.BustMargin)]
+    public void TheCardsFrameIsTheProcessors(string backdropName, float silhouette, bool bodyShows, int margin = 0)
     {
         using var card = GpuFrame.TryCreate();
         Assert.True(card != null, "no graphics card device: " + GpuDevice.SharedFailure);
         var backdrop = PreviewBackdrop.Load(Path.Combine(GameRun.RepoRoot(), "SMSModForge", "Resources", "Backdrops", backdropName));
-        var scene = new BackdropScene(backdrop);
+        var scene = new BackdropScene(backdrop, margin);
         var gi = scene.Prepare();
         var lamp = scene.Lamp!;
         const int S = JiggleShader.Size, N = BackdropRender.FrameSize;
+        int W = scene.Width;
         var art = new byte[S * S * 4];
         var mask = new byte[S * S * 4];
         var face = new byte[S * S * 4];
@@ -288,13 +293,14 @@ public sealed class GpuFrameTests
                 if (d < 14) { face[i] = 40; face[i + 1] = 60; face[i + 2] = 200; face[i + 3] = (byte)(d < 10 ? 255 : (14 - d) * 60); }
             }
         var p = new JiggleParams { Speed = 3f, Strength = -0.02f, Frequency = 4f, NoiseScale = 5f, NoiseSpeed = 0.5f, NoiseStrength = 0.06f };
+        var past = margin > 0 ? JiggleShader.StripsOf(art, S, S, p) : null;
         var tint = (1f, 1f, 1f, 1f);
         const float Time = 6.21f;
         int bustBottom = backdrop.BustRestBottom + 1;
         float shadowY = backdrop.BustRestBottom + 0.6f + N / 2f;
         var caster = new BustShadow.Caster(art, S, S, 100f);
         var shadow = new float[lamp.Shadow.W * lamp.Shadow.H];
-        lamp.Shadow.Draw(caster, scene.Left + N / 2f, shadowY, 2f, bodyShows ? 1f : 0f, shadow);
+        lamp.Shadow.Draw(caster, scene.BustLeft + N / 2f, shadowY, 2f, bodyShows ? 1f : 0f, shadow);
         int zoom = JiggleShader.GameZoom;
 
         // The processor, as JigglePreview runs it.
@@ -305,23 +311,24 @@ public sealed class GpuFrameTests
             lamp.Room(shadow, target, background, backdrop.BackgroundWidth, backdrop.BackgroundHeight);
             gi.UseBackground(background);
             var giArt = new FakeGi.Art(art, S, S, gi.Reach);
-            var linear = new float[N * N * 4];
-            var linearSilhouette = silhouette > 0f ? new float[N * N * 4] : null;
-            BackdropRender.Body(art, mask, p, tint, Time, gi, giArt, scene.Left, scene.FrameBottom, bustBottom, linear, bodyShows, linearSilhouette, silhouette, true, scene.Decode, zoom);
-            var coverage = new float[N * N];
+            var linear = new float[W * N * 4];
+            var linearSilhouette = silhouette > 0f ? new float[W * N * 4] : null;
+            BackdropRender.Body(art, mask, p, tint, Time, gi, giArt, scene.Left, scene.FrameBottom, bustBottom, linear, bodyShows, linearSilhouette, silhouette, true, scene.Decode, zoom,
+                                margin, past);
+            var coverage = new float[W * N];
             BackdropRender.Layer(target, scene, linear, coverage);
             if (bodyShows) BackdropRender.OverlayLayer(target, scene, face, bustBottom, coverage);
             if (linearSilhouette != null) BackdropRender.Layer(target, scene, linearSilhouette, coverage);
             lamp.Glow(target, shadow, BackdropRender.Covered(scene, coverage));
-            var output = new byte[N * N * 4];
+            var output = new byte[W * N * 4];
             BackdropRender.Present(target, scene, parts, output, new GamePost.Work());
             return output;
         }
         byte[] Card(BackdropRender.PostParts parts, bool giOn)
         {
-            var output = new byte[N * N * 4];
+            var output = new byte[W * N * 4];
             card!.Draw(lamp, shadow, scene, art, mask, p, tint, Time, giOn, bustBottom, bodyShows, silhouette,
-                       bodyShows ? face : null, null, null, parts, zoom, output);
+                       bodyShows ? face : null, null, null, parts, zoom, output, null, past);
             return output;
         }
 
@@ -338,7 +345,7 @@ public sealed class GpuFrameTests
             }
             var noGi = Card(parts, false);
             int controlOff = Enumerable.Range(0, cpu.Length).Count(i => Math.Abs(cpu[i] - noGi[i]) > 1);
-            _out.WriteLine($"{backdropName}: silhouette {silhouette}, body {bodyShows}, bloom {parts.Bloom}: {same} of {cpu.Length} bytes the processor's, {overOne} more than a level off; "
+            _out.WriteLine($"{backdropName} {W} wide ({past?.Count ?? 0} strips past the art): silhouette {silhouette}, body {bodyShows}, bloom {parts.Bloom}: {same} of {cpu.Length} bytes the processor's, {overOne} more than a level off; "
                            + $"the card without the edge glow: {controlOff} over a level");
             if (bodyShows) Assert.True(controlOff > 500, "control: the card without the edge glow passes for the processor's frame with it");
             Assert.True(overOne <= cpu.Length / 5000, $"the card's frame is more than a level from the processor's at {overOne} bytes");

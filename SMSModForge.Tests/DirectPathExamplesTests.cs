@@ -151,7 +151,8 @@ public sealed class DirectPathExamplesTests : IDisposable
             cond.Type = NodeConditionTypes.GameObjectActive;
             cond.GoCategory = NodeActionViewModel.CatPath;
             var fade = vm.SelectedNode.AddActionOnFinish();
-            fade.Type = NodeActionTypes.FadeSprite;
+            fade.Type = NodeActionTypes.Animate;
+            fade.GoCategory = NodeActionViewModel.CatPath;
             WindowHarness.Pump();
 
             var rows = new (object Row, Func<string> Target)[]

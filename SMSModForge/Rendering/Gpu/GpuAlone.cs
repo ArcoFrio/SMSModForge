@@ -81,12 +81,12 @@ internal sealed class GpuAlone : IDisposable
     /// <paramref name="maskStill"/>: the mask is not being painted (it came from the pack's file), so it is
     /// read and sent to the card once and not with every frame.</summary>
     public void Draw(byte[] baseTex, byte[] maskTex, int srcW, int srcH, JiggleParams p, (float r, float g, float b, float a) tint, float time,
-                     byte[] output, int outW, int outH, JiggleShader.Sampling s, bool maskStill = false)
+                     byte[] output, int outW, int outH, JiggleShader.Sampling s, bool maskStill = false, Shared.EdgeStrips? past = null)
     {
-        if (s.Step == 1) { Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, output, outW, outH, s.Across, s.Down, maskStill); return; }
+        if (s.Step == 1) { Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, output, outW, outH, s.Across, s.Down, maskStill, past); return; }
         int cw = (outW + s.Step - 1) / s.Step, ch = (outH + s.Step - 1) / s.Step;
         if (_coarse == null || _coarse.Length != cw * ch * 4) _coarse = new byte[cw * ch * 4];
-        Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, _coarse, cw, ch, s.Across, s.Down, maskStill);
+        Sampled(baseTex, maskTex, srcW, srcH, p, tint, time, _coarse, cw, ch, s.Across, s.Down, maskStill, past);
         JiggleShader.Enlarge(_coarse, cw, ch, output, outW, outH, s.Step);
     }
 
@@ -94,18 +94,18 @@ internal sealed class GpuAlone : IDisposable
     /// a coarser sampling its coarse grid, which whoever reads it reads by the nearest pixel (its pixels filling
     /// their blocks).</summary>
     public void DrawOnCard(byte[] baseTex, byte[] maskTex, int srcW, int srcH, JiggleParams p, (float r, float g, float b, float a) tint, float time,
-                           int outW, int outH, JiggleShader.Sampling s, bool maskStill = false)
+                           int outW, int outH, JiggleShader.Sampling s, bool maskStill = false, Shared.EdgeStrips? past = null)
     {
         int cw = (outW + s.Step - 1) / s.Step, ch = (outH + s.Step - 1) / s.Step;
-        lock (_gpu.Gate) Run(baseTex, maskTex, srcW, srcH, p, tint, time, cw, ch, s.Across, s.Down, maskStill);
+        lock (_gpu.Gate) Run(baseTex, maskTex, srcW, srcH, p, tint, time, cw, ch, s.Across, s.Down, maskStill, past);
     }
 
     private void Sampled(byte[] baseTex, byte[] maskTex, int srcW, int srcH, JiggleParams p, (float r, float g, float b, float a) tint, float time,
-                         byte[] output, int outW, int outH, int zoomX, int zoomY, bool maskStill)
+                         byte[] output, int outW, int outH, int zoomX, int zoomY, bool maskStill, Shared.EdgeStrips? past)
     {
         lock (_gpu.Gate)
         {
-            var ctx = Run(baseTex, maskTex, srcW, srcH, p, tint, time, outW, outH, zoomX, zoomY, maskStill);
+            var ctx = Run(baseTex, maskTex, srcW, srcH, p, tint, time, outW, outH, zoomX, zoomY, maskStill, past);
             ctx.CopyResource(_outputBack!, _output!);
             var map = ctx.Map(_outputBack!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None);
             try { Marshal.Copy(map.DataPointer, output, 0, outW * outH * 4); }
@@ -114,7 +114,7 @@ internal sealed class GpuAlone : IDisposable
     }
 
     private ID3D11DeviceContext Run(byte[] baseTex, byte[] maskTex, int srcW, int srcH, JiggleParams p, (float r, float g, float b, float a) tint, float time,
-                                    int outW, int outH, int zoomX, int zoomY, bool maskStill)
+                                    int outW, int outH, int zoomX, int zoomY, bool maskStill, Shared.EdgeStrips? past)
     {
         {
             var ctx = _gpu.Clean();
@@ -166,18 +166,40 @@ internal sealed class GpuAlone : IDisposable
             {
                 U(outW), U(outH), U(zoomX), U(zoomY),
                 white ? 1f : Lin(tint.r), white ? 1f : Lin(tint.g), white ? 1f : Lin(tint.b), tint.a,
-                1f / (zoomX * zoomY), 0f, 0f, 0f,
+                1f / (zoomX * zoomY), past?.ReachU ?? 0f, past?.ReachV ?? 0f, U(past?.Count ?? 0),
             });
 
             ctx.CSSetShader(_kernel);
             ctx.CSSetConstantBuffer(0, _cb0.Buffer); ctx.CSSetConstantBuffer(1, _cb1.Buffer); ctx.CSSetConstantBuffer(2, _cb.Buffer);
             ctx.CSSetShaderResource(0, _art.Read); ctx.CSSetShaderResource(1, _mask.Read);
+            ctx.CSSetShaderResource(2, past != null && past.Count > 0 ? StripsOnCard(past) : null);
             ctx.CSSetUnorderedAccessView(0, _outputView!);
             ctx.Dispatch((uint)((outW + 15) / 16), (uint)((outH + 15) / 16), 1);
             ctx.CSSetUnorderedAccessView(0, null);
-            ctx.CSSetShaderResource(0, null); ctx.CSSetShaderResource(1, null);
+            ctx.CSSetShaderResource(0, null); ctx.CSSetShaderResource(1, null); ctx.CSSetShaderResource(2, null);
             return ctx;
         }
+    }
+
+    private Shared.EdgeStrips? _stripsOf;
+    private ID3D11Buffer? _strips;
+    private ID3D11ShaderResourceView? _stripsRead;
+
+    /// <summary>The strips past the picture's edges on the card (u0, v0, u1, v1 each): sent again only for others.</summary>
+    private ID3D11ShaderResourceView StripsOnCard(Shared.EdgeStrips past)
+    {
+        if (ReferenceEquals(_stripsOf, past) && _stripsRead != null) return _stripsRead;
+        _stripsRead?.Dispose(); _strips?.Dispose();
+        var uv = past.UvRects;
+        unsafe
+        {
+            fixed (float* p = uv)
+                _strips = _gpu.Device.CreateBuffer(new BufferDescription((uint)(uv.Length * 4), BindFlags.ShaderResource, ResourceUsage.Default,
+                                                                         CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 16), new SubresourceData((IntPtr)p));
+        }
+        _stripsRead = _gpu.Device.CreateShaderResourceView(_strips);
+        _stripsOf = past;
+        return _stripsRead;
     }
 
     public void Dispose()
@@ -186,6 +208,7 @@ internal sealed class GpuAlone : IDisposable
         {
             _art?.Dispose(); _mask?.Dispose();
             _outputRead?.Dispose(); _outputView?.Dispose(); _output?.Dispose(); _outputBack?.Dispose();
+            _stripsRead?.Dispose(); _strips?.Dispose();
             _cb0.Dispose(); _cb1.Dispose(); _cb.Dispose();
         }
     }

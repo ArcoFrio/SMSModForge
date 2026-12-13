@@ -103,6 +103,13 @@ public sealed partial class PlacePreview
 
     private void OnObjectKeys(object sender, KeyEventArgs e)
     {
+        // A row being dragged in the hierarchy: Esc lets go of it, nothing moved - before full screen takes Esc.
+        if (!e.Handled && e.Key == Key.Escape && _dragModel != null)
+        {
+            CancelRowDrag();
+            e.Handled = true;
+            return;
+        }
         if (e.Handled || Objects is not { } objects || !KeyboardOnObjects()) return;
         Key key = e.Key == Key.System ? e.SystemKey : e.Key;
         var held = Keyboard.Modifiers;

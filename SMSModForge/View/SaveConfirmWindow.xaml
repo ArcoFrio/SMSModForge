@@ -80,7 +80,7 @@
                             </Grid.ColumnDefinitions>
                             <!-- The sign in the editor's icon font: edit, add, remove, order. -->
                             <TextBlock x:Name="Sign" Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" FontSize="11"
-                                       Margin="0,3,0,0" Foreground="{DynamicResource Theme.Accent}"/>
+                                       Margin="0,3,0,0" Foreground="{DynamicResource Theme.AccentInk}"/>
                             <StackPanel Grid.Column="1">
                                 <TextBlock x:Name="RowText" Text="{Binding Text}" TextWrapping="Wrap"/>
                                 <!-- Two lines at most; the tooltip has it all. -->

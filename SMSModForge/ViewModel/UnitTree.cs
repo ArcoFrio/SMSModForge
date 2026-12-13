@@ -9,19 +9,21 @@ using SMSModForge.Localization;
 namespace SMSModForge.ViewModel;
 
 /// <summary>
-/// Shared folder-tree infrastructure for the left-bar unit lists (Actors,
-/// Places, Scenes, Wallpapers, Music, SFX). One implementation instead of
-/// six more copies of the hand-rolled Dialogues / Variables / Integration
-/// trees: the item types are shared, so the window can wire ONE set of
-/// selection / drag-drop / multi-select handlers for every tree, and the
-/// per-tab differences (key, display text, what selecting a leaf means)
-/// are delegates on <see cref="UnitTreeController"/>.
+/// The folder tree of every list in the editor that has folders - places, NPCs, dialogues, scenes, music, sounds,
+/// wallpapers, FX, quests, variables, rules. One implementation: the window wires ONE set of selection / drag-drop /
+/// multi-select handlers for every tree, and the per-tab differences (key, display text, what selecting a leaf means)
+/// are delegates on <see cref="UnitTreeController"/>. The Dialogues, Variables and Rules lists had copies of their own
+/// until 2.0.0, and behaved differently for it (Arco's visual round: "One shared folder control for every tab that has
+/// folders, so none behaves differently"): a renamed variable left its folder, two of them kept no selection.
 /// </summary>
 public abstract class UnitTreeItem : ObservableObject, IFilterableTreeNode
 {
     /// <summary>Text the sidebar search matches — folder name / leaf label.</summary>
     public abstract string FilterKey { get; }
     public abstract System.Collections.Generic.IEnumerable<IFilterableTreeNode> FilterChildren { get; }
+
+    /// <summary>The record the list's filters look at: a leaf's; none for a folder.</summary>
+    public virtual object? FilterRecord => null;
 
     private bool _isExpanded = true;
     public bool IsExpanded
@@ -49,8 +51,8 @@ public abstract class UnitTreeItem : ObservableObject, IFilterableTreeNode
     }
 
     private bool _isMultiSelected;
-    /// <summary>Ctrl/Shift multi-selection for group folder moves — see
-    /// <see cref="DialogueTreeItem.IsMultiSelected"/>.</summary>
+    /// <summary>Ctrl/Shift multi-selection for group folder moves. The TreeView's own selection stays single and keeps
+    /// driving the detail pane; Ctrl/Shift only mark extra rows, and dropping any marked row moves the whole group.</summary>
     public bool IsMultiSelected
     {
         get => _isMultiSelected;
@@ -73,6 +75,36 @@ public abstract class UnitTreeItem : ObservableObject, IFilterableTreeNode
     /// forcing folders open, so clearing the box restores what you had.</summary>
     public void StashExpansion() => _expandedBeforeFilter = IsExpanded;
     public void RestoreExpansion() => IsExpanded = _expandedBeforeFilter;
+
+    /// <summary>The tree this row is in: what its own buttons and its menu act on.</summary>
+    public UnitTreeController? Owner { get; internal set; }
+
+    // ── A folder's colour, on the rows under it (2.0.0) ───────────────────
+
+    private string? _tintColor, _branchColor;
+    private int _tintDepth, _branchDepth;
+
+    /// <summary>The colour of the folder this row is, or is in nearest that has one ("#RRGGBB"); null for none. The
+    /// view draws it fainter the further down it is (<see cref="TintDepth"/>): Arco, "getting more and more subdued
+    /// based on hierarchy level".</summary>
+    public string? TintColor { get => _tintColor; private set { if (_tintColor == value) return; _tintColor = value; OnPropertyChanged(); } }
+
+    /// <summary>How far below that folder: 0 for its own row, 1 for a row in it, and so on.</summary>
+    public int TintDepth { get => _tintDepth; private set { if (_tintDepth == value) return; _tintDepth = value; OnPropertyChanged(); } }
+
+    /// <summary>The colour of the line this row hangs from - its folder's - and how far below the coloured folder
+    /// that line is; null at the top of the list, or under no colour.</summary>
+    public string? BranchColor { get => _branchColor; private set { if (_branchColor == value) return; _branchColor = value; OnPropertyChanged(); } }
+
+    public int BranchDepth { get => _branchDepth; private set { if (_branchDepth == value) return; _branchDepth = value; OnPropertyChanged(); } }
+
+    internal void Tint(string? color, int depth, string? branch, int branchDepth)
+    {
+        TintColor = color;
+        TintDepth = color == null ? 0 : depth;
+        BranchColor = branch;
+        BranchDepth = branch == null ? 0 : branchDepth;
+    }
 }
 
 /// <summary>A folder holding nested folders and unit leaves.</summary>
@@ -101,6 +133,24 @@ public sealed class UnitFolderNode : UnitTreeItem, IRenamableFolder
     }
 
     public ObservableCollection<UnitTreeItem> Children { get; } = new();
+
+    private string? _color;
+
+    /// <summary>Its own colour, "#RRGGBB", or null (2.0.0). Saved with the pack's folders.</summary>
+    public string? Color
+    {
+        get => _color;
+        set
+        {
+            value = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            if (_color == value) return;
+            _color = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasColor));
+        }
+    }
+
+    public bool HasColor => _color != null;
 
     /// <summary>Folder name with its direct-child count, e.g. "Rooms (4)".</summary>
     public string Label => $"{_name} ({Children.Count})";
@@ -142,6 +192,7 @@ public sealed class UnitLeafNode : UnitTreeItem
 
     public object Item { get; }
     public string DisplayText => _displayOf(Item);
+    public override object? FilterRecord => Item;
 
     public override string FilterKey => DisplayText;
     public override System.Collections.Generic.IEnumerable<IFilterableTreeNode> FilterChildren
@@ -154,28 +205,48 @@ public sealed class UnitLeafNode : UnitTreeItem
 /// write membership back (by unit key) on sync, and provide the placement /
 /// move / removal operations every tree shares. The window's shared
 /// handlers only ever talk to this type.
+/// <para/>
+/// Where a new one goes (2.0.0, Arco's visual round: "a new folder/record is created inside a random folder, and the
+/// list does not move to show it - I just get lost finding them"): the bar's Add and its new folder at the top of the
+/// list, whatever is picked; a folder's own "+" (<see cref="AddInto"/>, <see cref="AddFolderInto"/>) inside that
+/// folder; a duplicate beside its original (<see cref="Beside"/>). Each is then picked and shown: the folders it is in
+/// opened, the search let go of if it hides it, and the list scrolled to it (<see cref="ShowRequested"/>).
 /// </summary>
 public sealed class UnitTreeController : ObservableObject
 {
-    private readonly Func<List<UnitFolderDef>> _folderDefs;   // live accessor — Pack swaps on load
+    private readonly Func<System.Collections.IList> _folderDefs;   // live accessor — Pack swaps on load
+    private readonly Func<IFolderDef> _newDef;
     private readonly Func<object, string> _keyOf;
     private readonly Func<object, string> _displayOf;
     private readonly Action<object> _onLeafSelected;
     private readonly Action _checkpoint;
 
-    public UnitTreeController(Func<List<UnitFolderDef>> folderDefs,
-                              Func<object, string> keyOf,
-                              Func<object, string> displayOf,
-                              Action<object> onLeafSelected,
-                              Action checkpoint)
+    private UnitTreeController(Func<System.Collections.IList> folderDefs, Func<IFolderDef> newDef,
+                               Func<object, string> keyOf,
+                               Func<object, string> displayOf,
+                               Action<object> onLeafSelected,
+                               Action checkpoint)
     {
         _folderDefs = folderDefs;
+        _newDef = newDef;
         _keyOf = keyOf;
         _displayOf = displayOf;
         _onLeafSelected = onLeafSelected;
         _checkpoint = checkpoint;
         Filter = new TreeFilterViewModel(() => Tree);
     }
+
+    /// <summary>
+    /// A tree over one of the pack's folder lists. The lists keep their folders in four shapes on disk
+    /// (<see cref="IFolderDef"/>), all read and written here the same way.
+    /// </summary>
+    public static UnitTreeController Of<TDef>(Func<List<TDef>> folderDefs,
+                                              Func<object, string> keyOf,
+                                              Func<object, string> displayOf,
+                                              Action<object> onLeafSelected,
+                                              Action checkpoint)
+        where TDef : IFolderDef, new()
+        => new(() => folderDefs(), () => new TDef(), keyOf, displayOf, onLeafSelected, checkpoint);
 
     public ObservableCollection<UnitTreeItem> Tree { get; } = new();
 
@@ -265,7 +336,7 @@ public sealed class UnitTreeController : ObservableObject
             if (!string.IsNullOrEmpty(k) && !byKey.ContainsKey(k)) byKey[k] = it;
         }
         var placed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var f in _folderDefs())
+        foreach (IFolderDef f in _folderDefs())
             Tree.Add(BuildFolder(f, byKey, placed));
         foreach (var it in items)
         {
@@ -293,16 +364,19 @@ public sealed class UnitTreeController : ObservableObject
     private static IEnumerable<UnitTreeItem>? Inside(UnitTreeItem node) => (node as UnitFolderNode)?.Children;
     private static string? FolderName(UnitTreeItem node) => (node as UnitFolderNode)?.Name;
 
-    private UnitFolderNode BuildFolder(UnitFolderDef def, Dictionary<string, object> byKey, HashSet<string> placed)
+    private UnitFolderNode BuildFolder(IFolderDef def, Dictionary<string, object> byKey, HashSet<string> placed)
     {
-        var node = new UnitFolderNode(def.Name);
-        foreach (var sub in def.Folders)
+        var node = Folder(def.Name);
+        node.Color = def.Color;
+        foreach (IFolderDef sub in def.SubFolders)
             node.Children.Add(BuildFolder(sub, byKey, placed));
-        foreach (var key in def.Items)
+        foreach (var key in def.Keys)
             if (byKey.TryGetValue(key, out var it) && placed.Add(key))
                 node.Children.Add(Leaf(it));
         return node;
     }
+
+    private UnitFolderNode Folder(string name) => new(name) { Owner = this };
 
     /// <summary>
     /// A leaf for a record, which writes the folders again whenever the
@@ -317,7 +391,7 @@ public sealed class UnitTreeController : ObservableObject
     /// A leaf left behind by a rebuild may still be listening; writing the
     /// folders from the tree as it is now is right whoever asks.
     /// </summary>
-    private UnitLeafNode Leaf(object item) => new(item, _displayOf, _keyOf, SyncToModel);
+    private UnitLeafNode Leaf(object item) => new(item, _displayOf, _keyOf, SyncToModel) { Owner = this };
 
     /// <summary>Write the tree's folder structure back into the pack's
     /// folder-def list (membership by unit key; root leaves stay implicit).</summary>
@@ -330,13 +404,15 @@ public sealed class UnitTreeController : ObservableObject
                 defs.Add(FolderToDef(fn));
     }
 
-    private UnitFolderDef FolderToDef(UnitFolderNode fn)
+    private IFolderDef FolderToDef(UnitFolderNode fn)
     {
-        var def = new UnitFolderDef { Name = fn.Name };
+        var def = _newDef();
+        def.Name = fn.Name;
+        def.Color = fn.Color;
         foreach (var c in fn.Children)
         {
-            if (c is UnitFolderNode sub) def.Folders.Add(FolderToDef(sub));
-            else if (c is UnitLeafNode leaf) def.Items.Add(_keyOf(leaf.Item));
+            if (c is UnitFolderNode sub) def.SubFolders.Add(FolderToDef(sub));
+            else if (c is UnitLeafNode leaf) def.Keys.Add(_keyOf(leaf.Item));
         }
         return def;
     }
@@ -346,6 +422,7 @@ public sealed class UnitTreeController : ObservableObject
     public void Sort()
     {
         SortLevel(Tree);
+        Retint();
     }
 
     private void SortLevel(ObservableCollection<UnitTreeItem> level)
@@ -355,47 +432,110 @@ public sealed class UnitTreeController : ObservableObject
             .ThenBy(i => i is UnitFolderNode f ? f.Name : ((UnitLeafNode)i).DisplayText,
                     StringComparer.OrdinalIgnoreCase)
             .ToList();
+        // Only when the order is not already this one: clearing a level takes its rows out of the control, and the
+        // one picked with them.
+        if (sorted.SequenceEqual(level))
+        {
+            foreach (var i in sorted)
+                if (i is UnitFolderNode fn) SortLevel(fn.Children);
+            return;
+        }
         level.Clear();
         foreach (var i in sorted) level.Add(i);
         foreach (var i in sorted)
             if (i is UnitFolderNode fn) SortLevel(fn.Children);
     }
 
+    /// <summary>Every row's colour from the folders it is in (2.0.0): a coloured folder's own row its colour, the rows in it
+    /// the same a level fainter, and so down; a coloured folder inside another starts its own.</summary>
+    private void Retint()
+    {
+        void Walk(IEnumerable<UnitTreeItem> level, string? color, int depth)
+        {
+            foreach (var item in level)
+            {
+                if (item is UnitFolderNode { Color: { } own } folder)
+                {
+                    folder.Tint(own, 0, color, depth - 1);
+                    Walk(folder.Children, own, 1);
+                }
+                else
+                {
+                    item.Tint(color, depth, color, depth - 1);
+                    if (item is UnitFolderNode plain) Walk(plain.Children, color, depth + 1);
+                }
+            }
+        }
+        Walk(Tree, null, 0);
+    }
+
+    /// <summary>A folder's colour, or none (null): its row and the rows under it, and the pack's folders written.</summary>
+    public void SetColor(UnitFolderNode folder, string? color)
+    {
+        _checkpoint();
+        folder.Color = color;
+        Retint();
+        SyncToModel();
+    }
+
     /// <summary>What a new folder is called - in the pack's own language,
     /// which the editor's owner sets (<see cref="MainViewModel.NewName"/>).</summary>
     public Func<string> NewFolderName { get; set; } = () => Loc.T("common.newFolder");
 
-    public void AddFolder()
+    /// <summary>The bar's new folder: at the top of the list, whatever is picked.</summary>
+    public void AddFolder() => MakeFolder(Tree);
+
+    /// <summary>A folder's own new folder: inside it.</summary>
+    public void AddFolderInto(UnitFolderNode parent) => MakeFolder(parent.Children);
+
+    private void MakeFolder(ObservableCollection<UnitTreeItem> into)
     {
-        var folder = new UnitFolderNode(NewFolderName());
-        if (Selected is UnitFolderNode target)
-        {
-            target.Children.Insert(0, folder);
-            target.IsExpanded = true;
-        }
-        else Tree.Add(folder);
+        _checkpoint();
+        var folder = Folder(NewFolderName());
+        into.Add(folder);
         Sort();
         SyncToModel();
         Selected = folder;
+        Show(folder);
     }
 
-    /// <summary>Where a new / duplicated / pasted unit lands: the selected
-    /// folder, the folder holding the selected leaf, else the root.</summary>
+    private UnitFolderNode? _into;
+    private UnitLeafNode? _beside;
+
+    /// <summary>A folder's own "+": the record <paramref name="add"/> makes goes into <paramref name="folder"/>.</summary>
+    public void AddInto(UnitFolderNode folder, Action add)
+    {
+        _into = folder;
+        try { add(); }
+        finally { _into = null; }
+    }
+
+    /// <summary>While the result is held, a record made goes beside <paramref name="original"/>, in its folder: a
+    /// duplicate's place.</summary>
+    public IDisposable Beside(object? original)
+    {
+        _beside = original == null ? null : FindLeaf(original);
+        return new Undo(() => _beside = null);
+    }
+
+    private sealed class Undo : IDisposable
+    {
+        private Action? _then;
+        public Undo(Action then) => _then = then;
+        public void Dispose() { _then?.Invoke(); _then = null; }
+    }
+
+    /// <summary>Where a new / duplicated / pasted unit lands: a folder's own "+"'s folder; beside the original of a
+    /// duplicate; else the top of the list. Never the picked row's folder: that put it wherever the author had last
+    /// clicked, out of sight.</summary>
     private ObservableCollection<UnitTreeItem> DropTarget()
     {
-        switch (Selected)
-        {
-            case UnitFolderNode f:
-                f.IsExpanded = true;
-                return f.Children;
-            case UnitLeafNode l:
-                return ParentChildren(l) ?? Tree;
-            default:
-                return Tree;
-        }
+        if (_into != null && (Tree.Contains(_into) || ParentChildren(_into) != null)) return _into.Children;
+        if (_beside != null && ParentChildren(_beside) is { } with) return with;
+        return Tree;
     }
 
-    /// <summary>Insert a just-added unit at the selection and select it.
+    /// <summary>Insert a just-added unit where it goes, pick it and show it.
     /// NOT a Build() — the new unit isn't in the folder defs yet, so a
     /// rebuild would always bounce it to the root.</summary>
     public void PlaceNew(object itemVm)
@@ -405,11 +545,30 @@ public sealed class UnitTreeController : ObservableObject
         Sort();
         SyncToModel();
         Selected = leaf;
+        Show(leaf);
         Made?.Invoke(itemVm);
     }
 
     /// <summary>A record was just made and picked (see <see cref="MainViewModel.RecordMade"/>).</summary>
     public Action<object>? Made { get; set; }
+
+    /// <summary>Asked of the view: bring this row into sight (its folders are open by then).</summary>
+    public event Action<UnitTreeItem>? ShowRequested;
+
+    /// <summary>A row put where the author sees it: the folders it is in opened, the search let go of when it hides
+    /// the row, and the view asked to scroll to it.</summary>
+    public void Show(UnitTreeItem node)
+    {
+        // The search first: letting go of it puts back the folds it had opened, which could close this row's. Its
+        // words and the filters' choices both go when they hide the new row.
+        if (Filter.HasFilter)
+        {
+            Filter.Reapply();
+            if (!node.IsFilteredIn) Filter.Clear();
+        }
+        TreePlace.OpenTo<UnitTreeItem>(Tree, node, Inside, folder => folder.IsExpanded = true);
+        ShowRequested?.Invoke(node);
+    }
 
     public UnitLeafNode? FindLeaf(object itemVm) => FindLeafIn(Tree, itemVm);
 
@@ -440,6 +599,7 @@ public sealed class UnitTreeController : ObservableObject
     public bool RemoveSelectedFolderLiftChildren()
     {
         if (Selected is not UnitFolderNode folder) return false;
+        _checkpoint();
         var parent = ParentChildren(folder) ?? Tree;
         int idx = parent.IndexOf(folder);
         parent.Remove(folder);

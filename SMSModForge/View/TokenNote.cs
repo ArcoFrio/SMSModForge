@@ -36,6 +36,24 @@ public static class TokenNote
     public static string GetNote(DependencyObject o) => (string)o.GetValue(NoteProperty);
     private static void SetNote(DependencyObject o, string value) => o.SetValue(NoteProperty, value);
 
+    /// <summary>
+    /// What the box does while it is empty, said in it (2.0.0, Arco's visual round: a navigator button's
+    /// "Music (optional)" looked like nothing would play - "say that as the default choice instead of an empty
+    /// box"). Drawn where the words would start, as the box's choice; gone the moment anything is typed. A blank
+    /// means a default the editor does not write into the pack (as the button sound's note says), so the box stays
+    /// empty and the pack stays as it was.
+    /// </summary>
+    public static readonly DependencyProperty WhenEmptyProperty =
+        DependencyProperty.RegisterAttached("WhenEmpty", typeof(string), typeof(TokenNote), new PropertyMetadata("", OnWhenEmpty));
+
+    public static string GetWhenEmpty(DependencyObject o) => (string)o.GetValue(WhenEmptyProperty);
+    public static void SetWhenEmpty(DependencyObject o, string value) => o.SetValue(WhenEmptyProperty, value);
+
+    private static void OnWhenEmpty(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    {
+        if (d is ComboBox box) Update(box);
+    }
+
     private static readonly DependencyProperty AdornerProperty =
         DependencyProperty.RegisterAttached("Adorner", typeof(NoteAdorner), typeof(TokenNote), new PropertyMetadata(null));
 
@@ -105,7 +123,7 @@ public static class TokenNote
     internal static string Readable(ComboBox box, string text)
     {
         text = text.Trim();
-        if (text.Length == 0) return "";
+        if (text.Length == 0) return GetWhenEmpty(box) ?? "";
         foreach (var item in box.Items)
             if (item is NavigatorTargetOption o && string.Equals(o.Token, text, StringComparison.Ordinal))
                 return Shorten(o.DisplayLabel, o.Token);
@@ -167,7 +185,9 @@ public static class TokenNote
                 MaxTextWidth = room, MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis,
             };
             double width = Math.Min(text.WidthIncludingTrailingWhitespace, room);
-            var at = new Point(right - width, area.Top + (area.Height - text.Height) / 2);
+            // An empty box's note is its choice, where its words would be; a held word's note sits at the right.
+            double left = words.Text.Length == 0 ? wordsEnd + 2 : right - width;
+            var at = new Point(left, area.Top + (area.Height - text.Height) / 2);
             dc.DrawText(text, at);
             Drawn = new Rect(at, new Size(width, text.Height));
         }

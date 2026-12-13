@@ -44,6 +44,14 @@ internal sealed class GpuTexture : IDisposable
         return new GpuTexture(texture, read, write, w, h, format);
     }
 
+    /// <summary>A <paramref name="w"/> x <paramref name="h"/> picture the card draws into (<paramref name="target"/>), read after.</summary>
+    public static GpuTexture CreateTarget(GpuDevice gpu, int w, int h, Format format, out ID3D11RenderTargetView target)
+    {
+        var texture = gpu.NewTexture(new Texture2DDescription(format, (uint)w, (uint)h, 1, 1, BindFlags.ShaderResource | BindFlags.RenderTarget));
+        target = gpu.Device.CreateRenderTargetView(texture);
+        return new GpuTexture(texture, gpu.Device.CreateShaderResourceView(texture), null, w, h, format);
+    }
+
     /// <summary>Replace the whole picture (rows from the top, tightly packed).</summary>
     public void Upload<T>(GpuDevice gpu, ReadOnlySpan<T> data) where T : unmanaged
     {

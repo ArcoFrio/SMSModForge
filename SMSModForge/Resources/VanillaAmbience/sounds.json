@@ -1,0 +1,72 @@
+{
+ "beach": {
+  "clip": "soundjay_beach_main-01",
+  "file": "beach.ogg",
+  "length": 168.045715,
+  "volume": 0.4,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "listenerDistance": 10.00201
+ },
+ "rainOutside": {
+  "clip": "Light Rain",
+  "file": "rainOutside.ogg",
+  "length": 130.848434,
+  "volume": 0.13,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "listenerDistance": 12.5290174
+ },
+ "rainInside": {
+  "clip": "heavy-rain-on-window",
+  "file": "rainInside.ogg",
+  "length": 15.0726528,
+  "volume": 0.1,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "listenerDistance": 12.5290174
+ },
+ "snowOutside": {
+  "clip": "Wind Loop NEW",
+  "file": "snowOutside.ogg",
+  "length": 14.1176414,
+  "volume": 0.06,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "listenerDistance": 12.5290174
+ },
+ "snowInside": {
+  "clip": "Wind Loop NEW",
+  "file": "snowInside.ogg",
+  "length": 14.1176414,
+  "volume": 0.02,
+  "pitch": 1.0,
+  "loop": true,
+  "group": "Master",
+  "spatialBlend": 0.0,
+  "rolloff": "Logarithmic",
+  "minDistance": 1.0,
+  "maxDistance": 500.0,
+  "listenerDistance": 12.5290174
+ }
+}

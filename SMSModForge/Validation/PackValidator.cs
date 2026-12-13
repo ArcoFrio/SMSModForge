@@ -107,10 +107,13 @@ public static class PackValidator
     /// hear about. Pass <paramref name="includeIgnored"/> to get the lot, which
     /// is how the editor offers to un-ignore something.
     /// </summary>
+    /// <param name="saved">The pack as written for saving, when the caller has just made it (a save): the checks that
+    /// read the pack as saved use it rather than writing the pack out again. It must be what
+    /// <see cref="PackRepository.SerializeAsSaved"/> gives for the pack now.</param>
     public static List<ValidationIssue> Validate(ModPack pack, string packRoot,
-                                                 bool includeIgnored = false)
+                                                 bool includeIgnored = false, string? saved = null)
     {
-        var all = Collect(pack, packRoot);
+        var all = Collect(pack, packRoot, saved);
         if (pack.IgnoredIssues.Count == 0) return all;
 
         var ignored = new HashSet<string>(pack.IgnoredIssues, System.StringComparer.Ordinal);
@@ -398,6 +401,8 @@ public static class PackValidator
         // Button labels resolve the same syntax, live, every tick.
         foreach (var b in pack.MapButtons)
             Sweep(b.Label, $"mapButtons[{b.Target}].label");
+        foreach (var b in pack.GameMapButtons)
+            Sweep(b.Label, $"gameMapButtons[{b.Source}].label");
 
         foreach (var pl in pack.Places)
             for (int i = 0; i < pl.NavigatorButtons.Count; i++)
@@ -443,7 +448,7 @@ public static class PackValidator
     private static readonly HashSet<string> TargetsScenes = new(System.StringComparer.Ordinal)
     {
         NodeActionTypes.SetGameObjectActive, NodeActionTypes.ActivateScene,
-        NodeActionTypes.SetSprite, NodeActionTypes.SetComponentProperty,
+        NodeActionTypes.SetSprite, NodeActionTypes.SetComponentProperty, NodeActionTypes.Animate,
     };
 
     /// <summary>
@@ -457,7 +462,12 @@ public static class PackValidator
         foreach (var (a, _) in Services.PackWalk.Actions(pack))
             if (a.Type == NodeActionTypes.PlayEffect && a.Params.TryGetValue(Shared.Effects.EffectParam, out var k) && !string.IsNullOrWhiteSpace(k))
                 played.Add(k.Trim());
+        // A scene plays the one it shows with, and whatever plays an effect plays those it plays together with.
+        foreach (var scene in pack.Scenes) if (!string.IsNullOrWhiteSpace(scene.Effect)) played.Add(scene.Effect!.Trim());
+        var together = pack.Effects.Where(e => !string.IsNullOrEmpty(e.Together) && !e.ChangesGame && (e.PlayWhen != Shared.Effects.OnAction || played.Contains(e.Key)))
+                                   .Select(e => e.Together!).ToHashSet(System.StringComparer.Ordinal);
         var packVars = new HashSet<string>(pack.Variables.Select(v => v.Name), System.StringComparer.Ordinal);
+        var changed = new Dictionary<string, string>(System.StringComparer.Ordinal);
         foreach (var e in pack.Effects)
         {
             string where = $"effects[{e.Key}]";
@@ -469,7 +479,23 @@ public static class PackValidator
                 continue;
             }
             if (!string.IsNullOrWhiteSpace(e.Texture)) CheckFile(packRoot, e.Texture!, where + ".texture", issues);
-            if (e.ChangesGame && template.CanChangeGames) continue;   // the game plays it
+            if (e.ChangesGame && template.CanChangeGames)   // the game plays it
+            {
+                // One of the game's effects the game has not got (a path typed by hand, or from another version of the game):
+                // nothing changes. Not said when the editor has no list of them to look in.
+                if (template.IsGames && VanillaEffects.All.Count > 0 && VanillaEffects.Find(template.GamePath) == null)
+                    issues.Add(new(Severity.Warning, where, Loc.F("validation.effect.noGameEffect", "name", name, "path", template.GamePath), "effect.noGameEffect"));
+                // Two that change the same one: each sets what it sets over the other's, in the pack's order.
+                if (!changed.TryAdd(e.Template, name))
+                    issues.Add(new(Severity.Warning, where, Loc.F("validation.effect.changedTwice", "name", name, "other", changed[e.Template]), "effect.changedTwice"));
+                continue;
+            }
+            // One of the game's that is no template can only be changed where it is: nothing copies it.
+            if (template.IsGames)
+            {
+                issues.Add(new(Severity.Error, where, Loc.F("validation.effect.unknownTemplate", "name", name, "template", e.Template), "effect.unknownTemplate"));
+                continue;
+            }
             switch (e.PlayWhen)
             {
                 case Shared.Effects.WhenUnderTurnsOn when string.IsNullOrWhiteSpace(e.Under):
@@ -478,7 +504,7 @@ public static class PackValidator
                 case Shared.Effects.WhenTrue or Shared.Effects.WhileTrue when e.Conditions.Count == 0:
                     issues.Add(new(Severity.Warning, where + ".conditions", Loc.F("validation.effect.noConditions", "name", name), "effect.noConditions"));
                     break;
-                case Shared.Effects.OnAction when !played.Contains(e.Key):
+                case Shared.Effects.OnAction when !played.Contains(e.Key) && !(e.Together != null && together.Contains(e.Together)):
                     issues.Add(new(Severity.Info, where, Loc.F("validation.effect.neverPlayed", "name", name), "effect.neverPlayed"));
                     break;
             }
@@ -487,12 +513,57 @@ public static class PackValidator
         }
     }
 
+    /// <summary>
+    /// The pack's sets of actions (2.0.0): two of one name, one that would run itself - which the game leaves out, as
+    /// it would never end - one with nothing in it, and one nothing runs.
+    /// </summary>
+    private static void CheckActionSets(List<ValidationIssue> issues, ModPack pack)
+    {
+        if (pack.ActionSets.Count == 0) return;
+        static IEnumerable<string> RunBy(NodeActionDef? a)
+        {
+            if (a == null) yield break;
+            if (a.Type == NodeActionTypes.RunActionSet && a.Params.TryGetValue(Shared.ActionSets.SetParam, out var k) && !string.IsNullOrWhiteSpace(k))
+                yield return k.Trim();
+            foreach (var b in a.Branches ?? new List<DiceBranchDef>())
+                foreach (var inner in RunBy(b.Action)) yield return inner;
+        }
+
+        var run = Services.PackWalk.Actions(pack).SelectMany(h => RunBy(h.Action)).ToHashSet(System.StringComparer.Ordinal);
+        var calls = new Dictionary<string, List<string>>(System.StringComparer.Ordinal);
+        foreach (var set in pack.ActionSets)
+            if (!calls.TryAdd(set.Key, set.Actions.SelectMany(RunBy).ToList()))
+                issues.Add(new(Severity.Error, $"actionSets[{set.Key}]", Loc.F("validation.actionSet.duplicateKey", "key", set.Key), "actionSet.duplicateKey"));
+
+        // Whether running one comes back to it.
+        bool Reaches(string from, string to, HashSet<string> seen)
+            => calls.TryGetValue(from, out var next) && next.Any(n => n == to || (seen.Add(n) && Reaches(n, to, seen)));
+
+        foreach (var set in pack.ActionSets)
+        {
+            string where = $"actionSets[{set.Key}]";
+            string name = string.IsNullOrWhiteSpace(set.DisplayName) ? set.Key : set.DisplayName;
+            if (Reaches(set.Key, set.Key, new HashSet<string>(System.StringComparer.Ordinal)))
+                issues.Add(new(Severity.Error, where, Loc.F("validation.actionSet.runsItself", "name", name), "actionSet.runsItself"));
+            if (set.Actions.Count == 0)
+                issues.Add(new(Severity.Warning, where, Loc.F("validation.actionSet.empty", "name", name), "actionSet.empty"));
+            if (!run.Contains(set.Key))
+                issues.Add(new(Severity.Info, where, Loc.F("validation.actionSet.neverRun", "name", name), "actionSet.neverRun"));
+        }
+    }
+
     private static void CheckUnitReferences(List<ValidationIssue> issues, ModPack pack)
     {
         var effects = new HashSet<string>(pack.Effects.Select(e => e.Key), System.StringComparer.Ordinal);
+        // The ones that change the game's: the game plays those, an action does nothing with them.
+        var gamesChanged = new HashSet<string>(pack.Effects.Where(e => e.ChangesGame && Shared.Effects.Find(e.Template) is { CanChangeGames: true })
+            .Select(e => e.Key), System.StringComparer.Ordinal);
+
+        var sets = new HashSet<string>(pack.ActionSets.Select(s => s.Key), System.StringComparer.Ordinal);
+        var wallpapers = new HashSet<string>(pack.Wallpapers.Select(w => w.Key).Concat(GameWallpapers.All.Select(g => g.Source)), System.StringComparer.Ordinal);
 
         var sfx = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
-        foreach (var f in pack.Sfx) sfx.Add(f.Key);
+        foreach (var f in pack.Sfx) if (f.Changes == null) sfx.Add(f.Key);
         var scenes = new HashSet<string>(System.StringComparer.OrdinalIgnoreCase);
         foreach (var sc in pack.Scenes) scenes.Add(sc.Key);
 
@@ -517,12 +588,25 @@ public static class PackValidator
             issues.Add(new(Severity.Warning, where, Loc.F("validation.action.unknownScene", "name", value), code));
         }
 
+        // Select PC wallpaper and "PC wallpaper is" name one the same way (2.0.0).
+        void WallpaperRef(Dictionary<string, string> ps, string kind, string where)
+        {
+            if (ps.TryGetValue(Shared.PcWallpaper.SelectParam, out var which) && which == Shared.PcWallpaper.Players) return;
+            ps.TryGetValue(Shared.PcWallpaper.WallpaperParam, out var wallpaper);
+            if (string.IsNullOrWhiteSpace(wallpaper))
+                issues.Add(new(Severity.Warning, where, Loc.T("validation.noWallpaper"), kind + ".noWallpaper"));
+            else
+                Ref(wallpaper, wallpapers, "validation.unknownWallpaper", kind + ".unknownWallpaper", where);
+        }
+
         void Action(NodeActionDef a, string where)
         {
             if (a == null) return;
             string aw = $"{where}.{a.Type}";
 
-            // No check on SwitchMusic's music. It resolves ANY child of
+            if (a.Type == NodeActionTypes.SelectPcWallpaper) WallpaperRef(a.Params, "action", aw);
+
+            // No check on which track the Music action names. It resolves ANY child of
             // 12_AudioPlayer by name, and the game's own tracks live there
             // beside the pack's, so a name this pack does not declare is
             // ordinary authoring rather than a mistake. Warning on it flagged
@@ -538,8 +622,19 @@ public static class PackValidator
             {
                 if (string.IsNullOrWhiteSpace(effect))
                     issues.Add(new(Severity.Warning, aw, Loc.T("validation.action.noEffect"), "action.noEffect"));
+                else if (gamesChanged.Contains(effect.Trim()))
+                    issues.Add(new(Severity.Warning, aw, Loc.F("validation.action.effectIsGames", "name", effect), "action.effectIsGames"));
                 else
                     Ref(effect, effects, "validation.action.unknownEffect", "action.unknownEffect", aw);
+            }
+
+            if (a.Type == NodeActionTypes.RunActionSet)
+            {
+                a.Params.TryGetValue(Shared.ActionSets.SetParam, out var set);
+                if (string.IsNullOrWhiteSpace(set))
+                    issues.Add(new(Severity.Warning, aw, Loc.T("validation.action.noActionSet"), "action.noActionSet"));
+                else
+                    Ref(set, sets, "validation.action.unknownActionSet", "action.unknownActionSet", aw);
             }
 
             // Scene is a category on the targeting row rather than a type of
@@ -581,6 +676,20 @@ public static class PackValidator
                     Action(a.Branches[i].Action, $"{aw}.branch[{i}]");
         }
 
+        // "Another pack is installed": which is for nobody to know here, but none named, the pack itself, or an oldest
+        // version that is no version is wrong in any game.
+        void OtherPack(Dictionary<string, string> ps, string where)
+        {
+            ps.TryGetValue(Shared.InstalledPack.PackParam, out var id);
+            ps.TryGetValue(Shared.InstalledPack.VersionParam, out var oldest);
+            if (string.IsNullOrWhiteSpace(id))
+                issues.Add(new(Severity.Error, where, Loc.T("validation.condition.noPack"), "condition.noPack"));
+            else if (string.Equals(id.Trim(), pack.PackId, System.StringComparison.OrdinalIgnoreCase))
+                issues.Add(new(Severity.Warning, where, Loc.T("validation.condition.packIsThis"), "condition.packIsThis"));
+            if (!Deferred(oldest ?? "") && Shared.ForgeVersion.Parse(oldest!) == null)
+                issues.Add(new(Severity.Error, where, Loc.F("validation.condition.packVersion", "version", oldest!), "condition.packVersion"));
+        }
+
         foreach (var d in pack.Dialogues)
         {
             var mine = AuthorsOwn(d);
@@ -598,7 +707,11 @@ public static class PackValidator
         // A condition asking whether a scene is showing names it the same way
         // (1.9.0; before, nothing checked the scene a condition named at all).
         foreach (var (c, at) in Services.PackWalk.ConditionsAt(pack))
-            if (c.Type == NodeConditionTypes.GameObjectActive &&
+            if (c.Type == NodeConditionTypes.PcWallpaperIs)
+                WallpaperRef(c.Params, "condition", $"{at.Path}.{c.Type}");
+            else if (c.Type == NodeConditionTypes.PackInstalled)
+                OtherPack(c.Params, $"{at.Path}.{c.Type}");
+            else if (c.Type == NodeConditionTypes.GameObjectActive &&
                 c.Params.TryGetValue("kind", out var ckind) &&
                 string.Equals(ckind, "Scene", System.StringComparison.OrdinalIgnoreCase) &&
                 c.Params.TryGetValue("target", out var cscene))
@@ -613,6 +726,9 @@ public static class PackValidator
                 for (int i = 0; i < r.Branches[b].Actions.Count; i++)
                     Action(r.Branches[b].Actions[i], $"{rw}.branches[{b}].actions[{i}]");
         }
+
+        foreach (var set in pack.ActionSets)
+            for (int i = 0; i < set.Actions.Count; i++) Action(set.Actions[i], $"actionSets[{set.Key}].actions[{i}]");
 
         // Level hooks run the same action vocabulary on a place's edges.
         foreach (var pl in pack.Places)
@@ -633,7 +749,7 @@ public static class PackValidator
         => pack.IgnoredIssues.Contains(issue.Key) ||
            (issue.Code.Length > 0 && pack.IgnoredIssues.Contains(issue.Code));
 
-    private static List<ValidationIssue> Collect(ModPack pack, string packRoot)
+    private static List<ValidationIssue> Collect(ModPack pack, string packRoot, string? saved = null)
     {
         var issues = new List<ValidationIssue>();
 
@@ -651,11 +767,11 @@ public static class PackValidator
         CheckEffects(issues, pack, packRoot);
         // One writing-out of the pack, and one reading of each translation, for
         // the checks below: each made its own, three of each per Validate (1.9.0).
-        var saved = new SavedPack(pack);
-        try { TranslationValidation.Check(issues, pack, packRoot, saved); }
+        var savedPack = new SavedPack(pack, saved);
+        try { TranslationValidation.Check(issues, pack, packRoot, savedPack); }
         catch (System.Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* a file that will not open is not a problem in the pack */ }
         // The game's characters named in the pack's own words (1.9.0).
-        NameMentions.Check(issues, pack, saved);
+        NameMentions.Check(issues, pack, savedPack);
         // Changes to the game's own scenes (1.9.0).
         GameSceneChecks.Check(issues, pack);
         // The places' lights (1.10.0).
@@ -930,7 +1046,37 @@ public static class PackValidator
             else if (WorldMapDistricts.FindByGoName(mb.District) == null)
                 issues.Add(new(Severity.Warning, $"{mWhere}.district",
                     Loc.F("validation.map.unknownDistrict", "district", mb.District), "map.unknownDistrict"));
+            if (!string.IsNullOrWhiteSpace(mb.Picture)) CheckFile(packRoot, mb.Picture, $"{mWhere}.picture", issues);
         }
+
+        // ── The game's own map buttons, changed ───────────────────
+        var changedButtons = new HashSet<string>();
+        foreach (var gb in pack.GameMapButtons)
+        {
+            var gWhere = $"gameMapButtons[{gb.Source}]";
+            if (Rendering.GameMapButtons.All.Count > 0 && Rendering.GameMapButtons.Find(gb.Source) == null)
+                issues.Add(new(Severity.Warning, gWhere,
+                    Loc.F("validation.map.unknownGameButton", "source", gb.Source), "map.unknownGameButton"));
+            if (!changedButtons.Add(gb.Source))
+                issues.Add(new(Severity.Warning, gWhere,
+                    Loc.F("validation.map.gameButtonTwice", "name", Rendering.GameMapButtons.Find(gb.Source)?.Words ?? gb.Source), "map.gameButtonTwice"));
+            if (!string.IsNullOrWhiteSpace(gb.Picture)) CheckFile(packRoot, gb.Picture, $"{gWhere}.picture", issues);
+            if (string.IsNullOrWhiteSpace(gb.Target)) continue;   // the game's
+            if (!PlaceTargetRef.TryParse(gb.Target, out var gref))
+                issues.Add(new(Severity.Error, $"{gWhere}.target",
+                    Loc.F("validation.map.targetMalformed", "target", gb.Target), "map.targetMalformed"));
+            else if (gref.Kind == PlaceTargetKind.Vanilla && VanillaPlaces.FindByGoName(gref.Key) == null)
+                issues.Add(new(Severity.Warning, $"{gWhere}.target",
+                    Loc.F("validation.unknownVanillaLevel", "level", gref.Key), "map.unknownVanillaLevel"));
+            else if (gref.Kind == PlaceTargetKind.Self && !placeKeysInPack.Contains(gref.Key))
+                issues.Add(new(Severity.Error, $"{gWhere}.target",
+                    Loc.F("validation.map.selfTargetMissing", "key", gref.Key), "map.selfTargetMissing"));
+        }
+
+        // ── The map's own pictures ────────────────────────────────
+        if (!string.IsNullOrWhiteSpace(pack.MapLook?.Picture)) CheckFile(packRoot, pack.MapLook!.Picture!, "mapLook.picture", issues);
+        foreach (var (part, picture) in pack.MapLook?.PartPictures ?? new Dictionary<string, string>())
+            if (!string.IsNullOrWhiteSpace(picture)) CheckFile(packRoot, picture, $"mapLook.partPictures[{part}]", issues);
 
         // ── Variables ─────────────────────────────────────────────
         var seenVarNames = new HashSet<string>();
@@ -1230,27 +1376,105 @@ public static class PackValidator
             }
         }
 
+        // The game's sounds it changes (2.0.0): one the game has not got changes nothing, and of two that change the same one
+        // each sets what it sets over the other's.
+        var soundChangedBy = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        foreach (var s in pack.Sfx)
+        {
+            if (s.Changes?.Trim() is not { } changes) continue;
+            string called = string.IsNullOrWhiteSpace(s.DisplayName) ? s.Key : s.DisplayName;
+            if (VanillaSounds.Recordings.Count > 0 && VanillaSounds.Find(changes) == null)
+                issues.Add(new(Severity.Warning, $"sfx[{s.Key}].changes", Loc.F("validation.sfx.noGameSound", "name", called, "sound", changes), "sfx.noGameSound"));
+            else if (!soundChangedBy.TryAdd(changes, called))
+                issues.Add(new(Severity.Warning, $"sfx[{s.Key}].changes", Loc.F("validation.sfx.changedTwice", "name", called, "other", soundChangedBy[changes], "sound", changes), "sfx.changedTwice"));
+            // An edited one's file is made as the pack is saved.
+            if (s.Edit == null) CheckOptionalFile(packRoot, s.AudioPath, $"sfx[{s.Key}].audioPath", issues);
+        }
+
         // Wallpaper images: one the game cannot find means no wallpaper and no
-        // button for it - the plugin skips it and says so only in its log. The
-        // sprite path first; the external one is what the plugin tries next.
+        // button for it - the plugin skips it and says so only in its log.
+        var wallpaperChangedBy = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        var wallpaperSounds = new HashSet<string>(pack.Sfx.Where(s => s.Changes == null).Select(s => s.Key).Concat(Rendering.VanillaUiLibrary.SoundNames), System.StringComparer.OrdinalIgnoreCase);
+        var wallpaperTracks = new HashSet<string>(pack.Music.Where(m => m.Changes == null).Select(m => m.Key).Concat(VanillaMusic.All), System.StringComparer.Ordinal);
         foreach (var w in pack.Wallpapers)
         {
-            string image = !string.IsNullOrWhiteSpace(w.SpritePath) ? w.SpritePath! : w.ExternalSpritePath ?? "";
+            string image = w.SpritePath ?? "";
+            string called = string.IsNullOrWhiteSpace(w.DisplayName) ? w.Key : w.DisplayName;
+            // One that changes the game's (2.0.0): a wallpaper the game has not got changes nothing, and of two that change
+            // the same one only the last the game builds is seen.
+            if (w.Changes is { } changes)
+            {
+                if (GameWallpapers.Find(changes) is not { } games)
+                    issues.Add(new(Severity.Warning, $"wallpapers[{w.Key}].changes",
+                                   Loc.F("validation.wallpaper.noGameWallpaper", "name", called, "wallpaper", changes), "wallpaper.noGameWallpaper"));
+                else if (wallpaperChangedBy.TryGetValue(changes, out var first))
+                    issues.Add(new(Severity.Warning, $"wallpapers[{w.Key}].changes",
+                                   Loc.F("validation.wallpaper.changedTwice", "name", called, "other", first, "wallpaper", games.Name), "wallpaper.changedTwice"));
+                else wallpaperChangedBy[changes] = called;
+            }
+            foreach (var (path, where) in w.Files())
+            {
+                if (where == "spritePath") continue;
+                CheckFile(packRoot, path ?? "", $"wallpapers[{w.Key}].{where}", issues);
+            }
+            WallpaperChecks.Add(issues, packRoot, w, called, wallpaperSounds, wallpaperTracks);
+            if (w.Changes != null)
+            {
+                if (string.IsNullOrWhiteSpace(image)) continue;   // it keeps the game's picture
+            }
             if (string.IsNullOrWhiteSpace(image))
                 issues.Add(new(Severity.Warning, $"wallpapers[{w.Key}].spritePath",
-                               Loc.F("validation.wallpaper.noImage", "name", string.IsNullOrWhiteSpace(w.DisplayName) ? w.Key : w.DisplayName),
+                               Loc.F("validation.wallpaper.noImage", "name", called),
                                "wallpaper.noImage"));
             else
                 CheckFile(packRoot, image, $"wallpapers[{w.Key}].spritePath", issues);
         }
 
+        // A track that plays in place of one of the game's (2026-12-08): a name the game does not have
+        // replaces nothing, and of two tracks replacing the same one only the last the game builds is heard.
+        var replacedBy = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        foreach (var m in pack.Music)
+        {
+            if (string.IsNullOrEmpty(m.Replaces)) continue;
+            string name = string.IsNullOrWhiteSpace(m.DisplayName) ? m.Key : m.DisplayName;
+            if (!VanillaMusic.All.Contains(m.Replaces, System.StringComparer.Ordinal))
+                issues.Add(new(Severity.Warning, $"music[{m.Key}].replaces",
+                               Loc.F("validation.music.replacesUnknown", "name", name, "track", m.Replaces), "music.replacesUnknown"));
+            else if (replacedBy.TryGetValue(m.Replaces, out var first))
+                issues.Add(new(Severity.Warning, $"music[{m.Key}].replaces",
+                               Loc.F("validation.music.replacesTwice", "name", name, "other", first, "track", m.Replaces),
+                               "music.replacesTwice"));
+            else replacedBy[m.Replaces] = name;
+        }
+
+        // The game's tracks it changes (2.0.0): one the game has not got changes nothing, one that another of the pack's
+        // plays in place of is heard as that one is set, and of two that change the same one what both set is the last's.
+        var trackChangedBy = new Dictionary<string, string>(System.StringComparer.Ordinal);
+        foreach (var m in pack.Music)
+        {
+            if (m.Changes?.Trim() is not { } track) continue;
+            string name = string.IsNullOrWhiteSpace(m.DisplayName) ? m.Key : m.DisplayName;
+            string where = $"music[{m.Key}].changes";
+            if (!VanillaMusic.All.Contains(track, System.StringComparer.Ordinal))
+                issues.Add(new(Severity.Warning, where, Loc.F("validation.music.noGameTrack", "name", name, "track", track), "music.noGameTrack"));
+            else if (replacedBy.TryGetValue(track, out var instead))
+                issues.Add(new(Severity.Warning, where, Loc.F("validation.music.changedAndReplaced", "name", name, "other", instead, "track", track), "music.changedAndReplaced"));
+            else if (!trackChangedBy.TryAdd(track, name))
+                issues.Add(new(Severity.Warning, where, Loc.F("validation.music.changedTwice", "name", name, "other", trackChangedBy[track], "track", track), "music.changedTwice"));
+        }
+
         // Wallpaper unlock conditions — the standard condition list, polled
         // per frame by the runtime's visibility tick.
         foreach (var w in pack.Wallpapers)
+        {
             for (int ui = 0; ui < w.UnlockConditions.Count; ui++)
                 ValidateNodeCondition(w.UnlockConditions[ui],
                                       $"wallpapers[{w.Key}].unlockConditions[{ui}]",
                                       packVarNames, issues);
+            for (int i = 0; i < w.Pictures.Count; i++)
+                for (int ci = 0; ci < w.Pictures[i].Conditions.Count; ci++)
+                    ValidateNodeCondition(w.Pictures[i].Conditions[ci], $"wallpapers[{w.Key}].pictures[{i}].conditions[{ci}]", packVarNames, issues);
+        }
 
         // Integration rules — the IF conditions plus every else-if branch.
         // These carry the Rule context, the one host where a Timer's interval
@@ -1266,7 +1490,39 @@ public static class PackValidator
                     ValidateNodeCondition(r.Branches[i].Conditions[ci],
                                           $"{rWhere}.branches[{i}].conditions[{ci}]", packVarNames,
                                           issues, ConditionContext.Rule);
+            // Its actions too (2.0.0): until then only a conversation's and a quest's were checked.
+            for (int ai = 0; ai < r.Actions.Count; ai++)
+                ValidateNodeAction(r.Actions[ai], $"{rWhere}.actions[{ai}]", packVarNames, actorKeysInPack, issues);
+            for (int i = 0; i < r.Branches.Count; i++)
+                for (int ai = 0; ai < r.Branches[i].Actions.Count; ai++)
+                    ValidateNodeAction(r.Branches[i].Actions[ai], $"{rWhere}.branches[{i}].actions[{ai}]",
+                                       packVarNames, actorKeysInPack, issues);
         }
+
+        foreach (var set in pack.ActionSets)
+            for (int ai = 0; ai < set.Actions.Count; ai++)
+                ValidateNodeAction(set.Actions[ai], $"actionSets[{set.Key}].actions[{ai}]", packVarNames, actorKeysInPack, issues);
+        CheckActionSets(issues, pack);
+        CameraChecks.Add(issues, pack);
+
+        // ...and what is done as a place is entered or left, and as a screen's objects are clicked.
+        foreach (var pl in pack.Places)
+            foreach (var (list, hooks) in new[] { ("onEnter", pl.OnEnter), ("onExit", pl.OnExit) })
+                for (int h = 0; h < hooks.Count; h++)
+                    for (int ai = 0; ai < hooks[h].Actions.Count; ai++)
+                        ValidateNodeAction(hooks[h].Actions[ai], $"places[{pl.Key}].{list}[{h}].actions[{ai}]",
+                                           packVarNames, actorKeysInPack, issues);
+        void Clicks(IEnumerable<UiNodeDef> nodes, string where)
+        {
+            foreach (var node in nodes)
+            {
+                string nw = $"{where}.nodes[{node.Name}]";
+                for (int ai = 0; ai < node.OnClick.Count; ai++)
+                    ValidateNodeAction(node.OnClick[ai], $"{nw}.onClick[{ai}]", packVarNames, actorKeysInPack, issues);
+                Clicks(node.Children, nw);
+            }
+        }
+        foreach (var ui in pack.Uis) Clicks(ui.Nodes, $"uis[{ui.Id}]");
 
         // A screen's "Opens when" list - which the game runs as a rule of its
         // own, so it is checked as one.
@@ -1376,7 +1632,8 @@ public static class PackValidator
     }
 
     /// <summary>A light the game cannot make (1.10.0): a free shape of fewer than three corners, which the plugin
-    /// leaves out, and a picture light whose picture is not in the pack, which lights nothing.</summary>
+    /// leaves out, and a picture light whose picture is not in the pack, which lights nothing. And the files of the
+    /// object itself.</summary>
     private static void CheckLights(ModPack pack, string packRoot, List<ValidationIssue> issues)
     {
         void Walk(IEnumerable<GameObjectDef> nodes, string where)
@@ -1395,6 +1652,18 @@ public static class PackValidator
                         else
                             CheckFile(packRoot, light.Picture, at + ".light.picture", issues);
                     }
+                }
+                // Its picture, its own mask, its blink (2.0.0): nothing said that one was not there. One of the game's has them
+                // only when the pack gives it one.
+                if (n.GivesPicture || n.AppliesOwnVisuals && !string.IsNullOrWhiteSpace(n.Sprite)) CheckFile(packRoot, n.Sprite, at + ".sprite", issues);
+                if ((n.GivesMovement || n.AppliesOwnVisuals) && n.MaskMeans is GameObjectDef.MaskLevel or GameObjectDef.MaskJiggle && !string.IsNullOrWhiteSpace(n.Mask))
+                    CheckFile(packRoot, n.Mask, at + ".mask", issues);
+                if (n.GivesBlink)
+                {
+                    CheckFile(packRoot, n.Blink!.Sprite, at + ".blink.sprite", issues);
+                    if (n.Blink.MaxWait < n.Blink.MinWait)
+                        issues.Add(new(Severity.Warning, at + ".blink",
+                            Loc.F("validation.npc.blinkWaitRange", "max", n.Blink.MaxWait, "min", n.Blink.MinWait), "npc.blinkWaitRange"));
                 }
                 // Its effect (1.10.0): a template this ModForge has, a picture that is there.
                 if (n.Effect is { } effect)
@@ -1502,6 +1771,7 @@ public static class PackValidator
             if (a == null) return;
             var aw = $"{where}.{a.Type}";
             CheckParams(a.Params, ActionSchemas.For(a.Type), aw);
+            for (int i = 0; i < a.OnlyIf.Count; i++) WalkCondition(a.OnlyIf[i], $"{aw}.onlyIf[{i}]");
             if (a.Branches != null)
                 for (int i = 0; i < a.Branches.Count; i++)
                     WalkAction(a.Branches[i].Action, $"{aw}.branch[{i}]");
@@ -1542,9 +1812,18 @@ public static class PackValidator
             }
         }
 
+        foreach (var set in pack.ActionSets)
+            for (int i = 0; i < set.Actions.Count; i++)
+                WalkAction(set.Actions[i], $"actionSets[{set.Key}].actions[{i}]");
+
         foreach (var w in pack.Wallpapers)
+        {
             for (int wi = 0; wi < w.UnlockConditions.Count; wi++)
                 WalkCondition(w.UnlockConditions[wi], $"wallpapers[{w.Key}].unlockConditions[{wi}]");
+            for (int i = 0; i < w.Pictures.Count; i++)
+                for (int ci = 0; ci < w.Pictures[i].Conditions.Count; ci++)
+                    WalkCondition(w.Pictures[i].Conditions[ci], $"wallpapers[{w.Key}].pictures[{i}].conditions[{ci}]");
+        }
     }
 
     /// <summary>
@@ -1712,21 +1991,29 @@ public static class PackValidator
                 // The runtime treats a comparison it does not know as not met.
                 string how = c.Params.TryGetValue("comparison", out var cmp) && !string.IsNullOrEmpty(cmp) ? cmp : "equals";
                 c.Params.TryGetValue("value", out var value);
-                if (System.Array.IndexOf(ListComparisons, how) < 0)
+                c.Params.TryGetValue("valueTo", out var valueTo);
+                bool between = how == Shared.VarChange.Between;
+                if (System.Array.IndexOf(VariableMerge.Comparisons, how) < 0)
                     issues.Add(new(Severity.Error, cWhere,
-                        Loc.F("validation.condition.unknownComparison", "comparison", how, "options", string.Join(", ", ListComparisons)),
+                        Loc.F("validation.condition.unknownComparison", "comparison", how, "options", string.Join(", ", VariableMerge.Comparisons)),
                         "condition.unknownComparison"));
+                // Between needs one end at least, and an end is a number (2.0.0).
+                else if (between && string.IsNullOrWhiteSpace(value) && string.IsNullOrWhiteSpace(valueTo))
+                    issues.Add(new(Severity.Warning, cWhere, Loc.T("validation.condition.valueMissing"), "condition.paramValueMissing"));
+                else if (between && (VariableChecks.NotANumber(value) ?? VariableChecks.NotANumber(valueTo)) is { } odd)
+                    issues.Add(new(Severity.Warning, cWhere, Loc.F("validation.condition.betweenNotNumber", "value", odd), "condition.betweenNotNumber"));
                 // Equal to nothing is a fair question of a text; more or less
                 // than nothing is not.
-                else if (how != "equals" && string.IsNullOrWhiteSpace(value))
+                else if (!between && how != "equals" && string.IsNullOrWhiteSpace(value))
                     issues.Add(new(Severity.Warning, cWhere, Loc.T("validation.condition.valueMissing"), "condition.paramValueMissing"));
 
                 // A $name in the value reads a variable as well, from the store
                 // valueSource names - through the runtime's own parser.
-                if (!string.IsNullOrEmpty(value) && !IsTemplated(value))
+                foreach (var said in new[] { value, between ? valueTo : null })
                 {
+                    if (string.IsNullOrEmpty(said) || IsTemplated(said)) continue;
                     bool valueVanilla = IsVanilla("valueSource");
-                    SMSModForge.Shared.VarText.Resolve(value, read => { Known(read, valueVanilla); return ""; });
+                    SMSModForge.Shared.VarText.Resolve(said, read => { Known(read, valueVanilla); return ""; });
                 }
                 break;
             }
@@ -1913,6 +2200,9 @@ public static class PackValidator
         // purpose and must not read as a typo here.
         if (a.Type == NodeActionTypes.VanillaStep) return;
 
+        for (int i = 0; i < a.OnlyIf.Count; i++)
+            ValidateNodeCondition(a.OnlyIf[i], $"{aWhere}.onlyIf[{i}]", packVarNames, issues, ConditionContext.OneShot);
+
         if (System.Array.IndexOf(NodeActionTypes.All, a.Type) < 0)
         {
             issues.Add(new(Severity.Error, aWhere, Loc.F("validation.action.unknownType", "type", a.Type), "action.unknownType"));
@@ -1954,6 +2244,7 @@ public static class PackValidator
                 }
             case NodeActionTypes.SetVariable:
             case NodeActionTypes.IncrementVariable:
+            case NodeActionTypes.ChangeVariable:
                 bool varVanilla = a.Params.TryGetValue("source", out var aSrc) &&
                                   string.Equals(aSrc, "vanilla", System.StringComparison.OrdinalIgnoreCase);
                 if (!a.Params.TryGetValue("name", out var n) || string.IsNullOrWhiteSpace(n))
@@ -1989,11 +2280,25 @@ public static class PackValidator
                     issues.Add(new(Severity.Error, aWhere, Loc.T("validation.param.targetMissing"), "action.paramTargetMissing"));
                 if (!a.Params.ContainsKey("active")) issues.Add(new(Severity.Warning, aWhere, Loc.T("validation.param.activeMissing"), "action.paramActiveMissing"));
                 break;
+            case NodeActionTypes.Animate:
+                string whom = a.Params.TryGetValue("target", out var it) ? it : a.Params.TryGetValue("path", out var older) ? older : "";
+                if (string.IsNullOrWhiteSpace(whom))
+                    issues.Add(new(Severity.Error, aWhere, Loc.T("validation.param.targetMissing"), "action.paramTargetMissing"));
+                else if (a.Params.TryGetValue("kind", out var kind) && kind == Shared.ObjectMoves.CharacterKind
+                         && !IsTemplated(whom) && !VariableValues.IsBuilt(whom) && !actorKeysInPack.Contains(whom))
+                    issues.Add(new(Severity.Warning, aWhere, Loc.F("validation.action.unknownActor", "actor", whom), "action.unknownActor"));
+                if (a.Params.TryGetValue(Shared.ObjectMoves.MoveParam, out var anim) && anim is Shared.ObjectMoves.Tint or Shared.ObjectMoves.Flash
+                    && a.Params.TryGetValue(Shared.ObjectMoves.ColorParam, out var colour) && !string.IsNullOrWhiteSpace(colour)
+                    && !VariableValues.IsBuilt(colour) && !Shared.ObjectMoves.Colour(colour, out _, out _, out _))
+                    issues.Add(new(Severity.Warning, aWhere, Loc.F("validation.action.notAColour", "value", colour), "action.notAColour"));
+                break;
             case NodeActionTypes.EmitSignal:
                 if (!a.Params.ContainsKey("signal")) issues.Add(new(Severity.Error, aWhere, Loc.T("validation.param.signalMissing"), "action.paramSignalMissing"));
                 break;
-            case NodeActionTypes.SwitchMusic:
-                if (!a.Params.ContainsKey("music")) issues.Add(new(Severity.Error, aWhere, Loc.T("validation.param.musicMissing"), "action.paramMusicMissing"));
+            case NodeActionTypes.Music:
+                if ((!a.Params.TryGetValue(Shared.MusicDo.DoParam, out var does) || does == Shared.MusicDo.Switch)
+                    && (!a.Params.TryGetValue(Shared.MusicDo.TrackParam, out var track) || string.IsNullOrWhiteSpace(track)))
+                    issues.Add(new(Severity.Error, aWhere, Loc.T("validation.action.musicNoTrack"), "action.paramMusicMissing"));
                 break;
             case NodeActionTypes.Wait:
                 if (!a.Params.TryGetValue("seconds", out var s) ||

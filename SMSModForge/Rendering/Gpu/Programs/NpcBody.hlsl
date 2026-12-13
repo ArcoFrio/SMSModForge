@@ -23,14 +23,27 @@ cbuffer NpcBuf : register(b2)
     float NpcWidth;
     float NpcHeight;
     float Share;         // 1 / (Zoom * Zoom)
-    uint Unused1;
+    uint StripCount;     // the strips past its art's edges where it is drawn too (after 1.10.1, Shared/PastTheEdgeRule)
     float4 Tint;         // the vertex colour: linear rgb, alpha
 };
 Texture2D<float4> Art : register(t0);          // linear rgb (the game's decode), alpha; rows from the bottom
 Texture2D<float4> Mask : register(t1);         // as stored; rows from the bottom
 Texture2D<float4> Background : register(t2);   // the room the fake GI reads, linear; rows from the bottom
 Texture2D<float4> Light : register(t3);        // the room layer's light texture, rgb; rows from the bottom
+StructuredBuffer<float4> Strips : register(t4);   // u0, v0, u1, v1 each
 RWStructuredBuffer<float4> Body : register(u0);   // FrameSize^2, rows from the top
+
+// On the NPC's art, or in one of its strips past the edges (EdgeStrips.DrawsUv).
+bool Draws(float u, float v)
+{
+    if (u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f) return true;
+    for (uint i = 0; i < StripCount; i++)
+    {
+        float4 r = Strips[i];
+        if (u >= r.x && u < r.z && v >= r.y && v < r.w) return true;
+    }
+    return false;
+}
 
 #define N 512
 
@@ -97,7 +110,7 @@ void Main(uint3 id : SV_DispatchThreadID)
         precise float sxc = (float)(Left + x) + ((float)subX + 0.5f) / (float)Zoom;
         precise float u = (sxc - NpcLeft) / NpcWidth;
         precise float v = (syc - NpcBottom) / NpcHeight;
-        if (!(u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f)) continue;   // off the NPC's quad: nothing drawn
+        if (!Draws(u, v)) continue;   // off the NPC's quad and its strips: nothing drawn
         sum += Shade(u, v, sxc, syc);
     }
     Body[(uint)(y * N + x)] = sum * Share;

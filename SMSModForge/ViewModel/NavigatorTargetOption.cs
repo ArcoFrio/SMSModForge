@@ -18,13 +18,18 @@
 /// <c>BustNameOptions</c> / <c>RoomTalkOptions</c> / <c>AllTargetOptions</c>
 /// combos in MainWindow.xaml.
 /// </summary>
-public sealed record NavigatorTargetOption(string Token, string DisplayLabel) : ISearchText
+public sealed record NavigatorTargetOption(string Token, string DisplayLabel, string? Name = null) : ISearchText
 {
     public override string ToString() => Token;
 
-    /// <summary>Both halves: the label is what the list shows and so what a
-    /// person types, and the token is what the box shows once one is chosen.</summary>
-    public string SearchText => Token + "\n" + DisplayLabel;
+    /// <summary>What a box that shows names (<c>TextSearch.TextPath="BoxText"</c>) says once this is chosen: the
+    /// <see cref="Name"/> where there is one - a level's place, 2.0.0 - else the token as before.</summary>
+    public string BoxText => Name ?? Token;
+
+    /// <summary>Every half: the label is what the list shows and so what a
+    /// person types, and the token - or the name, where a box shows that - is
+    /// what the box shows once one is chosen.</summary>
+    public string SearchText => Name == null ? Token + "\n" + DisplayLabel : Token + "\n" + DisplayLabel + "\n" + Name;
 }
 
 /// <summary>

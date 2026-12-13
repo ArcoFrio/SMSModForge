@@ -34,7 +34,7 @@ public class TranslationKeyUseTests
         RegexOptions.Singleline | RegexOptions.Compiled);
 
     private static readonly Regex StaticSource = new(@"ItemsSource=""\{x:Static vm:(?<type>\w+)\.(?<member>\w+)\}""", RegexOptions.Compiled);
-    private static readonly Regex BindingSource = new(@"ItemsSource=""\{Binding (?<path>\w+)\}""", RegexOptions.Compiled);
+    private static readonly Regex BindingSource = new(@"ItemsSource=""\{Binding (DataContext\.)?(?<path>\w+)[,}]", RegexOptions.Compiled);
 
     /// <summary>
     /// Lists a dropdown binds to by name on the row it sits on, which change
@@ -43,6 +43,10 @@ public class TranslationKeyUseTests
     private static readonly Dictionary<string, IEnumerable<string>> RowLists = new()
     {
         ["Categories"] = NodeActionViewModel.SetActiveCategories.Concat(NodeActionViewModel.SetSpriteCategories),
+        // The Type lists, in words since 2.0.0, and what their families' entries stand for.
+        ["ActionTypesGrouped"] = MainViewModel.ActionTypeEntries,
+        ["AvailableTypesGrouped"] = NodeConditionViewModel.EveryEntry,
+        ["FamilyMembers"] = TypeFamilies.Actions.Concat(TypeFamilies.Conditions).SelectMany(f => f.Members),
     };
 
     /// <summary>Every (field, stored value) a dropdown shows through the
@@ -82,7 +86,7 @@ public class TranslationKeyUseTests
 
         foreach (var (kind, byType) in new[] { ("action", ActionSchemas.ByType), ("condition", ConditionSchemas.ByType) })
             foreach (var (type, schemas) in byType)
-                foreach (var p in schemas.Where(p => p.Type == ParamType.Choice))
+                foreach (var p in schemas.Where(p => p.Type is ParamType.Choice or ParamType.Ticks))
                     foreach (string o in p.FixedOptions)
                         list.Add((p.Key, o, kind + " " + type + "." + p.Key));
         return list;
@@ -243,6 +247,10 @@ public class TranslationKeyUseTests
             used.Add(SMSModForge.Model.VanillaVariableHints.TextKeyOf(v.List, v.Name));
         foreach (var k in InputKeys.All) { used.Add(k.Name); used.Add(k.GroupKey); }
         foreach (string k in EffectViewModel.ComposedTextKeys()) used.Add(k);
+        foreach (string k in GameEffectList.ComposedTextKeys()) used.Add(k);
+        foreach (string k in GameSoundList.ComposedTextKeys()) used.Add(k);
+        foreach (string k in MainViewModel.ListFilterKeys()) used.Add(k);
+        foreach (string k in SMSModForge.View.Controls.RowTools.ComposedTextKeys()) used.Add(k);
         // A guide bullet's fold-out: its text's key with ".more" (1.10.0).
         foreach (var part in SMSModForge.Documentation.DocTopics.Parts)
             foreach (var topic in part.Topics)

@@ -69,9 +69,9 @@ public sealed class ControlMotionsTests
     }
 
     /// <summary>
-    /// A list row a person chooses takes its colour in - the theme's own brush back on it once done, so what stays is
-    /// what a contrast check reads - and a row chosen with nobody using it (a list scrolled, an undo going to it) is
-    /// simply coloured. Panels that replace each other (the mask studio and the tabs, Motion.Slide) slide across:
+    /// A list row a person chooses is marked as it is chosen: in Classic its ring draws itself round it, with nothing
+    /// under it; in EX it takes its colour in - the theme's own brush back on it once done, so what stays is what a
+    /// contrast check reads. A row chosen with nobody using it (a list scrolled, an undo going to it) is simply marked. Panels that replace each other (the mask studio and the tabs, Motion.Slide) slide across:
     /// Classic a third of the way while fading, EX the whole width without - measured from where each is drawn. The
     /// one going out is put away once gone, takes no clicks meanwhile, and their parent clips only while they move.
     /// </summary>
@@ -118,19 +118,38 @@ public sealed class ControlMotionsTests
                         var row = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(1);
                         Assert.True(row.Focus() && row.IsKeyboardFocusWithin, "the row could not take the keyboard");
                         var bd = Part<Border>(row, "bd");
-                        list.SelectedIndex = 1;
-                        double alpha = Over(T(90), () => (bd.Background as SolidColorBrush)?.Color.A ?? 255, lowest: true);
-                        WindowHarness.Wait(T(400));
+                        var ring = Part<SMSModForge.View.MarkerRing>(row, "ring");
                         var theme = (SolidColorBrush)Application.Current.Resources["Theme.Selection"];
-                        _out.WriteLine($"{look}: the chosen row's colour was seen at {alpha:0} of 255 on its way in");
-                        Assert.True(alpha < 200, "the row's colour did not come in");
-                        Assert.Equal(DependencyProperty.UnsetValue, bd.ReadLocalValue(Border.BackgroundProperty));
-                        Assert.Equal(theme.Color, ((SolidColorBrush)bd.Background).Color);
-                        // Control: a row chosen while nobody uses it is simply coloured.
                         var other = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(2);
-                        var otherBd = Part<Border>(other, "bd");
-                        list.SelectedIndex = 2;
-                        Assert.Equal(255, Over(T(90), () => (otherBd.Background as SolidColorBrush)?.Color.A ?? 255, lowest: true), 0);
+                        list.SelectedIndex = 1;
+                        if (!ThemeManager.Current.IsEx)
+                        {
+                            // Classic: the ring draws itself round the row, and is all that marks it (2.0.0, the finish
+                            // review: a fill under the ring made it an ordinary selection).
+                            double drawn = Over(T(90), () => ring.Drawn, lowest: true);
+                            WindowHarness.Wait(T(400));
+                            _out.WriteLine($"{look}: the chosen row's ring was seen {drawn:0.00} drawn on its way in");
+                            Assert.True(drawn < 0.8, "the ring did not draw itself in");
+                            Assert.Equal(1, ring.Drawn, 3);
+                            Assert.NotEqual(theme.Color, (bd.Background as SolidColorBrush)?.Color);
+                            // Control: a row chosen while nobody uses it is simply circled.
+                            var otherRing = Part<SMSModForge.View.MarkerRing>(other, "ring");
+                            list.SelectedIndex = 2;
+                            Assert.Equal(1, Over(T(90), () => otherRing.Drawn, lowest: true), 3);
+                        }
+                        else
+                        {
+                            double alpha = Over(T(90), () => (bd.Background as SolidColorBrush)?.Color.A ?? 255, lowest: true);
+                            WindowHarness.Wait(T(400));
+                            _out.WriteLine($"{look}: the chosen row's colour was seen at {alpha:0} of 255 on its way in");
+                            Assert.True(alpha < 200, "the row's colour did not come in");
+                            Assert.Equal(DependencyProperty.UnsetValue, bd.ReadLocalValue(Border.BackgroundProperty));
+                            Assert.Equal(theme.Color, ((SolidColorBrush)bd.Background).Color);
+                            // Control: a row chosen while nobody uses it is simply coloured.
+                            var otherBd = Part<Border>(other, "bd");
+                            list.SelectedIndex = 2;
+                            Assert.Equal(255, Over(T(90), () => (otherBd.Background as SolidColorBrush)?.Color.A ?? 255, lowest: true), 0);
+                        }
 
                         // Panels replacing each other slide across.
                         coming.Visibility = Visibility.Visible;
@@ -286,14 +305,30 @@ public sealed class ControlMotionsTests
                         b.Other.IsExpanded = true;
                         Assert.Equal(90, ((RotateTransform)otherArrow.RenderTransform).Angle, 1);
 
-                        // The open tab's bar grows out.
+                        // The open tab: in Classic its light grows out; on EX's rail its icon is circled, the circle
+                        // drawing itself in (2.0.0: a bar down the entry's side as well before, the finish review).
                         var second = (TabItem)b.Tabs.Items[1];
-                        b.Tabs.SelectedIndex = 1;
-                        var bar = Part<UIElement>(second, "bar");
-                        double grown = Over(T(40), () => Drawn(bar, b.Window), lowest: true);
-                        Assert.True(grown < 0.5, $"the tab's bar did not grow out ({grown:0.00})");
-                        WindowHarness.Wait(T(450));
-                        Assert.Equal(1.0, Drawn(bar, b.Window), 2);
+                        if (look == "Neon")
+                        {
+                            var tabRing = Part<SMSModForge.View.MarkerRing>(second, "iconRing");
+                            Assert.True(second.Focus() && second.IsKeyboardFocused, "the tab could not take the keyboard");
+                            b.Tabs.SelectedIndex = 1;
+                            double circled = Over(T(90), () => tabRing.Drawn, lowest: true);
+                            _out.WriteLine($"{look}: the open tab's ring was seen {circled:0.00} drawn on its way in");
+                            Assert.True(circled < 0.8, "the open tab's ring did not draw itself in");
+                            WindowHarness.Wait(T(400));
+                            Assert.Equal(1, tabRing.Drawn, 3);
+                            Assert.False(Part<UIElement>(second, "bar").IsVisible, "the rail draws a bar beside the circled icon");
+                        }
+                        else
+                        {
+                            b.Tabs.SelectedIndex = 1;
+                            var bar = Part<UIElement>(second, "bar");
+                            double grown = Over(T(40), () => Drawn(bar, b.Window), lowest: true);
+                            Assert.True(grown < 0.5, $"the tab's light did not grow out ({grown:0.00})");
+                            WindowHarness.Wait(T(450));
+                            Assert.Equal(1.0, Drawn(bar, b.Window), 2);
+                        }
 
                         // The issue count swells as it goes up.
                         second.SetValue(TabIcon.BadgeProperty, 1);
@@ -332,8 +367,11 @@ public sealed class ControlMotionsTests
                     off.Item.IsExpanded = true;
                     var arrow = Part<UIElement>(Part<ToggleButton>(off.Item, "Expander"), "arrow");
                     Assert.Equal(90, ((RotateTransform)arrow.RenderTransform).Angle, 1);
+                    var offTab = (TabItem)off.Tabs.Items[1];
+                    offTab.Focus();
                     off.Tabs.SelectedIndex = 1;
-                    Assert.Equal(1.0, Drawn(Part<UIElement>((TabItem)off.Tabs.Items[1], "bar"), off.Window), 3);
+                    if (ThemeManager.Current.IsEx) Assert.Equal(1, Part<SMSModForge.View.MarkerRing>(offTab, "iconRing").Drawn, 3);
+                    else Assert.Equal(1.0, Drawn(Part<UIElement>(offTab, "bar"), off.Window), 3);
                 }
                 finally { off.Window.Close(); }
             }

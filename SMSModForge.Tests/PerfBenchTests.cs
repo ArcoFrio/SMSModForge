@@ -185,6 +185,124 @@ public sealed class PerfBenchTests
             System.Threading.Thread.Sleep(TimeSpan.FromSeconds(hold));
     }
 
+    /// <summary>
+    /// Save, export and publish over a real pack, timed and fingerprinted byte for byte (2.0.0, Arco: "can we speed
+    /// them up while obtaining the same results?"). Off unless SMSMODFORGE_PERF_PACK and SMSMODFORGE_PERF_OUT are
+    /// set; the pack is copied first. Writes save-timings.tsv and save-fingerprints.txt: every file in the pack after
+    /// the saves (path and bytes), every validation issue with its severity, and every entry of the export and of the
+    /// publish archive (and of the pack inside it) in archive order - name, size, packed size, CRC and bytes. Dates are
+    /// left out: modpack.json's is the moment of the export.
+    /// </summary>
+    [Fact]
+    public void TimeAndFingerprintSaveExportPublish()
+    {
+        string? source = Environment.GetEnvironmentVariable("SMSMODFORGE_PERF_PACK");
+        string? outDir = Environment.GetEnvironmentVariable("SMSMODFORGE_PERF_OUT");
+        if (string.IsNullOrWhiteSpace(source) || string.IsNullOrWhiteSpace(outDir))
+        {
+            _out.WriteLine("SMSMODFORGE_PERF_PACK / SMSMODFORGE_PERF_OUT not set; nothing measured.");
+            return;
+        }
+        Directory.CreateDirectory(outDir);
+        string work = Path.Combine(Path.GetTempPath(), "smsmodforge-perfsave-" + Guid.NewGuid().ToString("N"));
+        Copy(source, work);
+        var times = new List<(string What, double Ms)>();
+        var prints = new List<string>();
+        void Entries(string label, ZipArchive zip)
+        {
+            foreach (var e in zip.Entries)
+            {
+                using var s = e.Open();
+                using var m = new MemoryStream();
+                s.CopyTo(m);
+                prints.Add($"{label}\t{e.FullName}\t{e.Length}\t{e.CompressedLength}\t{e.Crc32:X8}\t{Sha(m.ToArray())}");
+            }
+        }
+        try
+        {
+            WindowHarness.Run(window =>
+            {
+                var vm = (MainViewModel)window.DataContext;
+                var clock = new Stopwatch();
+                void Time(string what, Action act)
+                {
+                    clock.Restart();
+                    act();
+                    WindowHarness.Pump();
+                    clock.Stop();
+                    times.Add((what, clock.Elapsed.TotalMilliseconds));
+                }
+
+                vm.OpenPackFromPath(work);
+                WindowHarness.Pump();
+                // The parts, alone, so a save's time can be put down to them.
+                for (int i = 0; i < 3; i++) Time("serialize as saved", () => PackRepository.SerializeAsSaved(vm.Pack));
+                for (int i = 0; i < 2; i++) Time("validate", () => vm.ValidateCommand.Execute(null));
+
+                Time("save 1 (first: any migration backup)", () => Assert.True(vm.SavePack()));
+                for (int i = 2; i <= 4; i++) Time($"save {i} (nothing changed)", () => Assert.True(vm.SavePack()));
+                // SMSMODFORGE_PERF_TRACE: write this process's id and wait for a file named "go", so a profiler can
+                // be attached to what follows.
+                if (Environment.GetEnvironmentVariable("SMSMODFORGE_PERF_TRACE") == "1")
+                {
+                    File.WriteAllText(Path.Combine(outDir, "pid.txt"), Environment.ProcessId.ToString());
+                    var waited = Stopwatch.StartNew();
+                    while (!File.Exists(Path.Combine(outDir, "go")) && waited.Elapsed < TimeSpan.FromMinutes(3))
+                        System.Threading.Thread.Sleep(200);
+                }
+                var first = vm.Dialogues.FirstOrDefault();
+                if (first != null)
+                {
+                    first.DisplayName = (first.DisplayName ?? "") + " (bench)";
+                    Time("save after an edit", () => Assert.True(vm.SavePack()));
+                }
+                foreach (var issue in vm.Issues)
+                    prints.Add($"issue\t{issue.Severity}\t{issue.Code}\t{issue.Where}\t{issue.Message}");
+                foreach (string file in Directory.EnumerateFiles(work, "*", SearchOption.AllDirectories)
+                                                 .OrderBy(f => f, StringComparer.Ordinal))
+                    prints.Add("saved\t" + Path.GetRelativePath(work, file) + "\t" + Sha(File.ReadAllBytes(file)));
+
+                string export = Path.Combine(work + "-out", "pack.smspack");
+                Directory.CreateDirectory(Path.GetDirectoryName(export)!);
+                Time("export (exporter alone)", () => PackExporter.Export(work, export));
+                using (var zip = ZipFile.OpenRead(export)) Entries("exported", zip);
+
+                // The whole file, against the archive written straight through: every byte that differs is listed.
+                // Only the date of an entry written at export time (the manifest without its recycle bins) may.
+                string straight = Path.Combine(work + "-out", "straight.smspack");
+                Time("export written straight through (the old way)", () => PackExporter.Export(work, straight, parts: 1));
+                byte[] a = File.ReadAllBytes(straight), b = File.ReadAllBytes(export);
+                prints.Add($"whole export\tlengths {a.Length} {b.Length}");
+                for (int i = 0; i < Math.Min(a.Length, b.Length); i++)
+                    if (a[i] != b[i]) prints.Add($"whole export\tbyte {i} differs: {a[i]:X2} {b[i]:X2}");
+
+                string release = Path.Combine(work + "-out", "release.zip");
+                Time("publish (save + archive)", () => Assert.NotNull(vm.RunPublish(release, vm.VersionForPublish().Version)));
+                using (var outer = ZipFile.OpenRead(release))
+                {
+                    Entries("published", outer);
+                    foreach (var e in outer.Entries.Where(e => e.FullName.EndsWith(".smspack", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        using var inner = new ZipArchive(e.Open());
+                        Entries("published inner", inner);
+                    }
+                }
+            });
+        }
+        finally
+        {
+            try { Directory.Delete(work, true); } catch (IOException) { }
+            try { Directory.Delete(work + "-out", true); } catch (IOException) { }
+        }
+
+        var sb = new StringBuilder();
+        foreach (var (what, ms) in times) sb.Append(what).Append('\t').Append(ms.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
+        File.WriteAllText(Path.Combine(outDir, "save-timings.tsv"), sb.ToString());
+        File.WriteAllText(Path.Combine(outDir, "save-fingerprints.txt"), string.Join("\n", prints) + "\n");
+        foreach (var (what, ms) in times) _out.WriteLine($"{ms,9:0.0} ms  {what}");
+        _out.WriteLine($"{prints.Count} fingerprints");
+    }
+
     private static IEnumerable<ComboBox> Descendants(System.Windows.DependencyObject root)
     {
         for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(root); i++)

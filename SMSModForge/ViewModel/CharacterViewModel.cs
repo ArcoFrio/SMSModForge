@@ -60,7 +60,47 @@ public sealed class CharacterViewModel : ObservableObject, IFilterableTreeNode
         _modified = IsModified;
         PropertyChanged += WhenAnythingChanged;
         ExpressionsChanged += (_, _) => RefreshModified();
+
+        // The row's picture and counts (2.0.0) follow the outfits and faces.
+        Outfits.CollectionChanged += (_, e) =>
+        {
+            if (e.NewItems != null) foreach (OutfitViewModel o in e.NewItems) o.PropertyChanged += WhenAnOutfitChanged;
+            if (e.OldItems != null) foreach (OutfitViewModel o in e.OldItems) o.PropertyChanged -= WhenAnOutfitChanged;
+            OnPropertyChanged(nameof(OutfitCount));
+            OnPropertyChanged(nameof(ThumbSprite));
+        };
+        foreach (var o in Outfits) o.PropertyChanged += WhenAnOutfitChanged;
+        ExpressionsChanged += (_, _) => OnPropertyChanged(nameof(ExpressionCount));
+        PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(DefaultOutfit)) OnPropertyChanged(nameof(ThumbSprite));
+            if (e.PropertyName is nameof(ThumbSprite) or nameof(BustSource) or nameof(OutfitCount))
+                OnPropertyChanged(nameof(RowBustKey));
+        };
     }
+
+    private void WhenAnOutfitChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(OutfitViewModel.BaseSprite) or nameof(OutfitViewModel.Key))
+            OnPropertyChanged(nameof(ThumbSprite));
+    }
+
+    // ── Its strip in the list (2.0.0, the sketch Arco picked) ────────────
+
+    /// <summary>The picture on the character's strip: the bust they enter in, else their first; empty for one
+    /// who wears only the game's (the strip shows their initial).</summary>
+    public string ThumbSprite
+        => (Outfits.FirstOrDefault(o => string.Equals(o.Key, Model.DefaultOutfit, StringComparison.Ordinal))
+            ?? Outfits.FirstOrDefault())?.BaseSprite ?? "";
+
+    /// <summary>Which picture the character's row shows (2.0.0, View/Controls/BustThumb): the outfit they enter in
+    /// and its art, so the row is cut again when either changes - the game's characters' rows too, whose
+    /// <see cref="ThumbSprite"/> is always empty.</summary>
+    public string RowBustKey => $"{Model.DefaultOutfit}|{Model.BustSource}|{ThumbSprite}|{Outfits.Count}";
+
+    public int OutfitCount => Outfits.Count;
+
+    public int ExpressionCount => Expressions.Count;
 
     // ── Has this pack changed anything about them? ───────────────────
 
@@ -444,6 +484,7 @@ public sealed class CharacterViewModel : ObservableObject, IFilterableTreeNode
     private static readonly HashSet<string> ViewOnly = new(StringComparer.Ordinal)
     {
         nameof(IsModified), nameof(IsQuietVanilla), nameof(IsFilteredIn), nameof(IsExpanded),
+        nameof(ThumbSprite), nameof(OutfitCount), nameof(ExpressionCount),
         nameof(CanResetName), nameof(RenameNote),
         nameof(CanResetNameColor), nameof(CanResetKey), nameof(CanResetDefaultOutfit),
         nameof(CanResetEverything), nameof(ResetEverythingSummary), nameof(ChangedFields),
@@ -1483,10 +1524,20 @@ public sealed class CharacterViewModel : ObservableObject, IFilterableTreeNode
         set { if (_isExpanded == value) return; _isExpanded = value; OnPropertyChanged(); }
     }
 
+    private bool _isPicked;
+    /// <summary>Whether this character is the one chosen, by their row or by one of their outfits' rows: their row
+    /// is outlined either way (2.0.0, view:RecordList.AlsoPicked). Kept by <see cref="MainViewModel"/>.</summary>
+    public bool IsPicked
+    {
+        get => _isPicked;
+        set { if (_isPicked == value) return; _isPicked = value; OnPropertyChanged(); }
+    }
+
     private bool _expandedBeforeFilter;
     public void StashExpansion() => _expandedBeforeFilter = IsExpanded;
     public void RestoreExpansion() => IsExpanded = _expandedBeforeFilter;
 
     public string FilterKey => $"{Name} {DisplayName} {Key}";
     public IEnumerable<IFilterableTreeNode> FilterChildren => Outfits;
+    public object? FilterRecord => this;
 }

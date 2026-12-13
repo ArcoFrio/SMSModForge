@@ -14,9 +14,9 @@
          reports comes from Shared/ForgeVersion.cs. Kept in step, and listed
          here only so the next person to look for a version finds the note
          rather than believing these. -->
-    <Version>1.10.1</Version>
-    <AssemblyVersion>1.10.1.0</AssemblyVersion>
-    <FileVersion>1.10.1.0</FileVersion>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
     <AssemblyName>SMSModForge.PackPlugin</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
@@ -117,6 +117,8 @@
     <Compile Include="UiLoop.cs" />
     <Compile Include="FittedSprite.cs" />
     <Compile Include="ShadowShapes.cs" />
+    <Compile Include="WholePictureMeshes.cs" />
+    <Compile Include="PastTheEdge.cs" />
     <Compile Include="AnimatedSprite.cs" />
     <Compile Include="InputRuntime.cs" />
     <Compile Include="BustFactory.cs" />
@@ -129,6 +131,7 @@
     <Compile Include="NpcFactory.cs" />
     <Compile Include="WetEffects.cs" />
     <Compile Include="PlaceFactory.cs" />
+    <Compile Include="GamePictures.cs" />
     <Compile Include="PackLights.cs" />
     <Compile Include="PackAmbient.cs" />
     <Compile Include="PlaceRegistry.cs" />
@@ -139,6 +142,8 @@
     <Compile Include="NavigatorGridLayout.cs" />
     <Compile Include="NavigatorGridSetup.cs" />
     <Compile Include="RadialButtonRuntime.cs" />
+    <Compile Include="MapLookRuntime.cs" />
+    <Compile Include="GameMapRuntime.cs" />
     <Compile Include="ButtonConditionSet.cs" />
     <Compile Include="PackArchive.cs" />
     <Compile Include="PackManifest.cs" />
@@ -147,6 +152,7 @@
     <Compile Include="PackOrderSetting.cs" />
     <Compile Include="PackListDrag.cs" />
     <Compile Include="ActionSequence.cs" />
+    <Compile Include="GameCalendar.cs" />
     <Compile Include="TransitionRuntime.cs" />
     <Compile Include="SoundGain.cs" />
     <Compile Include="PackSwitchBox.cs" />
@@ -158,7 +164,7 @@
     <Compile Include="GameTextTokens.cs" />
     <Compile Include="TextPlaceholders.cs" />
     <Compile Include="VanillaSaveSlot.cs" />
-    <Compile Include="PackManualSaveSync.cs" />
+    <Compile Include="GameSaves.cs" />
     <Compile Include="PackSpin.cs" />
     <Compile Include="PackMover.cs" />
     <Compile Include="PackVariableStore.cs" />
@@ -173,11 +179,20 @@
     <Compile Include="DialogueDispatcher.cs" />
     <Compile Include="SceneRegistry.cs" />
     <Compile Include="SceneFactory.cs" />
+    <Compile Include="SceneShowing.cs" />
     <Compile Include="VanillaSceneExtensions.cs" />
     <Compile Include="WallpaperRegistry.cs" />
+    <Compile Include="WallpaperMemory.cs" />
+    <Compile Include="WallpaperSheet.cs" />
+    <Compile Include="WallpaperShow.cs" />
+    <Compile Include="GameSoundChanges.cs" />
+    <Compile Include="GameMusicChanges.cs" />
     <Compile Include="WallpaperFactory.cs" />
     <Compile Include="WallpaperListFit.cs" />
     <Compile Include="MusicFactory.cs" />
+    <Compile Include="MusicSwitch.cs" />
+    <Compile Include="CameraControls.cs" />
+    <Compile Include="ObjectAnimations.cs" />
     <Compile Include="SfxRegistry.cs" />
     <Compile Include="SfxFactory.cs" />
     <Compile Include="GameAudio.cs" />
@@ -319,6 +334,11 @@
          pack is authored and what it means while it is played must be the same
          thing, and two copies of a parser drift. -->
     <Compile Include="..\Shared\JiggleDefaults.cs" Link="Shared\JiggleDefaults.cs" />
+    <Compile Include="..\Shared\PastTheEdgeRule.cs" Link="Shared\PastTheEdgeRule.cs" />
+    <Compile Include="..\Shared\PictureFit.cs" Link="Shared\PictureFit.cs" />
+    <Compile Include="..\Shared\SceneShow.cs" Link="Shared\SceneShow.cs" />
+    <Compile Include="..\Shared\MusicPlay.cs" Link="Shared\MusicPlay.cs" />
+    <Compile Include="..\Shared\SoundChange.cs" Link="Shared\SoundChange.cs" />
     <Compile Include="..\Shared\NavigatorLabels.cs" Link="Shared\NavigatorLabels.cs" />
     <Compile Include="..\Shared\ShadowOutline.cs" Link="Shared\ShadowOutline.cs" />
     <Compile Include="..\Shared\QuestIds.cs" Link="Shared\QuestIds.cs" />
@@ -328,6 +348,11 @@
     <Compile Include="..\Shared\QuestGrowth.cs" Link="Shared\QuestGrowth.cs" />
     <Compile Include="..\Shared\SaveLoadChecks.cs" Link="Shared\SaveLoadChecks.cs" />
     <Compile Include="..\Shared\SaveRecord.cs" Link="Shared\SaveRecord.cs" />
+    <Compile Include="..\Shared\ChosenWallpaper.cs" Link="Shared\ChosenWallpaper.cs" />
+    <Compile Include="..\Shared\WallpaperMotion.cs" Link="Shared\WallpaperMotion.cs" />
+    <Compile Include="..\Shared\RingOrder.cs" Link="Shared\RingOrder.cs" />
+    <Compile Include="..\Shared\SaveSlotFile.cs" Link="Shared\SaveSlotFile.cs" />
+    <Compile Include="..\Shared\DayRefreshKey.cs" Link="Shared\DayRefreshKey.cs" />
     <Compile Include="..\Shared\PackSwitches.cs" Link="Shared\PackSwitches.cs" />
     <Compile Include="..\Shared\PackOrder.cs" Link="Shared\PackOrder.cs" />
     <Compile Include="..\Shared\PackConflicts.cs" Link="Shared\PackConflicts.cs" />
@@ -340,6 +365,16 @@
     <Compile Include="..\Shared\GameConditionEdits.cs" Link="Shared\GameConditionEdits.cs" />
     <Compile Include="..\Shared\VarText.cs" Link="Shared\VarText.cs" />
     <Compile Include="..\Shared\VarCompare.cs" Link="Shared\VarCompare.cs" />
+    <Compile Include="..\Shared\VarChange.cs" Link="Shared\VarChange.cs" />
+    <Compile Include="..\Shared\ActionSets.cs" Link="Shared\ActionSets.cs" />
+    <Compile Include="..\Shared\GameDay.cs" Link="Shared\GameDay.cs" />
+    <Compile Include="..\Shared\DayLog.cs" Link="Shared\DayLog.cs" />
+    <Compile Include="..\Shared\MusicDo.cs" Link="Shared\MusicDo.cs" />
+    <Compile Include="..\Shared\PcWallpaper.cs" Link="Shared\PcWallpaper.cs" />
+    <Compile Include="..\Shared\CameraMoves.cs" Link="Shared\CameraMoves.cs" />
+    <Compile Include="..\Shared\MoveEngine.cs" Link="Shared\MoveEngine.cs" />
+    <Compile Include="..\Shared\ObjectMoves.cs" Link="Shared\ObjectMoves.cs" />
+    <Compile Include="..\Shared\InstalledPack.cs" Link="Shared\InstalledPack.cs" />
     <Compile Include="..\Shared\VanillaDialogueKeys.cs" Link="Shared\VanillaDialogueKeys.cs" />
     <Compile Include="..\Shared\VanillaCastData.cs" Link="Shared\VanillaCastData.cs" />
     <Compile Include="..\Shared\VanillaBustExpressions.cs" Link="Shared\VanillaBustExpressions.cs" />
@@ -357,6 +392,7 @@
     <Compile Include="..\Shared\TutorialArt.cs" Link="Shared\TutorialArt.cs" />
     <Compile Include="..\Shared\ModsFolder.cs" Link="Shared\ModsFolder.cs" />
     <Compile Include="..\Shared\PackInstallScan.cs" Link="Shared\PackInstallScan.cs" />
+    <Compile Include="..\Shared\OldPacksFolder.cs" Link="Shared\OldPacksFolder.cs" />
     <Compile Include="..\Shared\ForgeVersion.cs" Link="Shared\ForgeVersion.cs" />
     <Compile Include="..\Shared\PackStatus.cs" Link="Shared\PackStatus.cs" />
     <Compile Include="..\Shared\TextScripts.cs" Link="Shared\TextScripts.cs" />

@@ -23,7 +23,7 @@ cbuffer LitBuf : register(b0)
     float DropScale;     // this target's pixels to a canvas pixel: which copy a drop is read from
     float CanvasW;       // the canvas (the game's screen, 100 pixels a unit)
     float CanvasH;
-    float DropPad0;
+    uint UnlitOn;        // the unlit particles' light is kept from the lights (PlaceScene's third target, UnlitLight)
     float DropPad1;
 };
 
@@ -75,6 +75,7 @@ struct DropRow
 
 StructuredBuffer<DropRow> Drops : register(t9);
 StructuredBuffer<float> DropAlpha : register(t10); // the particle texture's alpha, each smaller copy after the one before
+Texture2D<float4> UnlitLight : register(t11);       // the light the unlit particles give, linear (PlaceScene)
 RWTexture2D<float4> LitTarget : register(u0);
 
 #define SCREEN_W 960
@@ -233,6 +234,14 @@ void Lit(uint3 id : SV_DispatchThreadID)
     int row = ScreenRows != 0u ? (int)OutH - 1 - y : y;
     float4 s = Scene.Load(int3(x, row, 0));
     float3 c = float3(Small(Decode[ByteOf(s.x)], 6), Small(Decode[ByteOf(s.y)], 6), Small(Decode[ByteOf(s.z)], 5));
+    // The light the unlit particles give (the weather's rain and snow): not the lights' to light, as the game draws an unlit
+    // material over what its lights have lit - out of what they light now, back in after them.
+    float3 unlit = float3(0.0f, 0.0f, 0.0f);
+    if (UnlitOn != 0u)
+    {
+        unlit = max(UnlitLight.Load(int3(x, row, 0)).rgb, 0.0f);
+        c = max(c - unlit, 0.0f);
+    }
     // WetDrops.Over: Screen (rows from the bottom) and View - where on the canvas this pixel's centre is.
     precise float cx = 0.0f, cy = 0.0f;
     if (DropCount != 0u)
@@ -270,6 +279,7 @@ void Lit(uint3 id : SV_DispatchThreadID)
         float lit = Masked != 0u ? (float)ByteOf(LitMask.Load(int3(x, row, 0)).x) / 255.0f : 1.0f;
         c = Light(c, sx, sy, lit);
     }
+    if (UnlitOn != 0u && any(unlit > 0.0f)) c = float3(Small(c.x + unlit.x, 6), Small(c.y + unlit.y, 6), Small(c.z + unlit.z, 5));
     // The towel's drops: unlit, over the lit place.
     if (DropCount != 0u) c = WithDrops(c, cx, cy, 0.0f);
     LitTarget[id.xy] = float4(c, 1.0f);

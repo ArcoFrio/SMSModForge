@@ -30,16 +30,22 @@ public sealed class UiDelayTests
     /// <summary>Until the UI thread is idle: everything a click set off, done.</summary>
     internal static double Busy(Action click)
     {
+        int full = GC.CollectionCount(2);
         var sw = Stopwatch.StartNew();
         click();
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+        LastFullCollections = GC.CollectionCount(2) - full;
         return sw.Elapsed.TotalMilliseconds;
     }
 
     /// <summary>What a person notices as a delay after a click (the usual figure for "instant" is 100 ms).</summary>
     internal const double Noticeable = 300;
 
-    internal sealed record Row(string What, double First, double Again);
+    /// <summary>How many full collections of memory the last <see cref="Busy"/> took in: a wait that was the garbage
+    /// collector's, not the click's, says so in the table.</summary>
+    internal static int LastFullCollections;
+
+    internal sealed record Row(string What, double First, double Again, string Collected = "");
 
     internal static List<Row> Measure(MainWindow window, string folder, ITestOutputHelper? log = null)
     {
@@ -48,10 +54,11 @@ public sealed class UiDelayTests
         void Twice(string what, Action click, Action? away = null)
         {
             double first = Busy(click);
+            int firstCollected = LastFullCollections;
             away?.Invoke();
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
             double again = Busy(click);
-            rows.Add(new Row(what, first, again));
+            rows.Add(new Row(what, first, again, Collected(firstCollected, LastFullCollections)));
         }
 
         // Every tab, first then again; between, the ModForge tab (the start of any visit).
@@ -73,30 +80,33 @@ public sealed class UiDelayTests
         for (int i = 1; i < entries.Count; i++)
         {
             var e = entries[i];
-            rows.Add(new Row("guide topic " + e.Title, Busy(() => vm.SelectedGuideEntry = e), 0));
+            rows.Add(new Row("guide topic " + e.Title, Busy(() => vm.SelectedGuideEntry = e), 0, Collected(LastFullCollections, 0)));
         }
         // Choosing things in the lists.
         vm.SelectedTabIndex = MainTab.Characters;
         Busy(() => { });
         foreach (var c in vm.Characters.Where(c => !c.Model.IsVanillaCharacter).Take(3))
-            rows.Add(new Row("character " + c.DisplayName, Busy(() => vm.SelectedCharacter = c), 0));
+            rows.Add(new Row("character " + c.DisplayName, Busy(() => vm.SelectedCharacter = c), 0, Collected(LastFullCollections, 0)));
         vm.SelectedTabIndex = MainTab.Dialogues;
         Busy(() => { });
         foreach (var d in vm.Dialogues.Take(3))
-            rows.Add(new Row("dialogue " + d.DisplayName, Busy(() => vm.SelectedDialogue = d), 0));
+            rows.Add(new Row("dialogue " + d.DisplayName, Busy(() => vm.SelectedDialogue = d), 0, Collected(LastFullCollections, 0)));
         if (vm.SelectedDialogue is { } open)
             foreach (var n in open.Nodes.Take(3))
-                rows.Add(new Row("line " + n.Text[..Math.Min(20, n.Text.Length)], Busy(() => vm.SelectedNode = n), 0));
+                rows.Add(new Row("line " + n.Text[..Math.Min(20, n.Text.Length)], Busy(() => vm.SelectedNode = n), 0, Collected(LastFullCollections, 0)));
         vm.SelectedTabIndex = MainTab.Places;
         Busy(() => { });
         foreach (var p in vm.Places.Take(2))
-            rows.Add(new Row("place " + p.DisplayName, Busy(() => vm.SelectedPlace = p), 0));
+            rows.Add(new Row("place " + p.DisplayName, Busy(() => vm.SelectedPlace = p), 0, Collected(LastFullCollections, 0)));
         vm.SelectedTabIndex = MainTab.Integration;
         Busy(() => { });
         foreach (var r in vm.IntegrationRules.Take(3))
-            rows.Add(new Row("rule " + r.DisplayName, Busy(() => vm.SelectedIntegrationRule = r), 0));
+            rows.Add(new Row("rule " + r.DisplayName, Busy(() => vm.SelectedIntegrationRule = r), 0, Collected(LastFullCollections, 0)));
         return rows;
     }
+
+    private static string Collected(int first, int again)
+        => first + again == 0 ? "" : $"full collections {first}" + (again > 0 ? $" / {again}" : "");
 
     [Fact]
     public void NothingTheEditorDoesOnAClickKeepsAPersonWaiting()
@@ -139,7 +149,7 @@ public sealed class UiDelayTests
 
         var table = new List<string> { $"open the pack: {open,6:0} ms; longest view built ahead: {warmStep,6:0} ms",
                                        $"{"what",-48} {"first",8} {"again",8}" };
-        table.AddRange(rows.Select(r => $"{r.What,-48} {r.First,8:0} {(r.Again > 0 ? r.Again.ToString("0") : ""),8}"));
+        table.AddRange(rows.Select(r => $"{r.What,-48} {r.First,8:0} {(r.Again > 0 ? r.Again.ToString("0") : ""),8}  {r.Collected}"));
         foreach (var l in table) _out.WriteLine(l);
         if (Environment.GetEnvironmentVariable("SMSMODFORGE_UI_DELAYS") is { Length: > 0 } file) File.WriteAllLines(file, table);
         var slow = rows.Where(r => Math.Max(r.First, r.Again) > Noticeable).Select(r => $"{r.What}: {Math.Max(r.First, r.Again):0} ms").ToList();

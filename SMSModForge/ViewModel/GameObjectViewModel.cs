@@ -64,6 +64,9 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
             model.ActiveConditions.Select(c => new NodeConditionViewModel(
                 c, RemoveActiveCondition, context: ConditionContext.Rule)));
         AddActiveConditionCommand = new RelayCommand(() => AddActiveCondition());
+        ActiveConditionsClip = new ConditionClip(() => Model.ActiveConditions, ActiveConditions,
+            c => new NodeConditionViewModel(c, RemoveActiveCondition, context: ConditionContext.Rule),
+            () => { OnPropertyChanged(nameof(HasActiveConditions)); RefreshVanillaChange(); });
         CopyCommand = new RelayCommand(() => EditorClipboard.SetItem(Model), () => Model != null);
         PasteCommand = new RelayCommand(() => PasteAsSibling(), () => EditorClipboard.Has<GameObjectDef>());
     }
@@ -73,6 +76,10 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
     /// it just keeps <see cref="StartActive"/> forever.</summary>
     public ObservableCollection<NodeConditionViewModel> ActiveConditions { get; }
     public RelayCommand AddActiveConditionCommand { get; }
+
+    /// <summary>Copy, paste and overwrite for the conditions, and their group, as every condition list has them
+    /// (2.0.0).</summary>
+    public ConditionClip ActiveConditionsClip { get; }
 
     public NodeConditionViewModel AddActiveCondition()
     {
@@ -120,6 +127,7 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
             OnPropertyChanged(nameof(IsCreated));
             OnPropertyChanged(nameof(IsCopy));
             OnPropertyChanged(nameof(KeepsWhatItFinds));
+            OnPropertyChanged(nameof(IsGamePicture));
             // Binding a node named "NPCs" turns it into the NPC host, which the
             // "+ Add NPC child" button keys off.
             OnPropertyChanged(nameof(IsNpcHost));
@@ -228,7 +236,17 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
         OnPropertyChanged(nameof(ScaleY));
         OnPropertyChanged(nameof(StartActive));
         OnPropertyChanged(nameof(SortingOrder));
+        OnPropertyChanged(nameof(Sprite));
         OnPropertyChanged(nameof(PreviewSprite));
+        OnPropertyChanged(nameof(Mask));
+        OnPropertyChanged(nameof(MaskKind));
+        OnPropertyChanged(nameof(MaskIsOwn));
+        OnPropertyChanged(nameof(MaskIsJiggle));
+        OnPropertyChanged(nameof(BlinkSprite));
+        OnPropertyChanged(nameof(HasBlink));
+        OnPropertyChanged(nameof(BlinkMinWait));
+        OnPropertyChanged(nameof(BlinkMaxWait));
+        OnPropertyChanged(nameof(BlinkHold));
         RefreshLight();
     }
 
@@ -503,7 +521,7 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
     public string Sprite
     {
         get => Model.Sprite;
-        set { Model.Sprite = value; OnPropertyChanged(); OnPropertyChanged(nameof(PreviewSprite)); }
+        set { Model.Sprite = value; OnPropertyChanged(); OnPropertyChanged(nameof(PreviewSprite)); RefreshVanillaChange(); }
     }
 
     /// <summary>What the preview draws — the pack's sprite, else this object's
@@ -675,7 +693,7 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
     public string Mask
     {
         get => Model.Mask;
-        set { Model.Mask = value; OnPropertyChanged(); OnPropertyChanged(nameof(MaskKind)); OnPropertyChanged(nameof(MaskIsOwn)); OnPropertyChanged(nameof(MaskIsJiggle)); }
+        set { Model.Mask = value; OnPropertyChanged(); OnPropertyChanged(nameof(MaskKind)); OnPropertyChanged(nameof(MaskIsOwn)); OnPropertyChanged(nameof(MaskIsJiggle)); RefreshVanillaChange(); }
     }
 
     // ── How its picture moves (after 1.10.0) ──────────────────────────────
@@ -698,8 +716,39 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
             OnPropertyChanged(nameof(MaskIsOwn));
             OnPropertyChanged(nameof(MaskIsJiggle));
             RaiseJiggleChanged();
+            RefreshVanillaChange();
         }
     }
+
+    // ── The blink given to one of the game's (2.0.0) ─────────────────────────────
+
+    /// <summary>One of the game's objects that is drawn: it can be given another picture, a mask in place of what moves
+    /// it, and a blink (an NPC of the pack's has its own).</summary>
+    public bool IsGamePicture => Model.Bind && Model.Baseline?.SpriteRenderer != null;
+
+    private NpcBlinkDef Blinks => Model.Blink ?? NoBlink;
+    private static readonly NpcBlinkDef NoBlink = new();
+
+    /// <summary>One of its own only once something is typed: an object looked at has not changed.</summary>
+    private NpcBlinkDef OwnBlink => Model.Blink ??= new NpcBlinkDef();
+
+    public string BlinkSprite
+    {
+        get => Blinks.Sprite;
+        set
+        {
+            if (value == Blinks.Sprite) return;
+            OwnBlink.Sprite = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasBlink));
+            RefreshVanillaChange();
+        }
+    }
+
+    public bool HasBlink => !string.IsNullOrWhiteSpace(Blinks.Sprite);
+    public float BlinkMinWait { get => Blinks.MinWait; set { if (value == Blinks.MinWait) return; OwnBlink.MinWait = value; OnPropertyChanged(); } }
+    public float BlinkMaxWait { get => Blinks.MaxWait; set { if (value == Blinks.MaxWait) return; OwnBlink.MaxWait = value; OnPropertyChanged(); } }
+    public float BlinkHold { get => Blinks.Hold; set { if (value == Blinks.Hold) return; OwnBlink.Hold = value; OnPropertyChanged(); } }
 
     /// <summary>The kinds offered, in order.</summary>
     public static IReadOnlyList<string> MaskKinds { get; } = new[]
@@ -748,7 +797,8 @@ public sealed class GameObjectViewModel : ObservableObject, IDrifts
         private readonly GameObjectViewModel _o;
         public ObjectMaskHost(GameObjectViewModel o) => _o = o;
         public string Key => string.IsNullOrWhiteSpace(_o.Name) ? "object" : _o.Name;
-        public string PoseSpritePath => _o.Model.Sprite;
+        // The picture it is drawn with: the pack's, or the game's for one of the game's people with none of the pack's.
+        public string PoseSpritePath => _o.Model.PreviewSprite;
         public string MaskPath { get => _o.Mask; set => _o.Mask = value; }
         public byte[]? LiveMaskBgra { get => _o.LiveMask; set => _o.LiveMask = value; }
         public int LiveMaskRevision { get; set; }

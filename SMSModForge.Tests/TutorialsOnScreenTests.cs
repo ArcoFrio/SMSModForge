@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Threading;
 using SMSModForge.Services;
 using SMSModForge.Tutorials;
 using SMSModForge.View;
@@ -179,6 +180,18 @@ public sealed class TutorialsOnScreenTests
         var until = DateTime.Now.AddSeconds(seconds);
         do
         {
+            for (int i = 0; i < 4; i++)
+            {
+                WindowHarness.Pump();
+                window.UpdateLayout();
+            }
+            // And once idle, as a window on screen is between frames: a step's OnShown waits for that (ContextIdle),
+            // and the overlay's look for what it picked after it (ApplicationIdle). Pumping only to Background ran
+            // neither, and "Encore"'s last step was measured on the page before it (2.0.0): the rule's, with the
+            // set's box nowhere.
+            var idle = new DispatcherFrame();
+            Dispatcher.CurrentDispatcher.BeginInvoke(new Action(() => idle.Continue = false), DispatcherPriority.ApplicationIdle);
+            Dispatcher.PushFrame(idle);
             for (int i = 0; i < 4; i++)
             {
                 WindowHarness.Pump();

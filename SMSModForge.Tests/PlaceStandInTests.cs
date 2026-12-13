@@ -114,8 +114,10 @@ public sealed class PlaceStandInTests : IDisposable
                 bmp.CopyPixels(px, bmp.PixelWidth * 4, 0);
                 return px;
             }
-            // The frame is the game's screen from x 224, its bottom row the screen's: a screen point's pixel in it.
-            int At(byte[] px, int sx, int sy, int c) => px[((511 - sy) * 512 + (sx - 224)) * 4 + c];
+            // The bust's square is the game's screen from x 224, the frame reaching BustX past it each side (after
+            // 1.10.1), its bottom row the screen's: a screen point's pixel in it.
+            int At(byte[] px, int sx, int sy, int c)
+                => px[((511 - sy) * JigglePreview.FrameWidth + (sx - (224 - JigglePreview.BustX))) * 4 + c];
 
             var before = Frame(0);
             // Well inside the shoulders, whatever the breathing: one by the light, the other far from it.
@@ -149,7 +151,7 @@ public sealed class PlaceStandInTests : IDisposable
                 foreach (var (name, px) in new[] { ("place-only", before), ("characters-too", after) })
                 {
                     var enc = new PngBitmapEncoder();
-                    enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(512, 512, 96, 96, PixelFormats.Pbgra32, null, px, 512 * 4)));
+                    enc.Frames.Add(BitmapFrame.Create(BitmapSource.Create(JigglePreview.FrameWidth, 512, 96, 96, PixelFormats.Pbgra32, null, px, JigglePreview.FrameStride)));
                     using var fs = File.Create(Path.Combine(shots, "standin-" + name + ".png"));
                     enc.Save(fs);
                 }

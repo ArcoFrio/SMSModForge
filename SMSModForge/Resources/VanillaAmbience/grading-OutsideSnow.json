@@ -1,0 +1,446 @@
+{
+  "form": "Outside",
+  "kind": "Snow",
+  "volume": {
+    "path": "Weather_System_Outside/Prefab_Snowy_Day/Snow_Core/Snowy_day_vol",
+    "layer": "Default",
+    "global": true,
+    "priority": 50.0,
+    "weight": 1.0,
+    "blendDistance": 0.0,
+    "profile": "Snowy_Day_Vol",
+    "overrides": {
+      "disabled": "False",
+      "compareMode": "False",
+      "flipY": "False",
+      "hideInSceneView": "False",
+      "turboMode": "False",
+      "directWrite": "False",
+      "ignoreDepthTexture": "False",
+      "downsampling": "False",
+      "tonemap": "ACESFitted",
+      "tonemapExposurePre": "0.6",
+      "tonemapBrightnessPost": "1",
+      "saturate": "0",
+      "contrast": "1.107",
+      "colorTempBlend": "1",
+      "colorTemp": "40000",
+      "lut": "True",
+      "lutIntensity": "0.5",
+      "lutTexture": "Matte LUT #2",
+      "bloomIntensity": "0.5",
+      "bloomThreshold": "0.75",
+      "bloomConservativeThreshold": "True",
+      "bloomSpread": "0.5",
+      "bloomTint": "1,1,1,0.333333343"
+    }
+  },
+  "changes": {
+    "values": {
+      "_ColorBoost": [
+        [
+          1.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.04863632,
+          0.0,
+          0.0
+        ]
+      ],
+      "_ColorTemp": [
+        [
+          6550.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        [
+          40000.0,
+          1.0,
+          0.0,
+          0.0
+        ]
+      ],
+      "_Bloom": [
+        [
+          0.3001,
+          0.0,
+          0.0,
+          0.640000045
+        ],
+        [
+          0.5001,
+          0.0,
+          0.0,
+          0.5625
+        ]
+      ],
+      "_FXColor": [
+        [
+          1.0,
+          1.3,
+          1000.0,
+          0.0
+        ],
+        [
+          0.6,
+          1.0,
+          1000.0,
+          0.5
+        ]
+      ],
+      "_BloomTint": [
+        [
+          0.5,
+          0.5,
+          1.0,
+          0.0
+        ],
+        [
+          1.0,
+          1.0,
+          1.0,
+          0.333333343
+        ]
+      ],
+      "_AFData": [
+        [
+          0.6664445,
+          0.809999943,
+          0.0,
+          1000.0
+        ],
+        [
+          0.399920017,
+          0.809999943,
+          0.0,
+          1000.0
+        ]
+      ]
+    },
+    "keywordsAdded": [
+      "BEAUTIFY_ANAMORPHIC_FLARES_USE_LAYER",
+      "BEAUTIFY_BLOOM_PROP_THRESHOLDING",
+      "BEAUTIFY_COLOR_TWEAKS",
+      "BEAUTIFY_LUT"
+    ],
+    "keywordsRemoved": [],
+    "urpGrading": "unchanged"
+  },
+  "lut": {
+    "texture": "Matte LUT #2",
+    "file": "grading-OutsideSnow.png",
+    "width": 1024,
+    "height": 32,
+    "format": "R8G8B8_UNorm",
+    "filter": "Bilinear",
+    "wrap": "Clamp",
+    "mips": 1,
+    "intensity": 0.5
+  },
+  "beautify": {
+    "keywords": [
+      "BEAUTIFY_ACES_FITTED_TONEMAP",
+      "BEAUTIFY_ANAMORPHIC_FLARES_USE_LAYER",
+      "BEAUTIFY_ANAMORPHIC_PROP_THRESHOLDING",
+      "BEAUTIFY_BLOOM",
+      "BEAUTIFY_BLOOM_PROP_THRESHOLDING",
+      "BEAUTIFY_COLOR_TWEAKS",
+      "BEAUTIFY_LUT",
+      "BEAUTIFY_VIGNETTING"
+    ],
+    "values": {
+      "_FlipY": [
+        1.0
+      ],
+      "_VignettingData2": [
+        1.0
+      ],
+      "_BloomSpread": [
+        0.5
+      ],
+      "_Color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "_TintColor": [
+        1.0,
+        1.0,
+        1.0,
+        0.0
+      ],
+      "_FlareTex_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_FlareTex_TexelSize": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "_FlareTex_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_OverlayTex_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_OverlayTex_TexelSize": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "_OverlayTex_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_BlueNoise_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_BlueNoise_TexelSize": [
+        0.03125,
+        0.03125,
+        32.0,
+        32.0
+      ],
+      "_BlueNoise_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_BokehData2": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "_BokehData3": [
+        1.0,
+        1.0,
+        1000.0,
+        1.0
+      ],
+      "_BlurMask_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_BlurMask_TexelSize": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "_BlurMask_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_ColorBoost": [
+        1.0,
+        1.04863632,
+        0.0,
+        0.0
+      ],
+      "_Params": [
+        0.0,
+        0.0,
+        0.4995,
+        1000.49951
+      ],
+      "_ColorTemp": [
+        40000.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_Purkinje": [
+        1.0,
+        0.15,
+        0.0,
+        0.257000029
+      ],
+      "_Vignetting": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "_VignettingData": [
+        0.5,
+        0.5,
+        1.0,
+        0.86
+      ],
+      "_ChromaticAberrationData": [
+        0.0009,
+        10.26,
+        0.047,
+        0.0
+      ],
+      "_Bloom": [
+        0.5001,
+        0.0,
+        0.0,
+        0.5625
+      ],
+      "_FXColor": [
+        0.6,
+        1.0,
+        1000.0,
+        0.5
+      ],
+      "_LUTTex_TexelSize": [
+        0.0009765625,
+        0.03125,
+        1024.0,
+        32.0
+      ],
+      "_BloomWeights2": [
+        0.1666661,
+        0.1666661,
+        1000.0,
+        3.00001
+      ],
+      "_BloomTint": [
+        1.0,
+        1.0,
+        1.0,
+        0.333333343
+      ],
+      "_BloomWeights": [
+        0.1666661,
+        0.1666661,
+        0.1666661,
+        0.1666661
+      ],
+      "_AFTint": [
+        0.5,
+        0.5,
+        1.0,
+        0.0
+      ],
+      "_AFData": [
+        0.399920017,
+        0.809999943,
+        0.0,
+        1000.0
+      ],
+      "_LUTTex_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_LUTTex_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  },
+  "uberpost": {
+    "keywords": [],
+    "values": {
+      "_Chroma_Params": [
+        0.0
+      ],
+      "_Lut_Params": [
+        0.0009765625,
+        0.03125,
+        31.0,
+        1.0
+      ],
+      "_UserLut_Params": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "_Vignette_Params1": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "_Vignette_Params2": [
+        0.5,
+        0.5,
+        0.0,
+        1.0
+      ],
+      "_Distortion_Params2": [
+        0.0279252678,
+        0.027927082,
+        1.0,
+        0.0
+      ],
+      "_Distortion_Params1": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "_InternalLut_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_InternalLut_TexelSize": [
+        0.0009765625,
+        0.03125,
+        1024.0,
+        32.0
+      ],
+      "_InternalLut_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_UserLut_ST": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "_UserLut_TexelSize": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "_UserLut_HDR": [
+        1.0,
+        1.0,
+        0.0,
+        0.0
+      ]
+    }
+  }
+}

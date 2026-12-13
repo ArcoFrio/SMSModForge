@@ -29,6 +29,7 @@
   <ItemGroup>
     <!-- The one version number, the editor's and the plugin's. -->
     <Compile Include="..\Shared\ForgeVersion.cs" Link="Shared\ForgeVersion.cs" />
+    <Compile Include="..\Shared\EditorExe.cs" Link="Shared\EditorExe.cs" />
   </ItemGroup>
 
   <!--

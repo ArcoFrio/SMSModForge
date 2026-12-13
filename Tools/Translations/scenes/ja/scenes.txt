@@ -24,7 +24,6 @@ scenes.game.keeps = 下で空にしたものはゲームのままです。ゲー
 scenes.game.noCatalog = このエディターにゲームのシーンの一覧がありません（隣の VanillaScenes フォルダー）。エディターを入れ直すと戻ります。
 scenes.game.pictureKeeps = 空にするとゲームの画像のままになります。
 scenes.game.frameKeeps = ゲームのシーンでは、両方を空にするとゲームのフレームのままになります。
-scenes.game.sound.tip = ゲーム自身のサウンド、または代わりに Kiss、Flash、Silent。誰が表示しても、シーンが現れるたびに鳴ります。
 scenes.game.sound.kiss = Kiss
 scenes.game.sound.flash = Flash
 scenes.game.sound.silent = Silent

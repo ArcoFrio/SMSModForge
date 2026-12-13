@@ -48,6 +48,7 @@ public sealed class PackPiecesTests : IDisposable
         yield return ("story", InGameSuitePacks.Story.Make(Folder("story")));
         yield return ("quests", InGameSuitePacks.Quests.Make());
         yield return ("rules", InGameSuitePacks.Rules.Make());
+        yield return ("steps", InGameSuitePacks.Steps.Make(Folder("steps")));
         yield return ("saving", InGameSuitePacks.Saving.Make());
         yield return ("talk", InGameSuitePacks.Talk.Make(Folder("talk")));
         yield return ("looks", InGameSuitePacks.Looks.Make(Folder("looks")));

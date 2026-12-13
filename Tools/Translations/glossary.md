@@ -14,7 +14,10 @@ Header lines go in mt/out/<code>/00.txt: language.name, language.machineTranslat
   fr/pt-BR: "one" also covers 0.
 - The game's own names (quests, places, variables, "Starmaker Story", "Game Creator", "BepInEx", "Unity", "ModForge",
   "GameObject", "NPC", "SFX" when used as a name, file names, tokens like vanilla:Beach) stay as they are.
-- Names of action/condition types (SetVariable, Wait, Weather...) stay English.
+- Names of action/condition types, rule trigger modes and refresh modes are words since 2.0.0 (Show/Hide, RNG Roll,
+  "When it becomes true", RNG on day change) and ARE translated: every text names them as the language's Type list
+  shows them. Components' names (FloatingSprite, RandomChildActivator...) and values a pack stores (OnRisingEdge in
+  its JSON or the code mode) stay English.
 - Keep ▸ and ' quotes around UI names; in ja/zh use 「」 for quoted UI names; ko uses ''.
 - Tone: short, plain, second person informal where the language allows (es tú, pt você, fr vous, de du, ru вы, ja です/ます, ko 해요체/합니다 → use 합니다 for UI? use polite -요 / 합니다 consistently: 합니다), zh neutral.
 

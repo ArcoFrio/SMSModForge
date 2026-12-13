@@ -88,7 +88,32 @@ namespace SMSModForge.Shared
             Part(() => Conversations(manifest["dialogues"] as JArray, changes));
             Part(() => Quests(manifest["quests"] as JArray, changes));
             Part(() => Scenes(manifest["scenes"] as JArray, changes));
+            // The kinds of a pack's records that change one of the game's as a whole (2.0.0), each by what names it.
+            Part(() => Records(manifest["wallpapers"] as JArray, "changes", "wallpaper", changes));
+            Part(() => Records(manifest["sfx"] as JArray, SoundChange.ChangesField, "sound", changes));
+            Part(() => Records(manifest["music"] as JArray, MusicPlay.ChangesField, "track", changes));
+            Part(() => Records(manifest["gameMapButtons"] as JArray, "source", "map button", changes));
+            Part(() => Records(manifest[Effects.ListKey] as JArray, Effects.TemplateField, "effect", changes, only: Effects.ChangesGameField));
             return changes;
+        }
+
+        /// <summary>What a record says that is no change to the game: the pack's own names for it, and the editor's own notes.</summary>
+        private static readonly string[] OwnFields = { "key", "displayName", "edit", Effects.ChangesGameField };
+
+        /// <summary>Records that change one of the game's things: each field one sets is a change, one left empty is not.</summary>
+        /// <param name="names">The field that names the game's thing; a record without it is the pack's own.</param>
+        /// <param name="only">The field that has to be true as well.</param>
+        private static void Records(JArray records, string names, string what, List<Change> into, string only = null)
+        {
+            if (records == null) return;
+            foreach (var r in records.OfType<JObject>())
+            {
+                string id = (string)r[names];
+                if (string.IsNullOrEmpty(id) || only != null && !((bool?)r[only] ?? false)) continue;
+                foreach (var p in r.Properties())
+                    if (p.Name != names && !OwnFields.Contains(p.Name) && Text(p.Value).Length > 0 && !(p.Value is JArray a && a.Count == 0))
+                        Leaves(into, what + " " + id, p.Name, p.Value);
+            }
         }
 
         private static void Add(List<Change> into, string thing, string field, JToken value)

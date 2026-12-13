@@ -17,11 +17,17 @@ namespace SMSModForge.View.Controls;
 /// <item><b>Movers</b>, carrying the object and everything under it: FloatingSprite (PackComponents), the game's
 /// CarInteriorShake (Perlin noise round where it stands, once shakeOnStart) and ConcertLightSwing (a turn between two
 /// angles, eased, its speed varied each swing).</item>
-/// <item><b>Its own picture's alpha</b>: FadeInSprite and FadeOutSprite - replayed, a pause after each, so they can be
-/// watched (the game plays them once, as the object is shown) - BlinkingSprite, and the game's RandomSpriteBlender on
-/// each of its children's pictures.</item>
-/// <item><b>Which child is on</b>: RandomChildActivator (a new pick every few seconds here, to be seen; the game picks
-/// once, as it is shown) and the game's CinemaSpriteChanger (a new one each interval, as the game does).</item>
+/// <item><b>Its own picture's alpha</b>: BlinkingSprite, and the game's RandomSpriteBlender on each of its children's
+/// pictures. FadeInSprite and FadeOutSprite are NOT played (the author, after 1.10.1: "one thing that's not very nice
+/// is the preview for fade in/out components. Can we blacklist their previews?" - replayed every few seconds so they
+/// could be watched, they blinked in and out while the place was worked on): the game plays each once, as the object
+/// is shown, so the preview draws the object still as it is once shown - a fade in at its target (<see
+/// cref="DrawnAlpha"/>), a fade out at its own alpha, on.</item>
+/// <item><b>Which child is on</b>: the game's CinemaSpriteChanger (a new one each interval, as the game does). A
+/// RandomChildActivator is NOT played (the author, after 1.10.1: "just blacklist it too. It's very annoying to not be
+/// able to see what I'm trying to edit" - a new pick every three seconds took an NPC's poses in and out of sight while
+/// they were worked on): the game picks once, as it is shown, so every child is drawn as it is set. Drawn as the
+/// game shows it (the place pictures), the set is left out unless asked for (<see cref="LeftOutOnArrival"/>).</item>
 /// </list>
 /// Where the game draws at random, the preview's choices are its own (by the object's place in the tree), the same
 /// every time it is built. Each element is moved from where it was made, the mouse's drift (TrackParallax) laid in with
@@ -108,31 +114,13 @@ public sealed partial class PlacePreview
         public abstract double At(double t);
     }
 
-    /// <summary>A pause after a fade before it is played again.</summary>
-    private const double FadeReplayPause = 1.5;
-
-    private sealed record FadeInFader(double Delay, double Duration, double Target) : Fader
-    {
-        public override double At(double t)
-        {
-            double d = Math.Max(0.0001, Duration), at = t % (Delay + d + FadeReplayPause);
-            return at < Delay ? 0 : at < Delay + d ? Target * (at - Delay) / d : Target;
-        }
-    }
-
-    private sealed record FadeOutFader(double Delay, double Duration, double From) : Fader
-    {
-        public double Cycle => Delay + Math.Max(0.0001, Duration) + FadeReplayPause;
-
-        public override double At(double t)
-        {
-            double d = Math.Max(0.0001, Duration), at = t % Cycle;
-            return at < Delay ? From : at < Delay + d ? From * (1 - (at - Delay) / d) : 0;
-        }
-
-        /// <summary>Faded out and switched off: between the fade's end and its replay.</summary>
-        public bool Off(double t) => t % Cycle >= Delay + Math.Max(0.0001, Duration);
-    }
+    /// <summary>An object's picture's alpha as the preview draws it before any component plays: its own, or - with a
+    /// FadeInSprite, which the game starts from nothing and takes to its target as the object is shown - its target,
+    /// so a fade in kept hidden until then (alpha 0) is drawn as it looks once shown. A FadeOutSprite's object keeps
+    /// its own.</summary>
+    private static double DrawnAlpha(ViewModel.GameObjectViewModel o)
+        => Math.Clamp(o.Model.Components.FirstOrDefault(c => string.Equals(c.Type, PackComponentType.FadeInSprite, StringComparison.Ordinal)) is { } fi
+                          ? fi.TargetAlpha : o.Model.StartAlpha, 0.0, 1.0);
 
     /// <summary>BlinkingSprite: its low alpha first, the high one after each interval.</summary>
     private sealed record BlinkFader(double Interval, double Low, double High) : Fader
@@ -169,9 +157,6 @@ public sealed partial class PlacePreview
         public int At(double t) => Count <= 0 ? -1 : (int)(Unit(Seed, (int)Math.Floor(t / Math.Max(0.05, Interval))) * Count) % Count;
     }
 
-    /// <summary>A RandomChildActivator's new pick, here, every this many seconds (the game picks once, as it is shown).</summary>
-    private const double RandomChildReplay = 3.0;
-
     /// <summary>A draw 0..1 of its own for <paramref name="seed"/> and <paramref name="k"/>.</summary>
     private static double Unit(uint seed, int k)
     {
@@ -182,7 +167,7 @@ public sealed partial class PlacePreview
         return (z >> 11) * (1.0 / (1UL << 53));
     }
 
-    private static uint SeedOf(string path)
+    internal static uint SeedOf(string path)
     {
         uint h = 2166136261;
         foreach (char ch in path) h = (h ^ ch) * 16777619;
@@ -251,38 +236,30 @@ public sealed partial class PlacePreview
             }
             e.Movers = movers.Length > 0 ? movers : null;
 
-            // Its own picture.
-            Fader? fader = null;
-            if (Component(e, PackComponentType.FadeInSprite) is { } fi) fader = new FadeInFader(fi.StartDelay, fi.FadeDuration, fi.TargetAlpha);
-            else if (Component(e, PackComponentType.FadeOutSprite) is { } fo)
-                fader = new FadeOutFader(fo.StartDelay, fo.Duration, e.Node != null ? Math.Clamp(e.Node.Model.StartAlpha, 0, 1) : 1);
-            else if (Component(e, PackComponentType.BlinkingSprite) is { } bl) fader = new BlinkFader(bl.BlinkInterval, bl.MinAlpha, bl.MaxAlpha);
-            e.Fader = fader;
+            // Its own picture (fades are drawn still: DrawnAlpha).
+            e.Fader = Component(e, PackComponentType.BlinkingSprite) is { } bl ? new BlinkFader(bl.BlinkInterval, bl.MinAlpha, bl.MaxAlpha) : null;
 
             // Its parent's blender reads its picture's alpha too.
             e.Blend = parent != null && Component(parent, "RandomSpriteBlender") is { } rb
                 ? new BlendFader(Param(rb, "blendDuration", 1), Param(rb, "minDelay", 0.5), Param(rb, "maxDelay", 2),
-                                 e.Node != null ? Math.Clamp(e.Node.Model.StartAlpha, 0, 1) : 1, seed)
+                                 e.Node != null ? DrawnAlpha(e.Node) : 1, seed)
                 : null;
 
-            // Whether it is on: every picker above it, and a fade-out that switches it off.
+            // Whether it is on: every picker above it.
             var gates = parent?.Gates ?? Array.Empty<Func<double, bool>>();
             if (parent != null && parent.Pickers is { } pick)
             {
                 int index = parent.ChildIndex++;
                 gates = gates.Append(t => pick.At(t) == index).ToArray();
             }
-            if (fader is FadeOutFader fade && Component(e, PackComponentType.FadeOutSprite)!.DeactivateOnComplete)
-                gates = gates.Append(t => !fade.Off(t)).ToArray();
             e.Gates = gates.Length > 0 ? gates : null;
 
             // A picker over its own children, counted from the walk (its direct children follow it, one level down).
+            // Not a RandomChildActivator: every child of one is drawn.
             int children = 0;
             for (int j = i + 1; j < entries.Count && entries[j].Depth > e.Depth; j++)
                 if (entries[j].Depth == e.Depth + 1) children++;
-            e.Pickers = Component(e, PackComponentType.RandomChildActivator) is not null ? new ChildPicker(children, RandomChildReplay, seed)
-                      : Component(e, "CinemaSpriteChanger") is { } cs ? new ChildPicker(children, Param(cs, "activationInterval", 1), seed)
-                      : null;
+            e.Pickers = Component(e, "CinemaSpriteChanger") is { } cs ? new ChildPicker(children, Param(cs, "activationInterval", 1), seed) : null;
             e.ChildIndex = 0;
             open.Add(e);
         }
@@ -307,6 +284,8 @@ public sealed partial class PlacePreview
 
     /// <summary>The picture drawn for one of the place's objects, by its name, and the canvas they are drawn on - for tests.</summary>
     internal System.Windows.Controls.Image? ObjectImageFor(string name) => _objectImages.FirstOrDefault(kv => kv.Key.Name == name).Value;
+    internal System.Windows.Controls.Image? ObjectImageOf(ViewModel.GameObjectViewModel o) => _objectImages.TryGetValue(o, out var image) ? image : null;
+    internal ViewModel.GameObjectViewModel? SelectedObjectForTests => _selNode;
     internal System.Windows.Controls.Canvas SceneCanvas => _canvas;
 
     private static bool Animated(SceneEntry? e) => e != null && (e.Movers != null || e.Fader != null || e.Blend != null || e.Gates != null);
@@ -315,7 +294,7 @@ public sealed partial class PlacePreview
     private void TrackAnimated(UIElement element, Matrix baseM, double gain, SceneEntry? entry)
     {
         if (!Animated(entry)) return;
-        double startAlpha = entry!.Node != null ? Math.Clamp(entry.Node.Model.StartAlpha, 0.0, 1.0) : 1.0;
+        double startAlpha = entry!.Node != null ? DrawnAlpha(entry.Node) : 1.0;
         double ghost = entry.Fader != null || entry.Blend != null ? (startAlpha > 1e-3 ? element.Opacity / startAlpha : 1.0) : element.Opacity;
         _animTargets.Add((element, baseM, gain, entry, ghost));
     }
@@ -349,7 +328,7 @@ public sealed partial class PlacePreview
             element.RenderTransform = new MatrixTransform(m);
 
             double alpha = entry.Fader != null || entry.Blend != null
-                ? ghost * (entry.Fader?.At(t) ?? (entry.Node != null ? Math.Clamp(entry.Node.Model.StartAlpha, 0.0, 1.0) : 1.0)) * (entry.Blend?.At(t) ?? 1.0)
+                ? ghost * (entry.Fader?.At(t) ?? (entry.Node != null ? DrawnAlpha(entry.Node) : 1.0)) * (entry.Blend?.At(t) ?? 1.0)
                 : ghost;
             bool on = entry.Gates == null || entry.Gates.All(g => g(t));
             // Off as the game has it: not drawn when it shows what the game shows, else faint, as an object that starts off.

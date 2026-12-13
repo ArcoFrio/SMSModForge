@@ -350,6 +350,12 @@ public sealed class UiNodeDef
     [JsonIgnore]
     public string GameTint { get; set; } = "";
 
+    /// <summary>The colour of the plain box the game draws here: an image of its own with no picture in it, which a pack's image
+    /// cannot be (one without a picture is none). Read from the game and kept as <see cref="GameTint"/> is; drawn until the pack
+    /// gives the object a picture.</summary>
+    [JsonIgnore]
+    public string GameBox { get; set; } = "";
+
     // ── Extending something that already exists ──────────────────────
     //
     // The same delta scheme places use. A node with Bind set is not created:

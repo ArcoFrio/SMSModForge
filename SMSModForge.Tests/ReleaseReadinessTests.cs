@@ -164,6 +164,28 @@ public sealed class ReleaseReadinessTests
     }
 
     /// <summary>
+    /// The plugin zip puts packs' folder, Mods, in the game folder and never the old one (the author, after 1.10.1:
+    /// "make sure the ModPacks folder isn't put in the game folder by default"): the game empties an old ModPacks
+    /// into Mods and removes it at its start, and a zip carrying one would make it again at every install. The
+    /// control: Mods is there.
+    /// </summary>
+    [Fact]
+    public void The_plugin_zip_makes_the_Mods_folder_and_no_ModPacks_folder()
+    {
+        string? path = Environment.GetEnvironmentVariable("SMSMODFORGE_RELEASE_PLUGIN");
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path) || !path.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+        {
+            _out.WriteLine("SMSMODFORGE_RELEASE_PLUGIN not set to a zip; nothing to check.");
+            return;
+        }
+        using var zip = ZipFile.OpenRead(path);
+        var names = zip.Entries.Select(e => e.FullName.Replace('\\', '/')).ToList();
+        Assert.Contains(Shared.ModsFolder.Name + "/", names, StringComparer.OrdinalIgnoreCase);
+        var old = names.Where(n => n.Split('/').Contains(Shared.OldPacksFolder.Name, StringComparer.OrdinalIgnoreCase)).ToList();
+        Assert.True(old.Count == 0, "the plugin zip carries the old packs folder: " + string.Join(", ", old.Take(10)));
+    }
+
+    /// <summary>
     /// The tutorials' practice art, beside the plugin (1.10.0): an exported pack leaves out every file of its
     /// TutorialArt folder that is exactly as ModForge ships it, and the game reads those from the plugin's own
     /// copy. A plugin zip without it ships packs with holes where the tutorials' pictures and sounds were.

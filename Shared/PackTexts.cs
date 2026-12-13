@@ -232,6 +232,14 @@ namespace SMSModForge.Shared
                          "mapButton." + Segment(district) + "." + Segment(target) + ".label");
             }
 
+            // The game's own map buttons the pack names anew: each by where the game keeps it.
+            foreach (var b in Objects(manifest["gameMapButtons"]))
+            {
+                string source = (string)b["source"];
+                if (string.IsNullOrEmpty(source)) continue;
+                walk.Add(b, "label", Kind.MapLabel, source, "", "gameMapButton." + Segment(source) + ".label");
+            }
+
             foreach (var ui in Objects(manifest["uis"]))
             {
                 string id = (string)ui["id"];
@@ -278,6 +286,13 @@ namespace SMSModForge.Shared
                 foreach (var a in Objects(r["actions"])) TransitionText(walk, a, key, "", root);
                 foreach (var b in Objects(r["branches"]))
                     foreach (var a in Objects(b["actions"])) TransitionText(walk, a, key, "", root);
+            }
+
+            foreach (var s in Objects(manifest[ActionSets.ListKey]))
+            {
+                string key = (string)s["key"];
+                if (string.IsNullOrEmpty(key)) continue;
+                foreach (var a in Objects(s["actions"])) TransitionText(walk, a, key, "", "actionSet." + Segment(key) + ".transition");
             }
 
             foreach (var p in Objects(manifest["places"]))

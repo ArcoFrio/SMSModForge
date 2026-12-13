@@ -174,10 +174,25 @@ public sealed class DropdownHeadingsOnScreenTests : IDisposable
             var boxes = Descendants<ComboBox>(window).Where(c => ReferenceEquals(c.ItemsSource, vm.ActionTypesGrouped)).ToList();
             Assert.NotEmpty(boxes);
             var headings = Headings(boxes[0]);
-            Assert.Equal(SMSModForge.Localization.Loc.T("typeGroup.characters"), headings[0].Heading);
-            Assert.True(headings.Count >= 6, "the action types should be under their topics");
+            // Multiple Actions on a line of its own above the topics (2.0.0), then the characters.
+            Assert.Equal(OptionGroups.PinnedHeading, headings[0].Heading);
+            Assert.Equal(new[] { NodeActionTypes.RunActionSet }, headings[0].Items);
+            Assert.Equal(SMSModForge.Localization.Loc.T("typeGroup.characters"), headings[1].Heading);
+            Assert.True(headings.Count >= 7, "the action types should be under their topics");
             // The row still shows the type it has.
             Assert.Equal(action.DisplayType, boxes[0].SelectedItem as string);
+
+            // As drawn: no heading space above Multiple Actions' line, the topics' headings above theirs.
+            boxes[0].IsDropDownOpen = true;
+            for (int i = 0; i < 6; i++) WindowHarness.Pump();
+            var list = (FrameworkElement)((System.Windows.Controls.Primitives.Popup)boxes[0].Template.FindName("PART_Popup", boxes[0])).Child;
+            list.UpdateLayout();
+            var drawn = Descendants<GroupItem>(list).ToList();
+            double AboveFirstRow(GroupItem g) => Descendants<ComboBoxItem>(g).First().TranslatePoint(new Point(0, 0), g).Y;
+            _out.WriteLine($"above the first row: pinned {AboveFirstRow(drawn[0]):0.#}, characters {AboveFirstRow(drawn[1]):0.#}");
+            Assert.True(AboveFirstRow(drawn[0]) < 1, "Multiple Actions' line has no heading above it");
+            Assert.True(AboveFirstRow(drawn[1]) > 8, "Characters keeps its heading");
+            boxes[0].IsDropDownOpen = false;
         });
     }
 }

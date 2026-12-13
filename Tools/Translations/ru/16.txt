@@ -115,7 +115,6 @@ validation.param.actorMissing = Нужен параметр 'actor'
 validation.action.unknownActor = Актёр «{actor}» не определён в этом паке
 validation.param.activeMissing = Нужен параметр 'active' (true/false)
 validation.param.signalMissing = Нужен параметр 'signal'
-validation.param.musicMissing = Нужен параметр 'music'
 validation.action.secondsNotNumber = Параметр 'seconds' должен быть неотрицательным дробным числом
 validation.nav.targetMalformed = Цель навигатора «{target}» задана неверно (ожидается 'vanilla:<goName>', 'pack:<packId>.<key>' или 'self:<key>')
 validation.nav.crossPackTarget = Цель в другом паке «{target}» — рассчитывает на то, что другой пак установлен
