@@ -203,6 +203,19 @@ About ten minutes, one game on a desktop of its own, the test save only
 relies on are in GAME_UPDATE_CHECKS.md. It found two runtime bugs the ordinary
 suite could not see (a choice's actions never ran; `[PV:]` read at load).
 
+**Check for a newer BepInEx, every release** (the author, 2026-12-17). The
+plugin zip is a whole BepInEx install for players who have none, and an
+outdated loader is what antivirus programs flagged as a "trojan" in the
+Gallery. Read `gh api repos/BepInEx/BepInEx/releases/latest`; if it is newer
+than the release folder's `Plugin\BepInEx\core\BepInEx.dll` (its file version)
+and `.doorstop_version`, download `BepInEx_win_x64_<v>.zip`, check its sha256
+against the release's digest, and copy its files over `Plugin\` (not its
+changelog.txt). Prove every loader file in `Plugin\` is byte-equal to the
+official zip's, and put the same files in the ModForge test copy so the
+in-game suite runs under them. 2.0.0 first shipped 5.4.23.2 (Doorstop 4.3.0);
+its plugin zip was re-cut on 2026-12-17 with 5.4.23.6 (Doorstop 4.6.0). Setup and the updater never replace a BepInEx a
+player already has, so only new installs get it.
+
 **Every language must have this version's texts.** A text added or reworded
 during a version shows in English in every other language until somebody
 translates it, and the ordinary suite lets that through: it fails only on a
