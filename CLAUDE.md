@@ -48,17 +48,13 @@ about the engine is a guess unless something checks it.
 all be guarded with `if (!Services.TestMode.Active)`.
 
 All four, not just the first. Guarding only `MessageBox` leaves the save
-confirmation window and the folder pickers able to stop a run, which is exactly
-what happened: two separate hangs, each found by a person watching the suite sit
-still rather than by the suite failing.
+confirmation window and the folder pickers able to stop a run.
 
 `MainViewModel` routes its notices through `Tell(...)` and its questions through
 `Ask(..., whenNobodyIsThere)`, which handle this. `MainWindow`'s message boxes go
 through `Box(...)`, and each dialog window guards its own static entry
 (`ColorPickerWindow.Pick`, `SaveConfirmWindow.Ask`, ...). `ModalsAreGuardedTests`
-reads the editor's source and fails on a window opened without a guard: two had
-slipped through until 1.10.0 (a conversation's Reset all, every colour button),
-found only when the walk over every control pressed them in EX. Use them rather than calling
+reads the editor's source and fails on a window opened without a guard. Use them rather than calling
 `MessageBox` directly; pick the unattended answer per question, since some should
 carry on (a save proceeds) and some should not (a discard is refused).
 
@@ -117,7 +113,7 @@ So a new feature **must not**:
 And the tests find a new feature by themselves. `UndoEveryControlTests` walks
 every control of every tab - none is listed - edits it as a person would,
 presses the real keys (`RealKeys`: the key goes down WPF's own route; running
-the window's shortcut by hand passed for weeks while Ctrl+Z in a text box did
+the window's shortcut by hand passes even when Ctrl+Z in a text box does
 nothing) and holds the pack, the history and the page. What the walk cannot
 find by itself fails `UndoNeedsNothingNewTests` with what to do: a new list of
 records with no record in the walk's pack, a new tab the walk does not go to.
@@ -163,16 +159,14 @@ entries one by one and ask of each which tutorial touches it.
 **Build the plugin with `-c Release`.** Its diagnostics — the F10/F11/F12 scene
 dumps, and the 745 lines of reflection behind them — are compiled only under
 `#if DEBUG`. A Debug build ships three function keys a player can press by
-accident that write megabytes into their game folder, and every release up to
-and including 1.2.0 did exactly that.
+accident that write megabytes into their game folder.
 
 The editor's own debug features are not conditional and are meant to ship,
 with one exception: **anything that writes the game's own art out of the
 editor stays Debug-only.** The place pictures export (`--export-places`,
 1.9.2) draws every one of the game's levels at the game's screen size; in a
 download anyone has, that is handing out the game's art (the author,
-2026-11-19). The first upload of 1.9.2 shipped it (re-cut the same day,
-after 3 downloads); since then it is `#if DEBUG`, for our own tools built
+2026-11-19). It is `#if DEBUG`, for our own tools built
 from the repository (DialogueForge's places), and
 `ReleaseReadinessTests` reads the editor's bytes to hold it there. The editor shows the
 game's art in its previews; it does not write it out.
@@ -200,8 +194,8 @@ the test copy of the game itself - built by the editor's own code, read back
 from the game, each check with a control that must come out the other way.
 About ten minutes, one game on a desktop of its own, the test save only
 (`Tools/Game`'s rules). Its packs are in `InGameSuitePacks`; the game names it
-relies on are in GAME_UPDATE_CHECKS.md. It found two runtime bugs the ordinary
-suite could not see (a choice's actions never ran; `[PV:]` read at load).
+relies on are in GAME_UPDATE_CHECKS.md. It catches runtime bugs the ordinary
+suite cannot see.
 
 **Check for a newer BepInEx, every release** (the author, 2026-12-17). The
 plugin zip is a whole BepInEx install for players who have none, and an
@@ -212,8 +206,7 @@ and `.doorstop_version`, download `BepInEx_win_x64_<v>.zip`, check its sha256
 against the release's digest, and copy its files over `Plugin\` (not its
 changelog.txt). Prove every loader file in `Plugin\` is byte-equal to the
 official zip's, and put the same files in the ModForge test copy so the
-in-game suite runs under them. 2.0.0 first shipped 5.4.23.2 (Doorstop 4.3.0);
-its plugin zip was re-cut on 2026-12-17 with 5.4.23.6 (Doorstop 4.6.0). Setup and the updater never replace a BepInEx a
+in-game suite runs under them. Setup and the updater never replace a BepInEx a
 player already has, so only new installs get it.
 
 **Every language must have this version's texts.** A text added or reworded
@@ -248,10 +241,9 @@ powershell -File Tools/Testing/pre-release.ps1           # before anything ships
 
 **A run is made of parts, in one window** (1.10.0). Every test; the timing
 tests alone; with `-WithEx` both again in EX; with `-InGame` the in-game suite
-last (`pre-release.ps1` is `-WithEx -InGame`). They used to open a progress
-window each, each saying only how long IT had left; the author asked for "all
+last (`pre-release.ps1` is `-WithEx -InGame`). The author wants "all
 of the pre-release tests ... on a single prompt ... so I have a correct
-estimate of time". Now the runner starts the test assembly as a program to
+estimate of time", so the runner starts the test assembly as a program to
 hold one window for the whole run (`WholeRun.cs`, `Entry`); before anything
 runs, each part is planned by a test process that works out its tests and
 their last times and runs none (`SMSMODFORGE_PLAN_ONLY`), so the estimate
@@ -259,9 +251,8 @@ covers the parts still to come from the first second. What the tests' times
 leave out - starting processes, building windows, launching the game - is
 learned per part from the last run (`bin/.../test-parts.tsv`). The in-game
 suite's times are kept in a file of their own (`test-timings.ingame.tsv`):
-in the shared file its checks of minutes and their instant early returns in
-every other run overwrote each other, and a normal run planned a game check
-as twenty seconds of a tester's share. `--whole-run-state <run folder>` prints
+in every other run its checks return at once, and in a shared file those
+times would overwrite the real ones. `--whole-run-state <run folder>` prints
 what the window would show, for looking into a run.
 
 **EX is a second set of templates over the same window** (1.8.0,
@@ -270,15 +261,13 @@ through a `Theme.*Template` DynamicResource, and an EX theme swaps in the
 template of the same key. So: a new App.xaml template goes in as a keyed
 resource with an EX counterpart, and an EX template keeps every named part,
 binding and trigger of its Normal one - EX may draw differently, never behave
-differently. `-WithEx` is what proves that: the first run of the window tests
-under EX found a real bug in Normal's own dropdowns (an action's Level wiped
-while its row was built) that only EX's timing showed.
+differently. `-WithEx` is what proves that, and its different timing shows
+bugs in Normal's own controls too.
 
 The harness puts the run's theme on (`SMSMODFORGE_TEST_THEME`, else Light),
 and the app's own start-up - which the harness runs too - must never put a
-saved theme on over it. It did until 2026-10-24: the EX pass ran in Light and
-said nothing, and the first run truly in EX found the suggestions' line hidden
-under EX's rows. `HarnessThemeTests` holds every run to the theme it asked for.
+saved theme on over it, or the EX pass runs in Light and says nothing.
+`HarnessThemeTests` holds every run to the theme it asked for.
 
 `run-tests.ps1` splits the suite across several test processes at once - 12
 testers by default, `-Testers N` for more or fewer, `-Filter` as `dotnet test`
@@ -293,39 +282,29 @@ tests take 17 minutes added up when spread over short ones.
 
 A test that times something (frames a second, the processor's cycles a frame)
 carries `[Trait("Timing", "Alone")]`: the runner runs those after the others,
-by one tester alone (1.9.1). Beside eleven other testers it measured their
-load instead - the bust preview drew 30 frames a second at Low there, 70 alone.
+by one tester alone. Beside eleven other testers it measures their load instead.
 
 What made running several at once safe, and must stay true:
 
 - **A test run keeps its own settings folder**, one per process
-  (`Services.AppDataFolder`): before, the suite read and wrote the author's
-  real `%LocalAppData%\SMSModForge` - their export and publish history, their
+  (`Services.AppDataFolder`), so it never touches the author's real
+  `%LocalAppData%\SMSModForge` - their export and publish history, their
   own translations. Anything new the editor remembers goes through
   `AppDataFolder.PathOf`; `AuthorsSettingsUntouchedTests` fails otherwise.
 - **COM's main apartment is taken first** (`TestRun.TakeComsMainApartment`).
   The first thread in a process to join a COM apartment gets a hidden window
-  from COM, and a thread with a window cannot move to the run's desktop. The
-  progress window's thread used to take it by luck; testers without one could
-  not put any window test on their desktop.
+  from COM, and a thread with a window cannot move to the run's desktop.
 - **A program a test starts goes on the run's desktop too**
-  (`TestDesktop.Launch`): the editor started as a process of its own opened on
-  the author's screen for every run until a foreground sampler caught it.
+  (`TestDesktop.Launch`), or it opens on the author's screen.
 - **Failing to make the run's desktop stops the tester** rather than letting
   it carry on on the author's.
 
 Run the fast tier constantly and the full suite before anything ships. Do not
 settle into running only what you think you touched: the failures that justify
-having a suite at all are the ones nobody would have thought to target. Two
-real examples, both caught by a full run and by nothing else — a scan that
-found eleven hard-coded English sentences in a file that had just been written,
-and a check that the shipped translations were complete after a key was added
-somewhere unrelated.
+having a suite at all are the ones nobody would have thought to target.
 
-Measured, not guessed (before the parallel runner): **672 tests take 12.9
-minutes and the other 981 take 17 seconds.** Nearly all of the cost is
-building a real `MainWindow`, but not all of it — a few classes are slow for
-their own reasons, so the tag goes on a class that either uses `WindowHarness`
+Nearly all of the cost is building a real `MainWindow`, but not all of it — a
+few classes are slow for their own reasons, so the `Speed=Slow` tag goes on a class that either uses `WindowHarness`
 or measures over about five seconds.
 
 The threshold is per CLASS rather than per test, deliberately. The
