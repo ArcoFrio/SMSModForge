@@ -52,7 +52,7 @@ namespace SMSModForge.PackPlugin
                 "The language ModForge shows its own words in (the pack list on the main menu, the save "
                 + "warning), and the language packs are played in when they come with a translation into it. "
                 + "The game itself stays in English. " + Auto + " follows the language the computer is set to; "
-                + "otherwise a code such as en, es, pt-BR, zh-Hans, ja, ko, ru, de or fr. "
+                + "otherwise a code such as en, es, pt-BR, zh-Hans, ja, ko, ru, de, fr or vi. "
                 + "Also chosen on the main menu, with the flags above Exit.");
             _gameLinesNotice = config.Bind("Language", "GameLinesNoticeShown", false,
                 "Whether you have been told that packs show the game's own lines, in the conversations they "

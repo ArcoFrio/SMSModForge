@@ -306,6 +306,10 @@ game.notice.news.1.10.0 = 模组包里的地点现在可以有自己的灯光，
 # en: A pack's progress is now kept by every save the game makes, not only when you sleep.\nPacks can now change the game's own music, sounds, wallpapers and World Map, and the people in its rooms.
 game.notice.news.2.0.0 = 模组包的进度现在会在游戏每次存档时保存，而不只是在你睡觉时。\n模组包现在可以改变游戏自带的音乐、音效、壁纸和世界地图，以及房间里的人。
 
+# What ModForge 2.1.0 changes for players, one line each (\n starts the next)
+# en: Packs can have an icon of their own, shown before their name in the list of packs.\nModForge can now be read in Vietnamese.
+game.notice.news.2.1.0 = 模组包可以有自己的图标，显示在模组包列表中它的名称前。\nModForge 现在有越南文了。
+
 [Where an NPC stands]
 
 # Text
@@ -4629,6 +4633,126 @@ statusBar.openIssues.tip = 在 ModForge 标签页中显示
 # en: ModForge
 home.modforge = ModForge
 
+# Tooltip on the pack's icon, before its name on the ModForge tab, when the pack has one
+# en: The pack's icon, shown before its name in the game's list of packs. Click to change it.
+home.packIcon.tip = 模组包的图标，显示在游戏模组包列表中它的名称前。点击可更改。
+
+# Tooltip on the empty square before the pack's name on the ModForge tab, when the pack has no icon
+# en: Give the pack an icon, shown before its name in the game's list of packs. Without one, the place stays empty so every name still starts at the same spot.
+home.packIcon.none.tip = 给模组包一个图标，显示在游戏模组包列表中它的名称前。没有图标时这个位置留空，所有名称仍从同一位置开始。
+
+# The pack icon studio: a picture framed in the square the game's list of packs shows before the pack's name. Its title
+# en: Pack icon
+packIcon.title = 模组包图标
+
+# Under the studio's title. {name} is the pack's name
+# en: Shown before {name} in the main menu's list of packs.
+packIcon.subtitle = 显示在主菜单模组包列表中 {name} 的前面。
+
+# Tooltip on the studio's Back button
+# en: Back to the tabs (Esc). Changes you have not used are asked about first.
+packIcon.back.tip = 返回各标签页（Esc）。尚未使用的更改会先询问。
+
+# The studio's button that gives the pack the icon as framed
+# en: Use icon
+packIcon.apply = 使用图标
+
+# Tooltip on that button
+# en: Give the pack this icon. Saving the pack writes it for the game; Ctrl+Z takes it back.
+packIcon.apply.tip = 把这个图标给模组包。保存模组包时会为游戏写入它；Ctrl+Z 可以撤销。
+
+# The studio's button that leaves without changing the pack
+# en: Cancel
+packIcon.cancel = 取消
+
+# In the middle of the framing area while no picture is chosen
+# en: Choose a picture, or drop one here. You can move, zoom and turn it inside the square.
+packIcon.empty = 选择一张图片，或把图片拖放到这里。可以在方框内移动、缩放和旋转它。
+
+# Button that opens a picture to frame
+# en: Choose picture…
+packIcon.choose = 选择图片…
+
+# Tooltip on that button
+# en: Open a picture to frame as the icon. A big one is kept smaller in the pack's folder.
+packIcon.choose.tip = 打开一张图片，裁剪成图标。大图片会缩小后保存在模组包的文件夹中。
+
+# Title of the window that picks the picture
+# en: Choose the pack's icon
+packIcon.choose.title = 选择模组包的图标
+
+# In that window's file-type list
+# en: Pictures
+packIcon.filter = 图片
+
+# Over the zoom slider
+# en: Zoom
+packIcon.zoom = 缩放
+
+# Button that makes the picture fill the square
+# en: Fill
+packIcon.fill = 填满
+
+# Tooltip on that button
+# en: Fill the square, centred: the shorter side of the picture spans it.
+packIcon.fill.tip = 居中填满方框：图片较短的一边横跨整个方框。
+
+# Button that shows the whole picture in the square
+# en: Whole picture
+packIcon.whole = 整张图片
+
+# Tooltip on that button
+# en: Fit the whole picture inside the square, centred. The rest of the square stays clear.
+packIcon.whole.tip = 把整张图片居中放进方框。方框的其余部分保持透明。
+
+# Over the slider that tilts the picture a little
+# en: Straighten
+packIcon.straighten = 拉直
+
+# Tooltip on the button that turns the picture a quarter to the left
+# en: Turn a quarter to the left
+packIcon.turnLeft.tip = 向左转 90 度
+
+# Tooltip on the button that turns the picture a quarter to the right
+# en: Turn a quarter to the right
+packIcon.turnRight.tip = 向右转 90 度
+
+# Button that takes every turn away
+# en: Upright
+packIcon.upright = 摆正
+
+# Tooltip on that button
+# en: Take away every turn and tilt.
+packIcon.upright.tip = 去掉所有旋转和倾斜。
+
+# Button that takes the pack's icon away
+# en: Remove icon
+packIcon.remove = 移除图标
+
+# Tooltip on that button
+# en: The pack has no icon: its place in the game's list stays empty. Ctrl+Z brings it back.
+packIcon.remove.tip = 模组包不再有图标：它在游戏列表中的位置留空。Ctrl+Z 可以恢复。
+
+# Over the preview of the row in the game's list of packs
+# en: As in the game
+packIcon.inGame = 游戏中的样子
+
+# Under the framing area
+# en: Drag to move, wheel to zoom, Shift+wheel to straighten
+packIcon.hint = 拖动可移动，滚轮可缩放，Shift+滚轮可拉直
+
+# Asked when leaving the studio with changes not used
+# en: Use the icon as framed?
+packIcon.leave = 按当前裁剪使用这个图标吗？
+
+# When the chosen file cannot be read as a picture
+# en: That file could not be read as a picture.
+packIcon.notPicture = 无法把这个文件读取为图片。
+
+# When the pack has never been saved, so it has no folder to keep the picture in
+# en: Save the pack first: its icon's picture is kept in the pack's folder.
+packIcon.saveFirst = 请先保存模组包：图标的图片保存在模组包的文件夹中。
+
 # Text
 # en: Version:
 home.version = 版本：
@@ -4743,6 +4867,30 @@ home.menuUseNameToken.none = 在那里改写成名字标记
 # Tooltip on that menu item while the editor shows one of the pack's translations
 # en: This changes the line in Default: switch the editor back to Default first.
 home.menuUseNameToken.inTranslation = 这会改动「默认」语言里的台词：请先把编辑器切回「默认」。
+
+# Menu item on an issue about a text typed in another language than the pack's. {language} is that language's own name, such as Tiếng Việt
+# en: Move every {language} text to the {language} translation
+home.menuMoveToTranslation = 把所有{language}文字移到{language}译本
+
+# Tooltip on that menu item. {own} is the name of the pack's own language
+# en: Each text that looks like {language} becomes the {language} translation of that text. Its Default ({own}) text is machine translated from it by Google, and listed as a warning until you have checked it. Undo takes it all back.
+home.menuMoveToTranslation.tip = 每段看起来是{language}的文字，都会成为该文字的{language}译本。它的「默认」({own}) 文字由 Google 据此机器翻译，并在你检查之前一直列为警告。撤销可以全部还原。
+
+# Menu item on the issue saying most of the pack is in another language than it says
+# en: Change Written in to {language}
+home.menuChangeWrittenIn = 把“编写语言”改为{language}
+
+# Tooltip on that menu item
+# en: Says the pack is written in {language}. No text changes: only the language the pack says its Default text is in.
+home.menuChangeWrittenIn.tip = 声明模组包是用{language}编写的。文字都不会改变：只改变模组包声明的「默认」文字所用的语言。
+
+# Title of the box asking before texts are moved to a translation
+# en: Move to a translation
+issues.move.title = 移到译本
+
+# The question in that box. {count} is how many texts move
+# en: Move {count} texts that look like {language} into the {language} translation?\n\nTheir Default ({own}) text is machine translated from them by Google, and each is listed as a warning until you have checked it. Undo takes it all back.
+issues.move.ask.other = 把 {count} 段看起来是{language}的文字移到{language}译本吗？\n\n它们的「默认」({own}) 文字由 Google 据此机器翻译，每段都会在你检查之前一直列为警告。撤销可以全部还原。
 
 # Text
 # en: Make mods for Starmaker Story: characters, places, conversations, scenes, effects, screens, quests and more - all in one .smspack file the game loads.
@@ -10885,6 +11033,10 @@ diff.field.forgeVersion = ModForge 版本
 # en: Silenced issues
 diff.field.ignoredIssues = 已静音的问题
 
+# A field name in the list of changes: default texts written by machine translation, still to be checked
+# en: Machine-translated texts
+diff.field.machineWords = 机器翻译的文字
+
 # Save prompt: a field of the pack's, by the name the editor gives it
 # en: When it runs
 diff.field.triggerMode = 何时运行
@@ -16378,6 +16530,18 @@ docs.translations.writtenIn.term = 编写语言
 # en: On the ModForge tab: the language your pack's own words are in. Translations are made from it, lines are spell-checked in it, and a player whose game is in it gets your words as they are.
 docs.translations.writtenIn = 在 ModForge 标签页：你的模组包自身文字所用的语言。翻译由它而来，台词按它检查拼写，游戏使用该语言的玩家会原样看到你的文字。
 
+# Docs: the bold label in front of the next text
+# en: Lines in the wrong language
+docs.translations.wrongLanguage.term = 写错语言的文字
+
+# Docs: a point in the topic. The menu item's name is home.menuMoveToTranslation, here for Spanish
+# en: When Validate finds lines in another language than Written in - Spanish typed into an English pack, say - right-click one of them in the Issues list and choose Move every Español text to the Español translation.
+docs.translations.wrongLanguage = 当「验证」发现有文字的语言与「编写语言」不同（比如在英文模组包里写了西班牙文），就在问题列表里右键点击其中一条，选择「把所有Español文字移到Español译本」。
+
+# The fold-out under a guide bullet: the rest of its explanation
+# en: Each line becomes that translation's text, and its Default text is machine translated from it by Google. Each is listed as a warning until you change it or ignore it. When most of the pack is in the other language, the issue offers to change Written in instead, which changes no text.
+docs.translations.wrongLanguage.more = 每段文字都会成为该译本的文字，它的「默认」文字由 Google 据此机器翻译。在你修改或忽略之前，每一条都会列为警告。如果模组包的大部分都是另一种语言，这个问题会改为提供更改「编写语言」，那样不会改动任何文字。
+
 # Docs: the bold label in front of the next text, usually a name on screen
 # en: Editing in
 docs.translations.editingIn.term = 编辑语言
@@ -16443,8 +16607,8 @@ docs.translations.heading.game = 在游戏中
 docs.translations.setting = 插件的 Language 设置位于 BepInEx\config\treboy.starmakerstory.smsmodforge.packplugin.cfg，它决定 ModForge 自身用语以及所有模组包所用的语言。auto 会跟随 Windows 设定的语言。
 
 # Docs: a point in the topic
-# en: The game itself is in English and stays so. Its fonts only draw Latin letters, so for Chinese, Japanese, Korean or Russian the plugin puts Windows' own font for that language behind them.
-docs.translations.fonts = 游戏本身是英文的，而且会保持英文。它的字体只能绘制拉丁字母，所以对于中文、日文、韩文或俄文，插件会把 Windows 自带的对应语言字体垫在后面。
+# en: The game itself is in English and stays so. Its fonts only draw Latin letters, so for Chinese, Japanese, Korean, Russian or Vietnamese the plugin puts Windows' own font for that language behind them.
+docs.translations.fonts = 游戏本身是英文的，而且会保持英文。它的字体只能绘制拉丁字母，所以对于中文、日文、韩文、俄文或越南文，插件会把 Windows 自带的对应语言字体垫在后面。
 
 # Docs: a point in the topic
 # en: ModForge's own words in the game - the pack list on the main menu, the save warning - come from the same translation file as the editor's, under [In the game]. Put the file in BepInEx\plugins\SMSModForge\Languages and players see them in that language.
@@ -22561,15 +22725,19 @@ validation.text.onlyInTranslation = 在默认语言（{own}）中没有文字，
 validation.dialogue.lineTooLong = 在{language}中对游戏的对话框来说太长：即使缩到最小也会超出对话框，盖住下面的内容。请把它拆成两句台词。
 
 # A default text that plainly reads as another language. {language} is that language's own name, {own} the pack's.
-# en: Looks like {language}, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant to translate it, switch to that language in the list at the top of the window and type it there. If the whole pack is in {language}, change Written in on the ModForge tab.
-validation.text.looksLike = 看起来是{language}，但模组包声明它是用{own}编写的——所以没有自己语言译本的玩家都会读到这样的文字。如果你本想翻译它，请在窗口顶部的列表中切换到那个语言，再在那里输入。如果整个模组包都是{language}，请在 ModForge 选项卡中更改“编写语言”。
+# en: Looks like {language}, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant it as a translation, right-click this issue to move it, and every other {language} text, into the {language} translation. If the whole pack is in {language}, change Written in on the ModForge tab.
+validation.text.looksLike = 看起来是{language}，但模组包声明它是用{own}编写的——所以没有自己语言译本的玩家都会读到这样的文字。如果它本来是译文，请右键点击这个问题，把它和其他所有{language}文字一起移到{language}译本。如果整个模组包都是{language}，请在 ModForge 选项卡中更改“编写语言”。
+
+# A default text the editor wrote by machine translation when a text typed in {language} was moved to the {language} translation. {own} is the pack's language
+# en: Machine translated from {language} when it was moved to the {language} translation. Read it through in {own} and correct it if it needs it: this warning goes when the text is changed, or when you ignore it.
+validation.text.machineWritten = 移到{language}译本时由{language}机器翻译而来。请用{own}通读一遍，需要时加以修改：文字改动后，或你忽略它后，这条警告就会消失。
 
 # en: Is not in the alphabet {own} is written in, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant to translate it, switch to that language in the list at the top of the window and type it there. If the whole pack is in another language, change Written in on the ModForge tab.
 validation.text.notOwnLanguage = 不是用{own}所用的文字书写的，但模组包声明它是用{own}编写的——所以没有自己语言译本的玩家都会读到这样的文字。如果你本想翻译它，请在窗口顶部的列表中切换到那个语言，再在那里输入。如果整个模组包是另一种语言，请在 ModForge 选项卡中更改“编写语言”。
 
 # Most of the pack reads as another language than the one it says it is written in.
-# en: Most of this pack looks like {language}, but it says it is written in {own}. Change Written in on the ModForge tab to the language it is written in: translations are made from it, and players without a translation are given it.
-validation.pack.looksLike = 这个模组包的大部分内容看起来是{language}，但它声明自己是用{own}编写的。请在 ModForge 选项卡中把“编写语言”改为它实际使用的语言：译本由它翻译而来，没有译本的玩家读到的也是它。
+# en: Most of this pack looks like {language}, but it says it is written in {own}. Right-click this issue to change Written in to {language}, or change it on the ModForge tab: translations are made from it, and players without a translation are given it.
+validation.pack.looksLike = 这个模组包的大部分内容看起来是{language}，但它声明自己是用{own}编写的。请右键点击这个问题，把“编写语言”改为{language}，或在 ModForge 选项卡中更改：译本由它翻译而来，没有译本的玩家读到的也是它。
 
 # en: Most of this pack is not in the alphabet {own} is written in, but it says it is written in {own}. Change Written in on the ModForge tab to the language it is written in: translations are made from it, and players without a translation are given it.
 validation.pack.notOwnLanguage = 这个模组包的大部分内容不是用{own}所用的文字书写的，但它声明自己是用{own}编写的。请在 ModForge 选项卡中把“编写语言”改为它实际使用的语言：译本由它翻译而来，没有译本的玩家读到的也是它。
@@ -24984,6 +25152,18 @@ docs.modforgeTab.home.term = 主页
 # Guide bullet
 # en: Your pack - its name, its version, the language it is written in, and whether Validate found anything - the tutorial to take next, and the four steps from a new pack to playing it.
 docs.modforgeTab.home = 你的模组包——它的名称、版本、编写语言，以及「验证」有没有发现问题——接下来该学的教程，以及从新建模组包到玩上它的四个步骤。
+
+# Guide: the pack's icon, the square before its name on the ModForge tab
+# en: Pack icon
+docs.modforgeTab.icon.term = 模组包图标
+
+# Guide bullet
+# en: On Home, the square before the pack's name: click it and choose a picture, and the game's list of packs shows it before the name. A pack without one has an empty space there.
+docs.modforgeTab.icon = 在「主页」上：模组包名称前的方块。点击它并选一张图片，游戏的模组包列表就会把它显示在名称前。没有图标的模组包在那里留空。
+
+# The fold-out under a guide bullet: the rest of its explanation
+# en: Drag the picture to move it, use the wheel or the slider to zoom, and turn or straighten it; As in the game shows it at its real size. Use icon gives it to the pack. The picture you chose stays in the pack's folder, so you can frame it again later, and only the finished icon is exported.
+docs.modforgeTab.icon.more = 拖动图片可以移动它，用滚轮或滑块缩放，也可以旋转或校正倾斜；「游戏中的样子」会按实际大小显示它。「使用图标」把它用到模组包上。你选的图片会留在模组包的文件夹里，以后可以重新取景，导出的只有做好的图标。
 
 # Guide: a label on the ModForge tab
 # en: Version

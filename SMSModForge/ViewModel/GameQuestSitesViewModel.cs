@@ -466,7 +466,7 @@ public sealed class GameQuestSiteViewModel : ObservableObject
 }
 
 /// <summary>A heading and the places under it.</summary>
-public sealed class GameQuestSiteGroup
+public sealed class GameQuestSiteGroup : IUnchanging
 {
     public GameQuestSiteGroup(string heading, IEnumerable<Refs.Site> sites)
         : this(heading, sites, null, null) { }

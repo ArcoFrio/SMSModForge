@@ -138,11 +138,27 @@ namespace SMSModForge.PackPlugin
 
         /// <summary>
         /// Where the box goes by the text as it was last laid out - without
-        /// laying it out again. False when there is no bullet in it to go by.
+        /// laying it out again: before the room kept for the pack's icon
+        /// (<see cref="PackIcon.MenuSlot"/>, 2.1.0), with or without one. False
+        /// when there is no bullet in it to go by.
         /// </summary>
         internal static bool Measure(TMP_Text text, out Vector3 at)
         {
             at = Vector3.zero;
+            float nameX, middle;
+            if (!NameStart(text, out nameX, out middle)) return false;
+            at = new Vector3(nameX - PackIcon.MenuSlot - Gap - Size / 2f, middle, 0f);
+            return true;
+        }
+
+        /// <summary>
+        /// Where the pack's name starts on a row, and the middle of its line -
+        /// level with the bullet, which the font sets at the middle of the
+        /// line's letters. False when there is no bullet in it to go by.
+        /// </summary>
+        internal static bool NameStart(TMP_Text text, out float x, out float y)
+        {
+            x = y = 0f;
             var info = text == null ? null : text.textInfo;
             if (info == null || info.characterInfo == null) return false;
             int count = Math.Min(info.characterCount, info.characterInfo.Length);
@@ -152,11 +168,10 @@ namespace SMSModForge.PackPlugin
             if (bullet < 0) return false;
 
             var mark = info.characterInfo[bullet];
-            float right = mark.topRight.x;
+            x = mark.topRight.x;
             for (int i = bullet + 1; i < count; i++)
-                if (info.characterInfo[i].isVisible) { right = info.characterInfo[i].bottomLeft.x; break; }
-            float y = (mark.bottomLeft.y + mark.topRight.y) / 2f;
-            at = new Vector3(right - Gap - Size / 2f, y, 0f);
+                if (info.characterInfo[i].isVisible) { x = info.characterInfo[i].bottomLeft.x; break; }
+            y = (mark.bottomLeft.y + mark.topRight.y) / 2f;
             return true;
         }
 

@@ -224,7 +224,7 @@ internal static class ChangeWords
         "unlockConditions", "items", "folders", "dialogues", "scenes", "places", "characters", "sfx", "music",
         "variables", "integrationRules", "actionSets", "onlyIf", "npcs", "quests", "wallpapers", "uis", "mapButtons", "tasks",
         "nameColor", "outfits", "expressions", "defaultOutfit", "pronouns", "typewriter", "target", "district",
-        "version", "packId", "gameVersion", "forgeVersion", "ignoredIssues", "triggerMode", "sprite", "mask",
+        "version", "packId", "gameVersion", "forgeVersion", "ignoredIssues", "machineWords", "triggerMode", "sprite", "mask",
         "sortingOrder", "position", "active", "enabled", "color", "tint", "gameObjects", "components",
         "internalName", "navigatorButtons", "value",
     };

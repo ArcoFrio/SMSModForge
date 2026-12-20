@@ -152,8 +152,10 @@ public sealed class ActionListViewModel : ObservableObject
 /// add does: <paramref name="wrap"/> makes a row as the record makes its rows (its remove, its context), and
 /// <paramref name="changed"/> is what the record does after changing the list. The model is read each time: a record
 /// read again from an undo step has a list of its own.
+/// <para/>
+/// <see cref="IUnchanging"/> (2.1.0), or WPF would hold it, and its record with it, for as long as the editor runs.
 /// </summary>
-public sealed class ConditionClip
+public sealed class ConditionClip : IUnchanging
 {
     private readonly Func<List<NodeConditionDef>> _model;
     private readonly ObservableCollection<NodeConditionViewModel> _rows;
@@ -199,7 +201,7 @@ public sealed class ConditionClip
 }
 
 /// <summary>The action-list counterpart of <see cref="ConditionClip"/>.</summary>
-public sealed class ActionClip
+public sealed class ActionClip : IUnchanging
 {
     private readonly Func<List<NodeActionDef>> _model;
     private readonly ObservableCollection<NodeActionViewModel> _rows;

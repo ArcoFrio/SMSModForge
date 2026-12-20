@@ -196,7 +196,7 @@ public sealed class GameConditionRowViewModel : ObservableObject
 
 /// <summary>A set of the game's conditions that belong together: one line's,
 /// or one script's.</summary>
-public sealed class GameConditionGroupViewModel
+public sealed class GameConditionGroupViewModel : IUnchanging
 {
     public GameConditionGroupViewModel(string title, string note, IReadOnlyList<GameConditionRowViewModel> rows)
     {

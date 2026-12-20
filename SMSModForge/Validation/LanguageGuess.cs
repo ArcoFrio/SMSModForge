@@ -16,12 +16,15 @@ namespace SMSModForge.Validation;
 /// <item><b>The alphabet.</b> Japanese kana, Korean hangul, Chinese characters,
 /// Cyrillic, Greek, Arabic, Hebrew, Thai and Devanagari cannot be mistaken for
 /// one another or for the Latin alphabet. Certain.</item>
-/// <item><b>Little words, between English, Spanish and Portuguese only.</b> "the",
-/// "and", "you" against "el", "los", "¿" against "você", "não", "uma". Only
-/// these three because they are the three with enough real text to measure the
-/// guess against: the game's own English lines, where it must never fire, and
-/// ModForge's shipped Spanish and Portuguese, where it must. A guess between
-/// French and Italian that nobody has measured is not written.</item>
+/// <item><b>Vietnamese's own letters</b> (2.1.0): ơ, ư and the vowels carrying
+/// two marks or a dot below - ạ, ở, ữ - are written in no other language this
+/// knows. Three of them say Vietnamese.</item>
+/// <item><b>Little words, between English, Spanish, Portuguese, French and
+/// German only.</b> "the", "and", "you" against "el", "los", "¿" against
+/// "você", "não", "uma"... Only these five because they are the ones with
+/// enough real text to measure the guess against: the game's own English lines,
+/// where it must never fire, and ModForge's shipped translations, where it must.
+/// A guess between Italian and Dutch that nobody has measured is not written.</item>
 /// </list>
 /// Anything short is not judged at all: "OK!" is every language.
 /// </summary>
@@ -66,8 +69,10 @@ public static class LanguageGuess
 
         if (inExpected * 10 >= letters * 3)
         {
-            // Mostly the right alphabet. Within the Latin one, the little words.
+            // Mostly the right alphabet. Within the Latin one, Vietnamese's own
+            // letters, then the little words.
             if (!expected.Contains(Script.Latin)) return null;
+            if (IsVietnamese(plain, own)) return new Finding("vi");
             string? guess = LatinGuess(plain, own);
             return guess == null ? null : new Finding(guess);
         }
@@ -78,11 +83,12 @@ public static class LanguageGuess
         // Latin letters in a pack written in another alphabet are the one
         // exception to "certain": a name, "ModForge", a [PV:shells] the author
         // spelled out - a Chinese line can be mostly Latin letters and still
-        // be Chinese. Only a line whose little words say it is English,
-        // Spanish or Portuguese is called that.
+        // be Chinese. Only a line whose own letters say it is Vietnamese, or
+        // whose little words say it is one of the five measured, is called that.
         var main = counts.OrderByDescending(c => c.Value).First().Key;
         if (main == Script.Latin)
         {
+            if (IsVietnamese(plain, own)) return new Finding("vi");
             string? latin = LatinGuess(plain, own, anyOwn: true);
             return latin == null ? null : new Finding(latin);
         }
@@ -149,11 +155,34 @@ public static class LanguageGuess
         return counts;
     }
 
+    // ── Vietnamese's own letters ─────────────────────────────────────
+
+    /// <summary>How many of Vietnamese's own letters say a text is Vietnamese. Two: a short
+    /// Vietnamese line ("Xin chào, hôm nay bạn có khỏe không?") has only ạ and ỏ, and
+    /// no other language writes either.</summary>
+    public const int VietnameseLetters = 2;
+
+    /// <summary>
+    /// Whether <paramref name="plain"/> has at least <see cref="VietnameseLetters"/>
+    /// letters only Vietnamese writes - ơ, ư, and U+1EA0 to U+1EF9 (ạ, ả, ấ...
+    /// ỹ) - in a pack that is not itself in Vietnamese. đ is left out: Croatian
+    /// and Serbian write it too.
+    /// </summary>
+    private static bool IsVietnamese(string plain, string own)
+    {
+        if (Shared.PluralRules.LanguageOf(own ?? "") == "vi") return false;
+        int n = 0;
+        foreach (char c in plain)
+            if (c is 'ơ' or 'Ơ' or 'ư' or 'Ư' || (c >= '\u1EA0' && c <= '\u1EF9'))
+                if (++n >= VietnameseLetters) return true;
+        return false;
+    }
+
     // ── The little words ─────────────────────────────────────────────
 
     /// <summary>
-    /// Words that are common in one of the three languages and are not words at
-    /// all in the other two - "no", "a", "de", "as", "do" and "me" are in two
+    /// Words that are common in one of these languages and are not words at
+    /// all in the others - "no", "a", "de", "as", "do" and "me" are in two
     /// or more of them, and so are in none of these lists.
     /// </summary>
     private static readonly Dictionary<string, HashSet<string>> LittleWords = new()
@@ -175,16 +204,36 @@ public static class LanguageGuess
         ["pt"] = new(StringComparer.Ordinal)
         {
             "os", "das", "uma", "não", "é", "você", "vocês", "muito", "muita", "em", "na",
-            "nas", "ao", "à", "isso", "isto", "também", "eu", "ele", "estou", "tenho", "são",
+            "nas", "ao", "isso", "isto", "também", "eu", "ele", "estou", "tenho", "são",
             "então", "já", "até", "pra", "meu", "minha", "com", "agora",
             "quando", "onde", "fazer", "tem", "obrigado", "obrigada", "olá", "bom",
+        },
+        // French and German (2.1.0), measured like the three above on ModForge's
+        // own shipped French and German. Left out for being words in another of
+        // these languages too: le, les, la, que, ou, mais, bien, tu, son, sur (fr);
+        // die, was, in, an, es, so (de); du is both, and Portuguese gave up
+        // "à", which French uses as much.
+        ["fr"] = new(StringComparer.Ordinal)
+        {
+            "des", "une", "est", "et", "je", "vous", "nous", "pas", "avec", "pour", "dans", "très",
+            "c'est", "j'ai", "ça", "cette", "ces", "aussi", "merci", "bonjour", "être", "avoir",
+            "fait", "peut", "elle", "ils", "leur", "notre", "votre", "il", "ce", "au", "aux",
+            "sont", "suis", "mon", "ton", "n'est", "qu'il", "d'un", "d'une", "l'on", "s'il",
+        },
+        ["de"] = new(StringComparer.Ordinal)
+        {
+            "der", "das", "und", "ist", "nicht", "ich", "wir", "ihr", "mit", "auf", "für", "von",
+            "zu", "den", "dem", "ein", "eine", "einen", "auch", "noch", "schon", "wenn", "dann",
+            "aber", "oder", "kann", "hast", "habe", "bist", "sind", "wird", "werden", "dieser",
+            "diese", "dieses", "nur", "sehr", "wie", "hier", "jetzt", "danke", "hallo", "mein",
+            "dein", "sein", "man", "sich", "einem", "einer", "kein", "keine",
         },
     };
 
     private static readonly Regex Word = new(@"[\p{L}']+", RegexOptions.Compiled);
 
     /// <summary>
-    /// Which of English, Spanish and Portuguese a Latin-alphabet text is
+    /// Which of the measured languages (see <see cref="LittleWords"/>) a Latin-alphabet text is
     /// plainly in instead of <paramref name="own"/>, or null.
     /// <para/>
     /// Plainly: at least three of that language's little words, none of the

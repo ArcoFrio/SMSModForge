@@ -286,6 +286,7 @@ public sealed class MaskStudioInWindowTests : IDisposable
     [InlineData("ko")]
     [InlineData("pt-BR")]
     [InlineData("ru")]
+    [InlineData("vi")]
     [InlineData("zh-Hans")]
     public void EdgeSoftnessTakesOpacitysPlace_AndNothingOnTheToolsIsCut(string language)
     {

@@ -10,6 +10,18 @@ using SMSModForge.Shared;
 namespace SMSModForge.Validation;
 
 /// <summary>
+/// Every text of the pack's own words that reads as <see cref="Language"/>,
+/// and what each said when the pack was checked (2.1.0): what the editor moves
+/// into that language's translation when the author asks. A text changed since
+/// is the author's and is left where it is.
+/// </summary>
+public sealed record LanguageMove(string Language, IReadOnlyList<LanguageMove.Text> Texts)
+{
+    /// <summary>One text: its key, and its words as they were checked.</summary>
+    public sealed record Text(string Key, string Words);
+}
+
+/// <summary>
 /// The pack's words against the language it says they are in, and against its
 /// translations.
 /// <para/>
@@ -25,6 +37,7 @@ public static class TranslationValidation
     public const string OnlyInATranslation = "text.onlyInTranslation";
     public const string OtherLanguage = "text.otherLanguage";
     public const string PackInOtherLanguage = "pack.otherLanguage";
+    public const string MachineWritten = "text.machineWritten";
 
     /// <summary>At least this many texts plainly in another language, and at
     /// least half of those that could be judged, is the pack being in that
@@ -51,7 +64,8 @@ public static class TranslationValidation
                 .Select(q => (string?)q["key"] ?? ""),
             StringComparer.OrdinalIgnoreCase);
 
-        CheckLanguage(issues, pack, sites, gameQuests);
+        CheckLanguage(issues, pack, packRoot, sites, gameQuests);
+        CheckMachineWords(issues, pack, sites, gameQuests);
         CheckOnlyInATranslation(issues, pack, packRoot, sites, gameQuests, saved);
         CheckFit(issues, pack, packRoot, sites, gameQuests, saved);
         CheckCodes(issues, pack, packRoot, sites, gameQuests, saved);
@@ -155,7 +169,7 @@ public static class TranslationValidation
     /// most of the pack is in another language, one issue says so instead of
     /// hundreds - that pack is not full of mistakes, it says the wrong language.
     /// </summary>
-    private static void CheckLanguage(List<ValidationIssue> issues, ModPack pack,
+    private static void CheckLanguage(List<ValidationIssue> issues, ModPack pack, string? packRoot,
                                       List<PackTexts.Site> sites, HashSet<string> gameQuests)
     {
         string own = pack.OwnLanguage;
@@ -176,23 +190,72 @@ public static class TranslationValidation
             // The language most of them look like, if most of them say one.
             var named = found.Where(f => f.Finding.Language != null)
                              .GroupBy(f => f.Finding.Language!).OrderByDescending(g => g.Count()).FirstOrDefault();
+            bool one = named != null && named.Count() * 2 > found.Count;
             issues.Add(new ValidationIssue(Severity.Warning, "$." + PackTexts.LanguageField,
-                named != null && named.Count() * 2 > found.Count
-                    ? Loc.F("validation.pack.looksLike", "language", Name(named.Key), "own", ownName)
+                one
+                    ? Loc.F("validation.pack.looksLike", "language", Name(named!.Key), "own", ownName)
                     : Loc.F("validation.pack.notOwnLanguage", "own", ownName),
-                PackInOtherLanguage));
+                PackInOtherLanguage)
+                { WrittenIn = one ? CodeFor(named!.Key, null) : null });
             return;
         }
 
+        // Each language's texts together: moving one moves every text typed in
+        // that language, which is what the author meant by all of them.
+        var moves = found.Where(f => f.Finding.Language != null)
+                         .GroupBy(f => f.Finding.Language!, StringComparer.OrdinalIgnoreCase)
+                         .ToDictionary(g => g.Key,
+                                       g => new LanguageMove(CodeFor(g.Key, packRoot), g.Select(f => new LanguageMove.Text(f.Site.Key, f.Site.Text ?? "")).ToList()),
+                                       StringComparer.OrdinalIgnoreCase);
         foreach (var (site, finding) in found)
             issues.Add(new ValidationIssue(Severity.Warning, Where(site, pack, gameQuests),
                 finding.Language != null
                     ? Loc.F("validation.text.looksLike", "language", Name(finding.Language), "own", ownName)
                     : Loc.F("validation.text.notOwnLanguage", "own", ownName),
-                OtherLanguage));
+                OtherLanguage)
+                { Move = finding.Language != null ? moves[finding.Language] : null });
+    }
+
+    /// <summary>
+    /// Each default text the editor wrote by machine translation when it was
+    /// moved (2.1.0), for as long as it still says what the machine wrote: a
+    /// warning, so the author reads every one. Changing the text, or silencing
+    /// the warning, says it has been read.
+    /// </summary>
+    private static void CheckMachineWords(List<ValidationIssue> issues, ModPack pack,
+                                          List<PackTexts.Site> sites, HashSet<string> gameQuests)
+    {
+        if (pack.MachineWords == null || pack.MachineWords.Count == 0) return;
+        foreach (var site in sites)
+        {
+            if (PackTexts.IsEmpty(site.Text)) continue;
+            if (!pack.MachineWords.TryGetValue(site.Key, out var made) || made == null) continue;
+            if (PackTexts.Normal(made.Text) != PackTexts.Normal(site.Text)) continue;
+            issues.Add(new ValidationIssue(Severity.Warning, Where(site, pack, gameQuests),
+                Loc.F("validation.text.machineWritten", "language", Name(made.From),
+                      "own", TranslationFiles.NativeName(pack.OwnLanguage) ?? pack.OwnLanguage),
+                MachineWritten));
+        }
     }
 
     private static string Name(string code) => TranslationFiles.NativeName(code) ?? code;
+
+    /// <summary>
+    /// The code a language found in the pack's words is filed under (2.1.0): the
+    /// pack's own translation into it when it has one - its Brazilian Portuguese
+    /// for Portuguese - and otherwise the code ModForge itself uses, which for
+    /// Portuguese is pt-BR.
+    /// </summary>
+    internal static string CodeFor(string found, string? packRoot)
+    {
+        if (packRoot != null)
+            foreach (string path in PackTranslations.Files(packRoot))
+            {
+                string code = Path.GetFileNameWithoutExtension(path);
+                if (string.Equals(PluralRules.LanguageOf(code), found, StringComparison.OrdinalIgnoreCase)) return code;
+            }
+        return string.Equals(found, "pt", StringComparison.OrdinalIgnoreCase) ? "pt-BR" : found;
+    }
 
     /// <summary>Every text with no words of the pack's own that one of its
     /// translations has words for.</summary>

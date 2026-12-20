@@ -116,6 +116,21 @@ internal static class WindowHarness
         }
     }
 
+    private static readonly System.Collections.Generic.List<WeakReference> Closed = new();
+
+    /// <summary>How many of the windows this run has closed are still in memory, once everything that can be let go has been.</summary>
+    public static int ClosedAndAlive()
+    {
+        for (int i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            Ui.Invoke(Pump);   // WPF's own clearing up is work for its thread
+        }
+        GC.Collect();
+        lock (Closed) return Closed.Count(r => r.IsAlive);
+    }
+
     /// <summary>Run <paramref name="body"/> on the UI thread and rethrow whatever
     /// it threw on this one, so a failure reads as an ordinary test failure.</summary>
     public static void Run(Action<MainWindow> body)
@@ -147,6 +162,7 @@ internal static class WindowHarness
             finally
             {
                 try { window?.Close(); } catch { /* closing is not the test */ }
+                if (window != null) lock (Closed) Closed.Add(new WeakReference(window));
             }
         }, DispatcherPriority.Normal);
 

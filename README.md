@@ -1,4 +1,4 @@
-﻿# SMSModForge 2.0.0
+﻿# SMSModForge 2.1.0
 
 A toolkit for making mod content for **Starmaker Story 1.8E**, in two parts:
 

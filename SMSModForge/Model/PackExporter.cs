@@ -481,6 +481,11 @@ public static class PackExporter
         // an edit can still be undone: the pack plays the edits, and a player
         // has no use for the takes they were cut from.
         if (Services.Audio.SfxEdits.IsKept(norm)) return true;
+
+        // The pictures an author chose for the pack's icon (2.1.0): the game
+        // reads only the icon made from one of them (Shared.PackIcon.File), and
+        // a photo kept for framing again has no business in a player's download.
+        if (norm.StartsWith(Shared.PackIcon.SourceFolder + "/", StringComparison.OrdinalIgnoreCase)) return true;
         if (norm.StartsWith(Shared.PackTexts.Folder + "/", StringComparison.OrdinalIgnoreCase)
             && norm.EndsWith(".bak", StringComparison.OrdinalIgnoreCase)) return true;
 

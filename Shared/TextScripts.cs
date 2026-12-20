@@ -8,7 +8,8 @@ namespace SMSModForge.Shared
     /// <para/>
     /// The game's fonts draw Latin, Cyrillic and Greek — the last two through
     /// Windows' own Segoe UI, put behind them by the plugin. What they cannot
-    /// draw at all is Chinese, Japanese, Korean and Thai, and those need a
+    /// draw at all is Chinese, Japanese, Korean and Thai (and most of
+    /// Vietnamese's stacked marks), and those need a
     /// Windows font of their own loaded before a line using them is shown.
     /// <para/>
     /// Asked of the TEXT rather than of the player's language setting, because
@@ -43,6 +44,9 @@ namespace SMSModForge.Shared
             Chinese,
             Korean,
             Thai,
+            /// <summary>Latin with Vietnamese's stacked marks (ạ, ở, ữ: U+1EA0 to
+            /// U+1EF9), which the game's fonts mostly lack (2.1.0).</summary>
+            Vietnamese,
         }
 
         /// <summary>
@@ -55,7 +59,7 @@ namespace SMSModForge.Shared
             var found = new List<Script>();
             if (string.IsNullOrEmpty(text)) return found;
 
-            bool han = false, kana = false, hangul = false, thai = false;
+            bool han = false, kana = false, hangul = false, thai = false, vietnamese = false;
 
             foreach (char c in text)
             {
@@ -71,8 +75,9 @@ namespace SMSModForge.Shared
                 else if (c >= 0x3400 && c <= 0x4DBF) han = true;        // CJK extension A
                 else if (c >= 0xF900 && c <= 0xFAFF) han = true;        // compatibility ideographs
                 else if (c >= 0x0E00 && c <= 0x0E7F) thai = true;
+                else if (c >= 0x1EA0 && c <= 0x1EF9) vietnamese = true;
 
-                if (kana && hangul && han && thai) break;
+                if (kana && hangul && han && thai && vietnamese) break;
             }
 
             // Both, when both are there, and that is not belt and braces: it
@@ -98,6 +103,7 @@ namespace SMSModForge.Shared
             if (han) found.Add(Script.Chinese);
             if (hangul) found.Add(Script.Korean);
             if (thai) found.Add(Script.Thai);
+            if (vietnamese) found.Add(Script.Vietnamese);
             return found;
         }
 
@@ -113,6 +119,7 @@ namespace SMSModForge.Shared
                 case Script.Japanese: return new[] { "Yu Gothic", "Meiryo", "MS Gothic" };
                 case Script.Korean: return new[] { "Malgun Gothic", "Gulim" };
                 case Script.Thai: return new[] { "Leelawadee UI", "Tahoma" };
+                case Script.Vietnamese: return new[] { "Segoe UI", "Arial" };
                 default: return new string[0];
             }
         }

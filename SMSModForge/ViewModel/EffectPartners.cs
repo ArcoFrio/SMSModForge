@@ -125,7 +125,7 @@ public sealed class EffectPartners : ObservableObject
 }
 
 /// <summary>One of the effects the picked one plays together with: a link to it, and a button that parts them.</summary>
-public sealed class EffectPartnerRow
+public sealed class EffectPartnerRow : IUnchanging
 {
     public EffectPartnerRow(EffectViewModel effect, EffectPartners box)
     {

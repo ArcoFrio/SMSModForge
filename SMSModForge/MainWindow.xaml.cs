@@ -144,7 +144,7 @@ public partial class MainWindow : Window
                 MessageBoxButton.OK, MessageBoxImage.Information);
             vm.ShowNotice = ShowNotice;
             // Another pack, or a new one, asks the mask studio first.
-            vm.LeaveMaskStudio = () => _studio == null || _studio.TryClose();
+            vm.LeaveMaskStudio = () => (_studio == null || _studio.TryClose()) && (_iconStudio == null || _iconStudio.TryClose());
             vm.CommitEditsInProgress = CommitPendingEdits;
             WatchRenamesThroughFocus();
             vm.ConfirmSave = (changes, packRoot) =>
@@ -1865,6 +1865,7 @@ public partial class MainWindow : Window
         // An open mask studio is asked first: its strokes are saved, dropped, or
         // the window stays (1.9.0).
         if (_studio != null && !_studio.TryClose()) { e.Cancel = true; return; }
+        if (_iconStudio != null && !_iconStudio.TryClose()) { e.Cancel = true; return; }
 
         // Under the harness, close and touch nothing. Both of the things below
         // reach out of the window and onto the machine of whoever is running
@@ -2150,20 +2151,56 @@ public partial class MainWindow : Window
             : Loc.T("issues.noCode");
 
         // Only on an issue that carries a change to make.
-        var fixVisibility = issue.Fix != null ? Visibility.Visible : Visibility.Collapsed;
+        bool fixable = issue.Fix != null || issue.Move != null || issue.WrittenIn != null;
+        var fixVisibility = fixable ? Visibility.Visible : Visibility.Collapsed;
         MenuFixSeparator.Visibility = fixVisibility;
         MenuFixIssue.Visibility = fixVisibility;
-        if (issue.Fix != null)
-            MenuFixIssue.Header = Loc.F("home.menuUseNameToken", "token", issue.Fix.Becomes);
-        // The line itself is changed, which means the pack's own words.
+        // The pack's own words are what each changes.
         bool translating = DataContext is MainViewModel { IsEditingTranslation: true };
         MenuFixIssue.IsEnabled = !translating;
-        MenuFixIssue.ToolTip = Loc.T(translating ? "home.menuUseNameToken.inTranslation" : "home.menuUseNameToken.tip");
+        string own = DataContext is MainViewModel m ? m.PackLanguage : "";
+        string ownName = TranslationFiles.NativeName(own) ?? own;
+        if (issue.Fix != null)
+        {
+            MenuFixIssue.Header = Loc.F("home.menuUseNameToken", "token", issue.Fix.Becomes);
+            MenuFixIssue.ToolTip = Loc.T(translating ? "home.menuUseNameToken.inTranslation" : "home.menuUseNameToken.tip");
+        }
+        else if (issue.Move != null)
+        {
+            string language = TranslationFiles.NativeName(issue.Move.Language) ?? issue.Move.Language;
+            MenuFixIssue.Header = Loc.F("home.menuMoveToTranslation", "language", language);
+            MenuFixIssue.ToolTip = translating
+                ? Loc.T("home.menuUseNameToken.inTranslation")
+                : Loc.F("home.menuMoveToTranslation.tip", "language", language, "own", ownName);
+        }
+        else if (issue.WrittenIn != null)
+        {
+            string language = TranslationFiles.NativeName(issue.WrittenIn) ?? issue.WrittenIn;
+            MenuFixIssue.Header = Loc.F("home.menuChangeWrittenIn", "language", language);
+            MenuFixIssue.ToolTip = translating
+                ? Loc.T("home.menuUseNameToken.inTranslation")
+                : Loc.F("home.menuChangeWrittenIn.tip", "language", language);
+        }
     }
 
-    private void FixIssue_Click(object sender, RoutedEventArgs e)
+    private async void FixIssue_Click(object sender, RoutedEventArgs e)
     {
-        if (DataContext is MainViewModel vm && SelectedIssue is { } i) vm.FixIssue(i);
+        if (DataContext is not MainViewModel vm || SelectedIssue is not { } i) return;
+        if (i.Fix != null) { vm.FixIssue(i); return; }
+        if (i.WrittenIn != null) { vm.UseWrittenIn(i); return; }
+        if (i.Move == null) return;
+
+        string language = TranslationFiles.NativeName(i.Move.Language) ?? i.Move.Language;
+        string own = TranslationFiles.NativeName(vm.PackLanguage) ?? vm.PackLanguage;
+        if (!Services.TestMode.Active
+            && MessageBox.Show(this, Loc.P("issues.move.ask", i.Move.Texts.Count, "language", language, "own", own),
+                               Loc.T("issues.move.title"), MessageBoxButton.OKCancel, MessageBoxImage.Question)
+               != MessageBoxResult.OK)
+            return;
+        var was = Cursor;
+        Cursor = System.Windows.Input.Cursors.Wait;
+        try { await vm.MoveToTranslation(i); }
+        finally { Cursor = was; }
     }
 
     private void IgnoreIssue_Click(object sender, RoutedEventArgs e)
@@ -2339,6 +2376,7 @@ public partial class MainWindow : Window
             if (ReferenceEquals(_studio.Host, host)) { _studio.Focus(); return; }
             if (!_studio.TryClose()) return;
         }
+        if (_iconStudio != null && !_iconStudio.TryClose()) return;
         CommitPendingEdits();
 
         var shown = preview();
@@ -2357,6 +2395,58 @@ public partial class MainWindow : Window
         {
             if (ReferenceEquals(_studio, studio)) MainTabs.Visibility = Visibility.Collapsed;
         });
+    }
+
+    private PackIconStudio? _iconStudio;
+
+    /// <summary>The pack icon studio open now, or null - for tests.</summary>
+    internal PackIconStudio? CurrentPackIconStudio => _iconStudio;
+
+    private void PackIconButton_Click(object sender, RoutedEventArgs e) => OpenPackIconStudio();
+
+    /// <summary>
+    /// The pack's icon (2.1.0), framed in place of the tabs as a mask is painted:
+    /// the same slide in and out, and never beside a mask studio.
+    /// </summary>
+    internal void OpenPackIconStudio()
+    {
+        if (DataContext is not MainViewModel vm) return;
+        if (string.IsNullOrWhiteSpace(vm.PackRoot))
+        {
+            if (!Services.TestMode.Active)
+                Box(Loc.T("packIcon.saveFirst"), Loc.T("packIcon.title"), MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        if (_iconStudio != null) { _iconStudio.Focus(); return; }
+        if (_studio != null && !_studio.TryClose()) return;
+        CommitPendingEdits();
+
+        var studio = new PackIconStudio(vm.PackRoot!, vm.PackName, vm.Pack.Icon, vm.SetPackIcon);
+        studio.Closed += (_, _) => PutTheTabsBack(studio);
+        _iconStudio = studio;
+        _languageBarWas = EditingLanguageBar.Visibility;
+        EditingLanguageBar.Visibility = Visibility.Collapsed;
+        MaskStudioHost.Content = studio;
+        MaskStudioHost.Visibility = Visibility.Visible;
+        Services.Motion.Slide(MaskStudioHost, MainTabs, fromRight: true, () =>
+        {
+            if (ReferenceEquals(_iconStudio, studio)) MainTabs.Visibility = Visibility.Collapsed;
+        });
+    }
+
+    private void PutTheTabsBack(PackIconStudio studio)
+    {
+        if (!ReferenceEquals(_iconStudio, studio)) return;
+        _iconStudio = null;
+        MainTabs.Visibility = Visibility.Visible;
+        EditingLanguageBar.Visibility = _languageBarWas;
+        Services.Motion.Slide(MainTabs, MaskStudioHost, fromRight: false, () =>
+        {
+            if (!ReferenceEquals(MaskStudioHost.Content, studio)) return;
+            MaskStudioHost.Content = null;
+            MaskStudioHost.Visibility = Visibility.Collapsed;
+        });
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, new Action(KeepTabsClearOfLanguage));
     }
 
     private void PutTheTabsBack(MaskStudio studio)

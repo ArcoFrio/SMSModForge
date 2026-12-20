@@ -139,6 +139,9 @@ public static class PackRepository
         if (File.Exists(legacy)) File.Delete(legacy);
 
         DecodeAnimations(pack, packRoot);
+        // The icon the game shows before the pack's name, made from the picture
+        // and its framing (2.1.0); taken away when the pack has none.
+        Services.PackIconRender.Write(pack, packRoot);
         return json;
     }
 

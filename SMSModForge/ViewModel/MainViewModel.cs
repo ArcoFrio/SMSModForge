@@ -23,7 +23,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
     public ModPack Pack
     {
         get => _pack;
-        private set { _pack = value; OnPropertyChanged(); OnPropertyChanged(nameof(PackName)); }
+        private set { _pack = value; OnPropertyChanged(); OnPropertyChanged(nameof(PackName)); RaisePackIcon(); }
     }
 
     /// <summary>JSON snapshot of the pack as of the last load/save. Compared
@@ -603,6 +603,9 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         if (PackRoot != null)
             foreach (var code in Services.Translation.PackTranslationJob.Languages(PackRoot))
                 codes.Add(code);
+        // And one held for the next save that has no file yet: texts moved into
+        // a new translation (2.1.0) are looked at there before they are saved.
+        foreach (var code in _heldTranslations.Keys) codes.Add(code);
         // The pack's own words are the first entry, not a translation of them.
         string own = Pack.OwnLanguage;
         codes.Remove(own);
@@ -2432,6 +2435,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
             System.Windows.Input.CommandManager.InvalidateRequerySuggested();
             OnPropertyChanged(nameof(Title));
             OnPropertyChanged(nameof(PackName));
+            RaisePackIcon();
             OnPropertyChanged(nameof(CanChooseLoadPackOnStart));
             // The export commands' CanExecute is gated on PackRoot — kick
             // a requery so the menu items flip between disabled (in-
@@ -2487,6 +2491,52 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     /// <summary>The pack's name, over the pages in an EX theme's header.</summary>
     public string PackName => Pack.PackId;
+
+    private string _packIconKey = "";
+    private System.Windows.Media.Imaging.BitmapSource? _packIconImage;
+
+    /// <summary>
+    /// The pack's icon as the game will show it (2.1.0), or null when it has none
+    /// or the pack has no folder yet: drawn by the same code the save writes the
+    /// game's picture with, again only when the framing changes.
+    /// </summary>
+    public System.Windows.Media.Imaging.BitmapSource? PackIconImage
+    {
+        get
+        {
+            var icon = Pack.Icon;
+            string key = icon == null || string.IsNullOrWhiteSpace(icon.Picture) || string.IsNullOrEmpty(PackRoot)
+                ? ""
+                : string.Join("|", PackRoot, icon.Picture,
+                              icon.X.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                              icon.Y.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                              icon.Zoom.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
+                              icon.Rotation.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+            if (key != _packIconKey)
+            {
+                _packIconKey = key;
+                var pixels = key.Length == 0 ? null : Services.PackIconRender.Make(Pack, PackRoot!);
+                _packIconImage = pixels == null ? null : Services.PackIconRender.ToBitmap(pixels);
+            }
+            return _packIconImage;
+        }
+    }
+
+    /// <summary>Whether the pack has an icon to show.</summary>
+    public bool HasPackIcon => PackIconImage != null;
+
+    /// <summary>Give the pack this icon, or take its icon away (null) - one step of Undo.</summary>
+    public void SetPackIcon(PackIconDef? icon)
+    {
+        EditWithUndo(() => Pack.Icon = icon?.Copy());
+        RaisePackIcon();
+    }
+
+    private void RaisePackIcon()
+    {
+        OnPropertyChanged(nameof(PackIconImage));
+        OnPropertyChanged(nameof(HasPackIcon));
+    }
 
     /// <summary>Menu-bar corner label: the game build this editor targets.</summary>
     public string GameVersionHeader => Loc.F("window.forGame", "version", ModPack.CurrentGameVersion);
@@ -6315,6 +6365,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         // migration still displayed whatever the box had, so the field and the
         // file disagreed the moment a pack was opened.
         RefreshPackVersionDisplay();
+        RaisePackIcon();
     }
 
     /// <summary>
@@ -10940,7 +10991,7 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
 
     /// <summary>One of the pack's auto-trigger patterns, for the button over a
     /// dialogue line that writes one in (the author, 1.7.0).</summary>
-    public sealed record SfxPatternOption(string Pattern, string SfxName, SfxViewModel Sfx);
+    public sealed record SfxPatternOption(string Pattern, string SfxName, SfxViewModel Sfx) : IUnchanging;
 
     /// <summary>
     /// Every auto-trigger pattern in the pack, by sound and then in the order
@@ -11331,6 +11382,106 @@ public sealed partial class MainViewModel : ObservableObject, IGameConditionEdit
         }
         Validate();
         return same;
+    }
+
+    /// <summary>
+    /// What the move to a translation sends its texts to (2.1.0): Google, unless
+    /// a test hands in its own. Null for Google.
+    /// </summary>
+    internal Services.Translation.TranslationRun.Send? MoveTranslator { get; set; }
+
+    /// <summary>How the move waits between batches, so tests do not spend real seconds.</summary>
+    internal Services.Translation.TranslationRun.Wait MoveWait { get; set; }
+        = (howLong, cancel) => System.Threading.Tasks.Task.Delay(howLong, cancel);
+
+    /// <summary>
+    /// Move every text the check found typed in another language into that
+    /// language's translation (2.1.0). Each becomes the translation's words, as a
+    /// translation of the pack's own words - which Google writes, from it, so
+    /// nothing is left empty; each so written is listed as a warning until the
+    /// author has read it. A text Google could not do keeps no default words, as
+    /// a line typed only in a translation does.
+    /// <para/>
+    /// Only texts that still say what the check read: one edited since is the
+    /// author's and stays. Only from the pack's own words, and only in a pack
+    /// that has a folder to keep the translation in. One Undo step; the
+    /// translation is held, and written with the next save like any other.
+    /// </summary>
+    /// <returns>How many texts moved.</returns>
+    public async System.Threading.Tasks.Task<int> MoveToTranslation(ValidationIssue issue)
+    {
+        var move = issue?.Move;
+        if (move == null || IsEditingTranslation || PackRoot == null) return 0;
+        string from = move.Language, own = Pack.OwnLanguage;
+        if (string.Equals(from, own, StringComparison.OrdinalIgnoreCase)) return 0;
+
+        // What Google makes of each, keyed by text. Unreachable is not an error:
+        // those texts keep no default words, and the pack's check says so.
+        var machine = new Dictionary<string, string>(StringComparer.Ordinal);
+        var lines = move.Texts.Select(t => new Services.Translation.TranslationRun.Line(t.Key, t.Words)).ToList();
+        Services.Translation.GoogleTranslator? google = null;
+        try
+        {
+            var send = MoveTranslator;
+            if (send == null) { google = new Services.Translation.GoogleTranslator(); send = google.Send; }
+            var run = new Services.Translation.TranslationRun(send, MoveWait);
+            foreach (var one in await run.Go(lines, from, own))
+                if (one.Usable && !Shared.PackTexts.IsEmpty(one.Text)) machine[one.Key] = one.Text;
+        }
+        catch (Exception) { /* nothing translated: every text keeps no default words */ }
+        finally { google?.Dispose(); }
+
+        // Gone to Pack translations, or into another language, while Google was asked.
+        if (IsEditingTranslation || PackRoot == null) return 0;
+
+        int moved = 0;
+        CommitPendingRenames();
+        Undo.Checkpoint();
+        RebindKeepingSelection(() =>
+        {
+            var slots = Services.Translation.LanguageSession.Slots(Pack, out _)
+                .GroupBy(s => s.Key, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            var file = TranslationFileOf(from) ?? new Shared.TextFile();
+            foreach (var text in move.Texts)
+            {
+                if (!slots.TryGetValue(text.Key, out var slot)) continue;
+                if (Shared.PackTexts.Normal(slot.Get()) != Shared.PackTexts.Normal(text.Words)) continue;
+                machine.TryGetValue(text.Key, out var words);
+                words ??= "";
+                slot.Set(words);
+                Services.Translation.LanguageSession.Put(file, text.Key, text.Words, words);
+                if (words.Length > 0) Pack.MachineWords[text.Key] = new MachineWords { From = from, Text = words };
+                else Pack.MachineWords.Remove(text.Key);
+                moved++;
+            }
+            if (moved == 0) return;
+            // With the texts that now have no default words, which would
+            // otherwise be set aside as unused.
+            var source = PackTranslations.Source(Pack, file);
+            _heldTranslations[from] = PackTranslations.Text(Pack, from, source, file);
+        }, asUndoStep: true);
+
+        RefreshEditingLanguageOptions();
+        OnPropertyChanged(nameof(HasUnsavedChanges));
+        Validate();
+        return moved;
+    }
+
+    /// <summary>
+    /// Say the pack is written in the language the check found most of it in
+    /// (2.1.0): what a pack typed in Vietnamese and left saying English needs.
+    /// Nothing in it changes but that. One Undo step.
+    /// </summary>
+    public bool UseWrittenIn(ValidationIssue issue)
+    {
+        string? code = issue?.WrittenIn;
+        if (string.IsNullOrWhiteSpace(code) || IsEditingTranslation
+            || string.Equals(code, Pack.OwnLanguage, StringComparison.OrdinalIgnoreCase)) return false;
+        Undo.Checkpoint();
+        PackLanguage = code;
+        Validate();
+        return true;
     }
 
     /// <summary>Hear about everything again.</summary>

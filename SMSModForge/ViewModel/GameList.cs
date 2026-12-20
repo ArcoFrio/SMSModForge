@@ -77,10 +77,12 @@ public abstract class GameList<TRow, TRecord> : ObservableObject where TRow : Ga
     {
         _records = records; _goTo = goTo; _showing = showing;
         ClearFilterCommand = new RelayCommand(() => FilterText = "");
+        ClearAllCommand = ClearFilterCommand;   // words are all there is to clear: these lists have no filters beside the box
         ChangeCommand = new RelayCommand(() => { if (_selected is { } row && (AlwaysCard || !row.IsChanged)) change(row); });
     }
 
     public RelayCommand ClearFilterCommand { get; }
+    public RelayCommand ClearAllCommand { get; }
 
     /// <summary>The card's button: a record of the pack's that changes the one shown.</summary>
     public RelayCommand ChangeCommand { get; }
@@ -177,14 +179,17 @@ public abstract class GameList<TRow, TRecord> : ObservableObject where TRow : Ga
         {
             if (!SetField(ref _filterText, value ?? "")) return;
             OnPropertyChanged(nameof(HasText));
+            OnPropertyChanged(nameof(HasFilter));
             View?.Refresh();
             OnPropertyChanged(nameof(None));
         }
     }
 
     public bool HasText => _filterText.Length > 0;
+    public bool HasFilter => HasText;
     public bool HasFacets => false;
     public bool AnyChosen => false;
+    public bool ShowsChosen => false;
     public IReadOnlyList<object> Chosen => Array.Empty<object>();
     public IReadOnlyList<object> Facets => Array.Empty<object>();
     public bool IsOpen { get => false; set { } }

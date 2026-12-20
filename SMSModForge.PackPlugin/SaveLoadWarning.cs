@@ -488,8 +488,10 @@ namespace SMSModForge.PackPlugin
             var rowSize = buttons.gameObject.AddComponent<LayoutElement>();
             rowSize.preferredHeight = rowSize.minHeight = 72;
 
+            var made = new List<RectTransform>();
             foreach (var button in buttonsLeftToRight)
-                AddButton(buttons, button.Label, button.Colour == GoOnColour, body, button.OnClick);
+                made.Add(AddButton(buttons, button.Label, button.Colour == GoOnColour, body, button.OnClick));
+            FitButtons(made, width - layout.padding.left - layout.padding.right, row.spacing);
 
             var appear = root.AddComponent<ForgeAppear>();
             appear.Panel = panel;
@@ -689,13 +691,51 @@ namespace SMSModForge.PackPlugin
             tmp.raycastTarget = false;
         }
 
-        private static void AddButton(RectTransform parent, string label, bool primary, TMP_FontAsset font, Action onClick)
+        private static RectTransform AddButton(RectTransform parent, string label, bool primary, TMP_FontAsset font,
+                                               Action onClick)
         {
             var rect = Child(parent, label);
             var size = rect.gameObject.AddComponent<LayoutElement>();
-            size.preferredWidth = 320;
+            size.preferredWidth = ButtonWidth;
             size.preferredHeight = 64;
             ForgeLook.Button(rect, label, font, primary, onClick);
+            return rect;
+        }
+
+        /// <summary>A window's button, unless its words need more.</summary>
+        private const float ButtonWidth = 320f;
+
+        /// <summary>Space kept on each side of a button's words.</summary>
+        private const float ButtonInset = 28f;
+
+        /// <summary>
+        /// Make the buttons wide enough for the longest of their words, all the
+        /// same width: the Russian "Back to the main menu" ran past its button
+        /// and over the one beside it. When even the whole row is not enough,
+        /// they share it and the words shrink to fit.
+        /// </summary>
+        /// <param name="room">The panel's width inside its padding.</param>
+        private static void FitButtons(IList<RectTransform> buttons, float room, float spacing)
+        {
+            if (buttons.Count == 0) return;
+            float wanted = ButtonWidth;
+            foreach (var button in buttons)
+            {
+                var words = button.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (words != null) wanted = Mathf.Max(wanted, words.GetPreferredValues(words.text).x + 2 * ButtonInset);
+            }
+            float each = Mathf.Min(wanted, (room - spacing * (buttons.Count - 1)) / buttons.Count);
+            foreach (var button in buttons)
+            {
+                button.GetComponent<LayoutElement>().preferredWidth = each;
+                if (each >= wanted) continue;
+                var words = button.GetComponentInChildren<TextMeshProUGUI>(true);
+                if (words == null) continue;
+                words.margin = new Vector4(ButtonInset / 2, 0, ButtonInset / 2, 0);
+                words.enableAutoSizing = true;
+                words.fontSizeMax = words.fontSize;
+                words.fontSizeMin = 16;
+            }
         }
 
         /// <summary>The font the game's own interface is written in, so the

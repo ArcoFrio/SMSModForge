@@ -40,11 +40,12 @@ namespace SMSModForge.Shared
                 { "ja", "日本語" },
                 { "ko", "한국어" },
                 { "ru", "Русский" },
+                { "vi", "Tiếng Việt" },
             };
 
         /// <summary>The languages with a flag on the main menu, from the bottom
         /// up. Each has a picture built into the plugin under its code.</summary>
-        public static readonly string[] Flagged = { "en", "es", "pt-BR", "zh-Hans", "de", "fr", "ja", "ko", "ru" };
+        public static readonly string[] Flagged = { "en", "es", "pt-BR", "zh-Hans", "de", "fr", "ja", "ko", "ru", "vi" };
 
         /// <summary>A language's name in itself, or null when it is not one of
         /// <see cref="Names"/>.</summary>

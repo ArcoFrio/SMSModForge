@@ -63,7 +63,7 @@ public sealed class SfxEditorViewModel : ObservableObject
     // ── The recordings ───────────────────────────────────────────────────
 
     /// <summary>One recording: the sound, or one of its variants.</summary>
-    public sealed class Recording
+    public sealed class Recording : IUnchanging
     {
         public string File { get; init; } = "";
         public string Name => Path.GetFileName(File);
@@ -170,7 +170,7 @@ public sealed class SfxEditorViewModel : ObservableObject
 
     /// <summary>Recordings already read, by path and the file's size and time:
     /// coming back to a sound, or undoing a cut, does not read it again.</summary>
-    private static readonly Dictionary<string, AudioData> _read = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly AudioReadings _read = new(256L << 20);
 
     private static AudioData? Read(string path)
     {
@@ -178,14 +178,9 @@ public sealed class SfxEditorViewModel : ObservableObject
         {
             var info = new FileInfo(path);
             string id = path + "|" + info.Length + "|" + info.LastWriteTimeUtc.Ticks;
-            lock (_read)
-                if (_read.TryGetValue(id, out var known)) return known;
+            if (_read.Find(id) is { } known) return known;
             var data = AudioData.Load(path);
-            lock (_read)
-            {
-                if (_read.Count > 64) _read.Clear();
-                _read[id] = data;
-            }
+            _read.Keep(id, data);
             return data;
         }
         catch (Exception) { return null; }

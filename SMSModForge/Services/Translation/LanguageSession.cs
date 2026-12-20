@@ -363,7 +363,7 @@ public sealed class LanguageSession
 
     /// <summary>One line of the file, set to <paramref name="text"/>, as a
     /// translation of <paramref name="own"/>.</summary>
-    private static void Put(TextFile file, string key, string text, string own)
+    internal static void Put(TextFile file, string key, string text, string own)
     {
         var entry = file.Find(key);
         if (entry == null)

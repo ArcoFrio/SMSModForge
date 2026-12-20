@@ -1150,7 +1150,7 @@ namespace SMSModForge.PackPlugin
                             AddPackLines(lines, SMSModForge.Shared.PackStatus.Wrap(
                                              SMSModForge.Shared.PackStatus.Bullet + p.MenuLabel, MenuLineWidth,
                                              SMSModForge.Shared.PackStatus.Indent),
-                                         MenuSwitchedOffColour, p.PackId, false);
+                                         MenuSwitchedOffColour, p.PackId, false, PackIconSlot.SpriteOf(p.Icon, Logger));
                             continue;
                         }
 
@@ -1186,7 +1186,8 @@ namespace SMSModForge.PackPlugin
                         // name still reads as a name.
                         var packRows = SMSModForge.Shared.PackStatus.Rows(p.MenuLabel, status, MenuLineWidth);
                         if (colour != Color.white && packRows.Count > 0) packRows[0] = NameInWhite(packRows[0], p.MenuLabel);
-                        AddPackLines(lines, packRows, colour, p.IsValid ? p.PackId : null, true);
+                        AddPackLines(lines, packRows, colour, p.IsValid ? p.PackId : null, true,
+                                     p.IsValid ? PackIconSlot.SpriteOf(p.Icon, Logger) : null);
 
                         // The rows are short because they sit on a menu; the
                         // log is where somebody is told what to DO about each.
@@ -1237,6 +1238,7 @@ namespace SMSModForge.PackPlugin
                     // its name or by a warning under it. Before the box, which
                     // has to stay on top to take its own clicks.
                     if (line.Pack != null) drag.Add(line.Pack, made);
+                    if (line.Icon != null) PackIconSlot.Add(made, line.Icon);
                     if (line.Switch == null) continue;
                     string id = line.Switch;
                     PackSwitchBox.Add(made, line.On, on => SwitchPack(id, on), Logger);
@@ -1463,21 +1465,27 @@ namespace SMSModForge.PackPlugin
             /// is carried when one of them is dragged; null for any other.</summary>
             public readonly string Pack;
 
-            public MenuLine(string text, Color colour, string packSwitch = null, bool on = true, string pack = null)
+            /// <summary>The pack's icon, on its first line when it has one (2.1.0).</summary>
+            public readonly Sprite Icon;
+
+            public MenuLine(string text, Color colour, string packSwitch = null, bool on = true, string pack = null, Sprite icon = null)
             {
                 Text = text;
                 Colour = colour;
                 Switch = packSwitch;
                 On = on;
                 Pack = pack;
+                Icon = icon;
             }
         }
 
         /// <summary>A pack's lines, its box on the first of them.</summary>
-        private static void AddPackLines(List<MenuLine> lines, List<string> rows, Color colour, string packId, bool on)
+        private static void AddPackLines(List<MenuLine> lines, List<string> rows, Color colour, string packId, bool on, Sprite icon)
         {
+            // Every pack's rows keep the icon's room, so every name starts at the same place (2.1.0).
             for (int i = 0; i < rows.Count; i++)
-                lines.Add(new MenuLine(rows[i], colour, i == 0 ? packId : null, on, packId));
+                lines.Add(new MenuLine(SMSModForge.Shared.PackIcon.WithSlot(rows[i]), colour, i == 0 ? packId : null, on, packId,
+                                       i == 0 ? icon : null));
         }
 
         /// <summary>A pack was dropped somewhere else in the list.</summary>
@@ -1874,6 +1882,10 @@ namespace SMSModForge.PackPlugin
             /// for (<see cref="SMSModForge.Shared.PackConflicts"/>).</summary>
             public System.Collections.Generic.List<SMSModForge.Shared.PackConflicts.Change> Changes;
 
+            /// <summary>The pack's icon as its file holds it (<see cref="SMSModForge.Shared.PackIcon.File"/>),
+            /// or null when it has none (2.1.0).</summary>
+            public byte[] Icon;
+
             public string DisplayLabel => string.IsNullOrEmpty(PackId) ? DirName : PackId;
 
             /// <summary>
@@ -1945,6 +1957,9 @@ namespace SMSModForge.PackPlugin
                                 // list's clash warning: read off the manifest
                                 // already parsed, only when the list asks.
                                 if (withChanges) entry.Changes = SMSModForge.Shared.PackConflicts.Of(json);
+                                // Its icon, read only when the manifest says it has one.
+                                if (json[SMSModForge.Shared.PackIcon.Field] != null)
+                                    entry.Icon = archive.ReadBytes(SMSModForge.Shared.PackIcon.File);
                             }
 
                             // Read whether or not the manifest made sense: a

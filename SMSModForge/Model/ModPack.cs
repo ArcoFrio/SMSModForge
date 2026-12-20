@@ -43,6 +43,25 @@ public sealed class ModPack
 
     public bool ShouldSerializeIgnoredIssues() => IgnoredIssues.Count > 0;
 
+    /// <summary>
+    /// The pack's own words the editor wrote by machine translation (2.1.0), by
+    /// text key: a text typed in another language and moved into that
+    /// language's translation gets its default words from Google. Each is
+    /// listed as a warning for as long as the text still says what the machine
+    /// wrote, so the author reads every one. The game never reads it.
+    /// </summary>
+    [JsonProperty("machineWords", Order = 97, NullValueHandling = NullValueHandling.Ignore)]
+    public Dictionary<string, MachineWords> MachineWords { get; set; } = new();
+
+    public bool ShouldSerializeMachineWords() => MachineWords.Count > 0;
+
+    /// <summary>The picture shown before the pack's name, in the game's pack list and
+    /// on the ModForge tab, and how it is framed (2.1.0); null for none.</summary>
+    [JsonProperty(Shared.PackIcon.Field, Order = 5, NullValueHandling = NullValueHandling.Ignore)]
+    public PackIconDef? Icon { get; set; }
+
+    public bool ShouldSerializeIcon() => Icon != null && !string.IsNullOrWhiteSpace(Icon.Picture);
+
     [JsonProperty("packId", Order = 1)]
     public string PackId { get; set; } = "Untitled";
 
@@ -429,4 +448,17 @@ public sealed class ModPack
     [JsonProperty(SMSModForge.Shared.GameConditionEdits.GatesKey, Order = 31)]
     public List<GameGateEditDef> VanillaGates { get; set; } = new();
     public bool ShouldSerializeVanillaGates() => VanillaGates != null && VanillaGates.Any(g => g.Removed.Count > 0);
+}
+
+/// <summary>Default words the editor wrote by machine translation (2.1.0): what
+/// they were translated from, and what the machine made of it.</summary>
+public sealed class MachineWords
+{
+    /// <summary>The language the text was typed in, and moved to.</summary>
+    [JsonProperty("from")]
+    public string From { get; set; } = "";
+
+    /// <summary>What the machine wrote as the pack's own words.</summary>
+    [JsonProperty("text")]
+    public string Text { get; set; } = "";
 }

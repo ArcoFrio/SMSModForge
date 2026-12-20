@@ -115,6 +115,27 @@ public class UiBindingTests
         });
     }
 
+    /// <summary>Every tab and page, built ahead and then shown (2.1.0): the game's lists (GameList) had never had three of the
+    /// names the search box's template binds, which only showed when a test happened to leave the window idle long enough.</summary>
+    [Fact]
+    public void Every_view_binds_only_to_what_is_there()
+    {
+        using var watch = new BindingWatch();
+        WindowHarness.Run(window =>
+        {
+            var tabs = (TabControl)window.FindName("MainTabs");
+            Assert.True(WindowHarness.Until(() => window.WarmedUp, TimeSpan.FromSeconds(60)), "the views were not built ahead");
+            for (int i = 0; i < tabs.Items.Count; i++) { tabs.SelectedIndex = i; WindowHarness.Pump(); window.UpdateLayout(); }
+
+            // Names that are not there. Not what is said only while a view is put together or taken down: a row that has left its
+            // list finds no list above it, and an EX control's glow meets an outer frame of the same name before its own
+            // (measured: all 219 of them look at their own once the window is up).
+            var wrong = watch.Complaints.Where(c => c.Contains("path error", StringComparison.OrdinalIgnoreCase)
+                                                    && !c.Contains("target element is 'ChamferBorder'")).Distinct().ToList();
+            Assert.True(wrong.Count == 0, $"{wrong.Count} broken binding(s):\n  " + string.Join("\n  ", wrong.Take(12)));
+        });
+    }
+
     [Fact]
     public void What_is_added_appears_in_the_list()
     {

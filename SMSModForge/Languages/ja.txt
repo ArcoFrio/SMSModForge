@@ -306,6 +306,10 @@ game.notice.news.1.10.0 = パックの場所に独自のライトを置けるよ
 # en: A pack's progress is now kept by every save the game makes, not only when you sleep.\nPacks can now change the game's own music, sounds, wallpapers and World Map, and the people in its rooms.
 game.notice.news.2.0.0 = パックの進行状況が、寝たときだけでなく、ゲームがセーブするたびに保存されるようになりました。\nパックが、ゲーム本来の音楽、効果音、壁紙、ワールドマップ、そして部屋にいる人々を変えられるようになりました。
 
+# What ModForge 2.1.0 changes for players, one line each (\n starts the next)
+# en: Packs can have an icon of their own, shown before their name in the list of packs.\nModForge can now be read in Vietnamese.
+game.notice.news.2.1.0 = パックに独自のアイコンを付けられるようになり、パック一覧で名前の前に表示されます。\nModForge をベトナム語で読めるようになりました。
+
 [Where an NPC stands]
 
 # Text
@@ -4629,6 +4633,126 @@ statusBar.openIssues.tip = ModForge タブに表示します
 # en: ModForge
 home.modforge = ModForge
 
+# Tooltip on the pack's icon, before its name on the ModForge tab, when the pack has one
+# en: The pack's icon, shown before its name in the game's list of packs. Click to change it.
+home.packIcon.tip = パックのアイコンです。ゲームのパック一覧で名前の前に表示されます。クリックで変更できます。
+
+# Tooltip on the empty square before the pack's name on the ModForge tab, when the pack has no icon
+# en: Give the pack an icon, shown before its name in the game's list of packs. Without one, the place stays empty so every name still starts at the same spot.
+home.packIcon.none.tip = パックにアイコンを付けます。ゲームのパック一覧で名前の前に表示されます。なければその場所は空のままなので、どの名前も同じ位置から始まります。
+
+# The pack icon studio: a picture framed in the square the game's list of packs shows before the pack's name. Its title
+# en: Pack icon
+packIcon.title = パックのアイコン
+
+# Under the studio's title. {name} is the pack's name
+# en: Shown before {name} in the main menu's list of packs.
+packIcon.subtitle = メインメニューのパック一覧で {name} の前に表示されます。
+
+# Tooltip on the studio's Back button
+# en: Back to the tabs (Esc). Changes you have not used are asked about first.
+packIcon.back.tip = タブに戻ります（Esc）。使っていない変更があれば、先に確認します。
+
+# The studio's button that gives the pack the icon as framed
+# en: Use icon
+packIcon.apply = アイコンを使う
+
+# Tooltip on that button
+# en: Give the pack this icon. Saving the pack writes it for the game; Ctrl+Z takes it back.
+packIcon.apply.tip = このアイコンをパックに付けます。パックを保存するとゲーム用に書き出されます。Ctrl+Z で戻せます。
+
+# The studio's button that leaves without changing the pack
+# en: Cancel
+packIcon.cancel = キャンセル
+
+# In the middle of the framing area while no picture is chosen
+# en: Choose a picture, or drop one here. You can move, zoom and turn it inside the square.
+packIcon.empty = 画像を選ぶか、ここにドロップしてください。四角の中で動かしたり、拡大したり、回したりできます。
+
+# Button that opens a picture to frame
+# en: Choose picture…
+packIcon.choose = 画像を選ぶ…
+
+# Tooltip on that button
+# en: Open a picture to frame as the icon. A big one is kept smaller in the pack's folder.
+packIcon.choose.tip = アイコンとして切り取る画像を開きます。大きな画像は小さくしてパックのフォルダーに保存されます。
+
+# Title of the window that picks the picture
+# en: Choose the pack's icon
+packIcon.choose.title = パックのアイコンを選ぶ
+
+# In that window's file-type list
+# en: Pictures
+packIcon.filter = 画像
+
+# Over the zoom slider
+# en: Zoom
+packIcon.zoom = 拡大
+
+# Button that makes the picture fill the square
+# en: Fill
+packIcon.fill = いっぱいに
+
+# Tooltip on that button
+# en: Fill the square, centred: the shorter side of the picture spans it.
+packIcon.fill.tip = 中央に合わせて四角をいっぱいにします。画像の短い辺が四角の端から端までになります。
+
+# Button that shows the whole picture in the square
+# en: Whole picture
+packIcon.whole = 画像全体
+
+# Tooltip on that button
+# en: Fit the whole picture inside the square, centred. The rest of the square stays clear.
+packIcon.whole.tip = 画像全体を中央に合わせて四角に収めます。四角の残りは透明のままです。
+
+# Over the slider that tilts the picture a little
+# en: Straighten
+packIcon.straighten = 傾きの補正
+
+# Tooltip on the button that turns the picture a quarter to the left
+# en: Turn a quarter to the left
+packIcon.turnLeft.tip = 左に90度回す
+
+# Tooltip on the button that turns the picture a quarter to the right
+# en: Turn a quarter to the right
+packIcon.turnRight.tip = 右に90度回す
+
+# Button that takes every turn away
+# en: Upright
+packIcon.upright = まっすぐ
+
+# Tooltip on that button
+# en: Take away every turn and tilt.
+packIcon.upright.tip = 回転と傾きをすべて取り除きます。
+
+# Button that takes the pack's icon away
+# en: Remove icon
+packIcon.remove = アイコンを外す
+
+# Tooltip on that button
+# en: The pack has no icon: its place in the game's list stays empty. Ctrl+Z brings it back.
+packIcon.remove.tip = パックのアイコンをなくします。ゲームの一覧のその場所は空のままになります。Ctrl+Z で戻せます。
+
+# Over the preview of the row in the game's list of packs
+# en: As in the game
+packIcon.inGame = ゲームでの見え方
+
+# Under the framing area
+# en: Drag to move, wheel to zoom, Shift+wheel to straighten
+packIcon.hint = ドラッグで移動、ホイールで拡大、Shift+ホイールで傾きの補正
+
+# Asked when leaving the studio with changes not used
+# en: Use the icon as framed?
+packIcon.leave = この切り取りでアイコンを使いますか？
+
+# When the chosen file cannot be read as a picture
+# en: That file could not be read as a picture.
+packIcon.notPicture = そのファイルは画像として読み込めませんでした。
+
+# When the pack has never been saved, so it has no folder to keep the picture in
+# en: Save the pack first: its icon's picture is kept in the pack's folder.
+packIcon.saveFirst = 先にパックを保存してください。アイコンの画像はパックのフォルダーに保存されます。
+
 # Text
 # en: Version:
 home.version = バージョン：
@@ -4743,6 +4867,30 @@ home.menuUseNameToken.none = そこを名前のトークンに書き換える
 # Tooltip on that menu item while the editor shows one of the pack's translations
 # en: This changes the line in Default: switch the editor back to Default first.
 home.menuUseNameToken.inTranslation = これは「既定」の言葉でセリフを書き換えます。先にエディターを「既定」に戻してください。
+
+# Menu item on an issue about a text typed in another language than the pack's. {language} is that language's own name, such as Tiếng Việt
+# en: Move every {language} text to the {language} translation
+home.menuMoveToTranslation = {language} のテキストをすべて {language} の翻訳へ移す
+
+# Tooltip on that menu item. {own} is the name of the pack's own language
+# en: Each text that looks like {language} becomes the {language} translation of that text. Its Default ({own}) text is machine translated from it by Google, and listed as a warning until you have checked it. Undo takes it all back.
+home.menuMoveToTranslation.tip = {language} に見えるテキストは、それぞれそのテキストの {language} 訳になります。その「既定」({own}) のテキストは Google がそこから機械翻訳し、確認するまで警告として表示されます。元に戻すですべて戻せます。
+
+# Menu item on the issue saying most of the pack is in another language than it says
+# en: Change Written in to {language}
+home.menuChangeWrittenIn = 「書かれている言語」を {language} にする
+
+# Tooltip on that menu item
+# en: Says the pack is written in {language}. No text changes: only the language the pack says its Default text is in.
+home.menuChangeWrittenIn.tip = パックが {language} で書かれていることにします。テキストは何も変わりません。変わるのは、パックの「既定」のテキストの言語だけです。
+
+# Title of the box asking before texts are moved to a translation
+# en: Move to a translation
+issues.move.title = 翻訳へ移す
+
+# The question in that box. {count} is how many texts move
+# en: Move {count} texts that look like {language} into the {language} translation?\n\nTheir Default ({own}) text is machine translated from them by Google, and each is listed as a warning until you have checked it. Undo takes it all back.
+issues.move.ask.other = {language} に見えるテキスト {count} 件を {language} の翻訳へ移しますか？\n\nその「既定」({own}) のテキストは Google がそこから機械翻訳し、それぞれ確認するまで警告として表示されます。元に戻すですべて戻せます。
 
 # Text
 # en: Make mods for Starmaker Story: characters, places, conversations, scenes, effects, screens, quests and more - all in one .smspack file the game loads.
@@ -10887,6 +11035,10 @@ diff.field.forgeVersion = ModForge のバージョン
 # en: Silenced issues
 diff.field.ignoredIssues = 非表示にした問題
 
+# A field name in the list of changes: default texts written by machine translation, still to be checked
+# en: Machine-translated texts
+diff.field.machineWords = 機械翻訳したテキスト
+
 # Save prompt: a field of the pack's, by the name the editor gives it
 # en: When it runs
 diff.field.triggerMode = 実行するとき
@@ -16380,6 +16532,18 @@ docs.translations.writtenIn.term = 書かれている言語
 # en: On the ModForge tab: the language your pack's own words are in. Translations are made from it, lines are spell-checked in it, and a player whose game is in it gets your words as they are.
 docs.translations.writtenIn = ModForge タブにあります。パック自身の言葉の言語です。翻訳はこの言語から作られ、行のつづりはこの言語でチェックされ、ゲームがこの言語のプレイヤーにはあなたの言葉がそのまま届きます。
 
+# Docs: the bold label in front of the next text
+# en: Lines in the wrong language
+docs.translations.wrongLanguage.term = 違う言語で書かれた行
+
+# Docs: a point in the topic. The menu item's name is home.menuMoveToTranslation, here for Spanish
+# en: When Validate finds lines in another language than Written in - Spanish typed into an English pack, say - right-click one of them in the Issues list and choose Move every Español text to the Español translation.
+docs.translations.wrongLanguage = 「検証」が「書かれている言語」とは別の言語の行を見つけたとき（英語のパックにスペイン語で書いた場合など）は、問題の一覧でその1つを右クリックし、「Español のテキストをすべて Español の翻訳へ移す」を選びます。
+
+# The fold-out under a guide bullet: the rest of its explanation
+# en: Each line becomes that translation's text, and its Default text is machine translated from it by Google. Each is listed as a warning until you change it or ignore it. When most of the pack is in the other language, the issue offers to change Written in instead, which changes no text.
+docs.translations.wrongLanguage.more = それぞれの行はその翻訳のテキストになり、「既定」のテキストは Google がそこから機械翻訳します。変更するか無視するまで、それぞれ警告として表示されます。パックの大部分が別の言語で書かれているときは、代わりに「書かれている言語」を変えるよう提案され、テキストは何も変わりません。
+
 # Docs: the bold label in front of the next text, usually a name on screen
 # en: Editing in
 docs.translations.editingIn.term = 編集する言語
@@ -16445,8 +16609,8 @@ docs.translations.heading.game = ゲームの中で
 docs.translations.setting = BepInEx\config\treboy.starmakerstory.smsmodforge.packplugin.cfg にあるプラグインの Language 設定で、ModForge 自身の言葉とすべてのパックの言語を選びます。auto は Windows に設定された言語に従います。
 
 # Docs: a point in the topic
-# en: The game itself is in English and stays so. Its fonts only draw Latin letters, so for Chinese, Japanese, Korean or Russian the plugin puts Windows' own font for that language behind them.
-docs.translations.fonts = ゲームそのものは英語で、それは変わりません。ゲームのフォントはラテン文字しか描けないので、中国語、日本語、韓国語、ロシア語では、プラグインがその言語用の Windows 自身のフォントを後ろに置きます。
+# en: The game itself is in English and stays so. Its fonts only draw Latin letters, so for Chinese, Japanese, Korean, Russian or Vietnamese the plugin puts Windows' own font for that language behind them.
+docs.translations.fonts = ゲームそのものは英語で、それは変わりません。ゲームのフォントはラテン文字しか描けないので、中国語、日本語、韓国語、ロシア語、ベトナム語では、プラグインがその言語用の Windows 自身のフォントを後ろに置きます。
 
 # Docs: a point in the topic
 # en: ModForge's own words in the game - the pack list on the main menu, the save warning - come from the same translation file as the editor's, under [In the game]. Put the file in BepInEx\plugins\SMSModForge\Languages and players see them in that language.
@@ -22563,15 +22727,19 @@ validation.text.onlyInTranslation = 既定の言語（{own}）にテキストが
 validation.dialogue.lineTooLong = {language} ではゲームの会話ボックスに収まりません。いちばん小さいサイズでもボックスからはみ出し、下にあるものに重なります。2つのセリフに分けてください。
 
 # A default text that plainly reads as another language. {language} is that language's own name, {own} the pack's.
-# en: Looks like {language}, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant to translate it, switch to that language in the list at the top of the window and type it there. If the whole pack is in {language}, change Written in on the ModForge tab.
-validation.text.looksLike = {language} のように見えますが、パックは {own} で書かれているとしています。そのため、自分の言語への翻訳がないプレイヤーは全員これをこのまま読みます。翻訳するつもりだったなら、ウィンドウ上部の一覧でその言語に切り替えて、そこで入力してください。パック全体が {language} なら、ModForge タブの「書かれている言語」を変えてください。
+# en: Looks like {language}, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant it as a translation, right-click this issue to move it, and every other {language} text, into the {language} translation. If the whole pack is in {language}, change Written in on the ModForge tab.
+validation.text.looksLike = {language} のように見えますが、パックは {own} で書かれているとしています。そのため、自分の言語への翻訳がないプレイヤーは全員これをこのまま読みます。翻訳のつもりだったなら、この問題を右クリックして、これとほかの {language} のテキストをすべて {language} の翻訳へ移してください。パック全体が {language} なら、ModForge タブの「書かれている言語」を変えてください。
+
+# A default text the editor wrote by machine translation when a text typed in {language} was moved to the {language} translation. {own} is the pack's language
+# en: Machine translated from {language} when it was moved to the {language} translation. Read it through in {own} and correct it if it needs it: this warning goes when the text is changed, or when you ignore it.
+validation.text.machineWritten = {language} の翻訳へ移したときに {language} から機械翻訳されました。{own} で読み直し、必要なら直してください。この警告は、テキストを変えるか無視すると消えます。
 
 # en: Is not in the alphabet {own} is written in, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant to translate it, switch to that language in the list at the top of the window and type it there. If the whole pack is in another language, change Written in on the ModForge tab.
 validation.text.notOwnLanguage = {own} を書く文字で書かれていませんが、パックは {own} で書かれているとしています。そのため、自分の言語への翻訳がないプレイヤーは全員これをこのまま読みます。翻訳するつもりだったなら、ウィンドウ上部の一覧でその言語に切り替えて、そこで入力してください。パック全体が別の言語なら、ModForge タブの「書かれている言語」を変えてください。
 
 # Most of the pack reads as another language than the one it says it is written in.
-# en: Most of this pack looks like {language}, but it says it is written in {own}. Change Written in on the ModForge tab to the language it is written in: translations are made from it, and players without a translation are given it.
-validation.pack.looksLike = このパックの大部分は {language} のように見えますが、パックは {own} で書かれているとしています。ModForge タブの「書かれている言語」を、実際に書かれている言語にしてください。翻訳はその言語から作られ、翻訳のないプレイヤーにはその言語が表示されます。
+# en: Most of this pack looks like {language}, but it says it is written in {own}. Right-click this issue to change Written in to {language}, or change it on the ModForge tab: translations are made from it, and players without a translation are given it.
+validation.pack.looksLike = このパックの大部分は {language} のように見えますが、パックは {own} で書かれているとしています。この問題を右クリックして「書かれている言語」を {language} にするか、ModForge タブで変えてください。翻訳はその言語から作られ、翻訳のないプレイヤーにはその言語が表示されます。
 
 # en: Most of this pack is not in the alphabet {own} is written in, but it says it is written in {own}. Change Written in on the ModForge tab to the language it is written in: translations are made from it, and players without a translation are given it.
 validation.pack.notOwnLanguage = このパックの大部分は {own} を書く文字で書かれていませんが、パックは {own} で書かれているとしています。ModForge タブの「書かれている言語」を、実際に書かれている言語にしてください。翻訳はその言語から作られ、翻訳のないプレイヤーにはその言語が表示されます。
@@ -24986,6 +25154,18 @@ docs.modforgeTab.home.term = ホーム
 # Guide bullet
 # en: Your pack - its name, its version, the language it is written in, and whether Validate found anything - the tutorial to take next, and the four steps from a new pack to playing it.
 docs.modforgeTab.home = 自分のパック（名前、バージョン、書かれている言語、「検証」が何か見つけたかどうか）、次に受けるチュートリアル、そして新しいパックから遊ぶまでの4つの手順。
+
+# Guide: the pack's icon, the square before its name on the ModForge tab
+# en: Pack icon
+docs.modforgeTab.icon.term = パックのアイコン
+
+# Guide bullet
+# en: On Home, the square before the pack's name: click it and choose a picture, and the game's list of packs shows it before the name. A pack without one has an empty space there.
+docs.modforgeTab.icon = ホームにあります。パックの名前の前にある四角です。クリックして画像を選ぶと、ゲームのパック一覧で名前の前に表示されます。アイコンのないパックでは、その場所が空になります。
+
+# The fold-out under a guide bullet: the rest of its explanation
+# en: Drag the picture to move it, use the wheel or the slider to zoom, and turn or straighten it; As in the game shows it at its real size. Use icon gives it to the pack. The picture you chose stays in the pack's folder, so you can frame it again later, and only the finished icon is exported.
+docs.modforgeTab.icon.more = 画像はドラッグで移動、ホイールかスライダーで拡大縮小でき、回転や傾きの補正もできます。「ゲームでの見え方」には実際の大きさで表示されます。「アイコンを使う」でパックに付きます。選んだ画像はパックのフォルダーに残るので、あとから切り取り方を変えられます。エクスポートされるのは完成したアイコンだけです。
 
 # Guide: a label on the ModForge tab
 # en: Version

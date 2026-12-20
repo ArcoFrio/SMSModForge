@@ -5,9 +5,9 @@
     <!-- One source of truth for the version. The About line and the title
          bar read it back off the assembly, so they cannot drift from what
          was actually built. -->
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
+    <Version>2.1.0</Version>
+    <AssemblyVersion>2.1.0.0</AssemblyVersion>
+    <FileVersion>2.1.0.0</FileVersion>
     <Product>SMSModForge</Product>
     <!-- What Task Manager and the taskbar call the program (2.0.0); the file is still SMSModForge.exe in a build. -->
     <AssemblyTitle>Starmaker ModForge</AssemblyTitle>
@@ -393,6 +393,7 @@
     <Compile Include="..\Shared\OldPacksFolder.cs" Link="Shared\OldPacksFolder.cs" />
     <Compile Include="..\Shared\ForgeVersion.cs" Link="Shared\ForgeVersion.cs" />
     <Compile Include="..\Shared\PackStatus.cs" Link="Shared\PackStatus.cs" />
+    <Compile Include="..\Shared\PackIcon.cs" Link="Shared\PackIcon.cs" />
     <Compile Include="..\Shared\TextScripts.cs" Link="Shared\TextScripts.cs" />
     <Compile Include="..\Shared\MediaKinds.cs" Link="Shared\MediaKinds.cs" />
     <Compile Include="..\Shared\PackPaths.cs" Link="Shared\PackPaths.cs" />

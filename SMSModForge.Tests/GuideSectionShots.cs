@@ -713,9 +713,9 @@ public sealed class GuideSectionShots
         double width = Math.Ceiling(Math.Max(content.ActualWidth, bar.Width) + 110);
         double x0 = Math.Max(0, bar.X - 12);
         double barTop = Math.Max(0, bar.Y - 6), barBottom = bar.Bottom;
-        // A long menu is cut to the part around the marked item.
+        // A long menu is cut to the part around the marked item; one pictured whole has the height of a section.
         double from = 0, to = content.ActualHeight;
-        const double tallest = 380;
+        double tallest = item == null ? Tallest : 380;
         if (to > tallest)
         {
             double middle = marked is { } m0 ? m0.Y + m0.Height / 2 : 0;

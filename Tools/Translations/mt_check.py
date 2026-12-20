@@ -3,7 +3,7 @@ import re
 import sys
 
 BASE = r"C:\Users\gabri\AppData\Local\Temp\claude\C--Users-gabri-source-repos\ce293352-32f5-4a51-b18e-65a958229bd0\scratchpad\mt"
-FORMS = {"ru": ["one", "few", "many"], "ja": ["other"], "ko": ["other"], "zh-Hans": ["other"]}
+FORMS = {"ru": ["one", "few", "many"], "ja": ["other"], "ko": ["other"], "zh-Hans": ["other"], "vi": ["other"]}
 PLURAL = {"zero", "one", "two", "few", "many", "other"}
 
 

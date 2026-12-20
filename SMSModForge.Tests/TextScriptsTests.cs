@@ -36,6 +36,19 @@ public sealed class TextScriptsTests
         Assert.Empty(scripts);
     }
 
+    /// <summary>
+    /// Vietnamese is Latin, but its stacked marks (ạ, ở, ữ) are letters of
+    /// their own that the game's fonts mostly lack. A Vietnamese pack played in
+    /// any language asks for Windows' fonts that have them (2.1.0).
+    /// </summary>
+    [Fact]
+    public void VietnameseAsksForAFontWithItsMarks()
+    {
+        var scripts = TextScripts.Of("Xin chào! Đây là một câu thoại tiếng Việt, có dấu: ạ, ở, ữ.");
+        Assert.Equal(new[] { TextScripts.Script.Vietnamese }, scripts);
+        Assert.Contains("Segoe UI", TextScripts.Fonts(TextScripts.Script.Vietnamese));
+    }
+
     [Fact]
     public void ChineseAsksForAChineseFont()
     {

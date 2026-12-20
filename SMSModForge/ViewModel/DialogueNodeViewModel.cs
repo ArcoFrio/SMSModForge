@@ -253,7 +253,7 @@ public sealed class DialogueNodeViewModel : ObservableObject
     /// greyed, is a worse answer to "what did I change here" than a short list
     /// of what did.
     /// </summary>
-    public sealed record ChangedField(string Field, string Label, RelayCommand Reset);
+    public sealed record ChangedField(string Field, string Label, RelayCommand Reset) : IUnchanging;
 
     /// <summary>The fields of this line the pack changes, each with its own way
     /// back. Empty for an unchanged line and for a line the pack added.</summary>

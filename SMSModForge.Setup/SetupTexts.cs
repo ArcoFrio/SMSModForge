@@ -41,7 +41,7 @@ public sealed class SetupTexts
     }
 
     /// <summary>The languages ModForge ships, as their files are named.</summary>
-    public static readonly string[] Shipped = { "en", "de", "es", "fr", "ja", "ko", "pt-BR", "ru", "zh-Hans" };
+    public static readonly string[] Shipped = { "en", "de", "es", "fr", "ja", "ko", "pt-BR", "ru", "vi", "zh-Hans" };
 
     /// <summary>Which of <see cref="Shipped"/> fits a culture: the whole name
     /// first (pt-BR), then the language (pt), Chinese as Simplified.</summary>

@@ -73,6 +73,15 @@ public sealed record ValidationIssue(Severity Severity, string Where, string Mes
     /// <summary>A change the editor can make for the author, when they ask for it
     /// from the issue (1.9.0); null for an issue that only says what is wrong.</summary>
     public TextFix? Fix { get; init; }
+
+    /// <summary>Texts typed in another language, which the editor can move into
+    /// that language's translation for the author (2.1.0); null on every other
+    /// issue.</summary>
+    public LanguageMove? Move { get; init; }
+
+    /// <summary>The language a pack that says the wrong one is written in, for the
+    /// editor to change Written in to (2.1.0); null on every other issue.</summary>
+    public string? WrittenIn { get; init; }
 }
 
 /// <summary>

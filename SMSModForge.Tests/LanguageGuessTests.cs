@@ -86,6 +86,8 @@ public sealed class LanguageGuessTests
     [InlineData("es", "es")]
     [InlineData("pt-BR", "pt-BR")]
     [InlineData("zh-Hans", "zh-Hans")]
+    [InlineData("fr", "fr")]
+    [InlineData("de", "de")]
     public void EachShippedTranslationIsItsOwnLanguage(string file, string own)
     {
         Assert.Empty(Measure(file, Shipped(file), own));
@@ -108,7 +110,7 @@ public sealed class LanguageGuessTests
     // MoveGameObject - which is why a third of it is not called Chinese.
     // A line of dialogue has far fewer.)
     [InlineData("es", "en", "es", 0.55)]       // measured 59%
-    [InlineData("pt-BR", "en", "pt", 0.45)]    // measured 48%
+    [InlineData("pt-BR", "en", "pt", 0.45)]    // measured 48% (still 48% without "à", 2.1.0)
     [InlineData("zh-Hans", "en", "?", 0.5)]    // measured 58%
     // English typed into a Spanish or Portuguese pack.
     [InlineData("en", "es", "en", 0.75)]       // measured 78%
@@ -116,6 +118,16 @@ public sealed class LanguageGuessTests
     // And Spanish and Portuguese, close as they are, kept apart.
     [InlineData("es", "pt-BR", "es", 0.55)]    // measured 60%
     [InlineData("pt-BR", "es", "pt", 0.45)]    // measured 48%
+    // French and German (2.1.0): typed into an English pack, English typed into
+    // theirs, and kept apart from each other and from Spanish and Portuguese.
+    [InlineData("fr", "en", "fr", 0.55)]       // measured 59% (2026-12-17)
+    [InlineData("de", "en", "de", 0.60)]       // measured 64%
+    [InlineData("en", "fr", "en", 0.80)]       // measured 84%
+    [InlineData("en", "de", "en", 0.80)]       // measured 84%
+    [InlineData("fr", "de", "fr", 0.55)]       // measured 60%
+    [InlineData("de", "fr", "de", 0.52)]       // measured 56%
+    [InlineData("fr", "es", "fr", 0.53)]       // measured 57%
+    [InlineData("de", "pt-BR", "de", 0.44)]    // measured 47%
     public void AnotherLanguageIsCaught(string file, string own, string expected, double atLeast)
     {
         // Without the notes on the game's variables (1.9.0): the floors were
@@ -132,7 +144,7 @@ public sealed class LanguageGuessTests
         Assert.True(rate >= atLeast, $"{rate:P0} of {judgeable.Count} said {expected}");
 
         // Never the wrong one of the three.
-        foreach (var other in new[] { "en", "es", "pt" }.Where(o => o != expected && o != Shared.PluralRules.LanguageOf(own)))
+        foreach (var other in new[] { "en", "es", "pt", "fr", "de" }.Where(o => o != expected && o != Shared.PluralRules.LanguageOf(own)))
             Assert.Equal(0, said.GetValueOrDefault(other));
     }
 
@@ -147,6 +159,34 @@ public sealed class LanguageGuessTests
         var found = LanguageGuess.NotIn(text, own);
         Assert.NotNull(found);
         Assert.Equal(expected, found!.Language);
+    }
+
+    // Vietnamese is a Latin alphabet, but its stacked marks (ơ, ư, ạ, ở, ữ...)
+    // are found in no other language: three of them say "vi" for certain.
+    [Theory]
+    [InlineData("Xin chào, hôm nay bạn có khỏe không?", "en")]
+    [InlineData("Cảm ơn bạn đã giúp tôi dọn dẹp căn phòng này.", "fr")]
+    [InlineData("Tôi sẽ gặp lại bạn ở bãi biển vào ngày mai.", "pt-BR")]
+    public void VietnameseLettersSayVietnamese(string text, string own)
+    {
+        var found = LanguageGuess.NotIn(text, own);
+        Assert.NotNull(found);
+        Assert.Equal("vi", found!.Language);
+    }
+
+    [Fact]
+    public void VietnameseInAVietnamesePackSaysNothing()
+    {
+        Assert.Null(LanguageGuess.NotIn("Xin chào, hôm nay bạn có khỏe không?", "vi"));
+        // Control: the same text in an English pack must be caught.
+        Assert.NotNull(LanguageGuess.NotIn("Xin chào, hôm nay bạn có khỏe không?", "en"));
+    }
+
+    [Fact]
+    public void NoGameLineHasVietnameseLetters()
+    {
+        var said = GamesEnglish().Select(l => LanguageGuess.NotIn(l, "en")?.Language).Count(l => l == "vi");
+        Assert.Equal(0, said);
     }
 
     [Theory]

@@ -77,6 +77,7 @@ public sealed class UiTabLanguageFitTests
     [InlineData("ko")]
     [InlineData("pt-BR")]
     [InlineData("ru")]
+    [InlineData("vi")]
     [InlineData("zh-Hans")]
     public void Nothing_on_the_UI_tab_is_cut_off(string language)
     {

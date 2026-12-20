@@ -1,7 +1,7 @@
 # Machine translation of SMSModForge/Languages/en.txt
 
 Output: mt/<code>/NN.txt, plain `key = text` lines only, one per source key of chunk NN.
-Codes: es, pt-BR, fr, de, ru, ja, ko, zh-Hans.
+Codes: es, pt-BR, fr, de, ru, ja, ko, zh-Hans, vi (its own terms in terms-vi.md).
 Assemble: `set SMSMODFORGE_REFRESH_TRANSLATIONS=<scratchpad>\mt\out` then
 `dotnet test --filter RefreshShippedTranslations` (writes SMSModForge/Languages/<code>.txt),
 then `dotnet test --filter EveryShippedTranslationReadsCleanly`.

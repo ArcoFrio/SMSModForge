@@ -5788,8 +5788,33 @@
                                                 </StackPanel>
                                             </StackPanel>
                                             <StackPanel Visibility="{Binding HasPack, Converter={StaticResource BoolToVisibility}}">
-                                                <TextBlock Text="{Binding PackName}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"
-                                                           Margin="0,0,0,10"/>
+                                                <!-- The pack's icon before its name, as the main menu shows it (2.1.0); a click frames it. -->
+                                                <DockPanel Margin="0,0,0,10">
+                                                    <Button x:Name="PackIconButton" DockPanel.Dock="Left" Width="44" Height="44" Padding="2"
+                                                            Margin="0,0,10,0" VerticalAlignment="Center" Click="PackIconButton_Click">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                                                                <Setter Property="ToolTip" Value="{l:T home.packIcon.none.tip}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding HasPackIcon}" Value="True">
+                                                                        <Setter Property="ToolTip" Value="{l:T home.packIcon.tip}"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                        <Grid>
+                                                            <Image x:Name="PackIconImage" Source="{Binding PackIconImage}" Stretch="Uniform"
+                                                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                                                   Visibility="{Binding HasPackIcon, Converter={StaticResource BoolToVisibility}}"/>
+                                                            <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="16"
+                                                                       Foreground="{DynamicResource Theme.TextMuted}"
+                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                       Visibility="{Binding HasPackIcon, Converter={StaticResource InverseBoolToVisibility}}"/>
+                                                        </Grid>
+                                                    </Button>
+                                                    <TextBlock Text="{Binding PackName}" FontSize="20" FontWeight="Bold" TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"/>
+                                                </DockPanel>
                                                 <!-- The pack's own version: what a player sees beside its name in the main menu. -->
                                                 <DockPanel Margin="0,0,0,2">
                                                     <TextBlock DockPanel.Dock="Left" Text="{l:T home.version}" Width="90" VerticalAlignment="Center"

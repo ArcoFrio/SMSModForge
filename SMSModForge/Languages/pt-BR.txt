@@ -321,6 +321,10 @@ game.notice.news.1.10.0 = Os lugares dos packs agora podem ter luzes próprias e
 # en: A pack's progress is now kept by every save the game makes, not only when you sleep.\nPacks can now change the game's own music, sounds, wallpapers and World Map, and the people in its rooms.
 game.notice.news.2.0.0 = O progresso de um pack agora é guardado em todo salvamento do jogo, não só quando você dorme.\nOs packs agora podem mudar a música, os sons, os papéis de parede e o mapa-múndi do próprio jogo, e as pessoas dos seus cômodos.
 
+# What ModForge 2.1.0 changes for players, one line each (\n starts the next)
+# en: Packs can have an icon of their own, shown before their name in the list of packs.\nModForge can now be read in Vietnamese.
+game.notice.news.2.1.0 = Os packs podem ter um ícone próprio, mostrado antes do nome deles na lista de packs.\nO ModForge agora pode ser lido em vietnamita.
+
 [Where an NPC stands]
 
 # Text
@@ -4654,6 +4658,126 @@ statusBar.openIssues.tip = Mostrar na aba ModForge
 # en: ModForge
 home.modforge = ModForge
 
+# Tooltip on the pack's icon, before its name on the ModForge tab, when the pack has one
+# en: The pack's icon, shown before its name in the game's list of packs. Click to change it.
+home.packIcon.tip = O ícone do pack, mostrado antes do nome dele na lista de packs do jogo. Clique para mudar.
+
+# Tooltip on the empty square before the pack's name on the ModForge tab, when the pack has no icon
+# en: Give the pack an icon, shown before its name in the game's list of packs. Without one, the place stays empty so every name still starts at the same spot.
+home.packIcon.none.tip = Dê um ícone ao pack, mostrado antes do nome dele na lista de packs do jogo. Sem um, o lugar fica vazio para que todos os nomes comecem no mesmo ponto.
+
+# The pack icon studio: a picture framed in the square the game's list of packs shows before the pack's name. Its title
+# en: Pack icon
+packIcon.title = Ícone do pack
+
+# Under the studio's title. {name} is the pack's name
+# en: Shown before {name} in the main menu's list of packs.
+packIcon.subtitle = Mostrado antes de {name} na lista de packs do menu principal.
+
+# Tooltip on the studio's Back button
+# en: Back to the tabs (Esc). Changes you have not used are asked about first.
+packIcon.back.tip = Volta às abas (Esc). Mudanças que você não usou são perguntadas antes.
+
+# The studio's button that gives the pack the icon as framed
+# en: Use icon
+packIcon.apply = Usar ícone
+
+# Tooltip on that button
+# en: Give the pack this icon. Saving the pack writes it for the game; Ctrl+Z takes it back.
+packIcon.apply.tip = Dá este ícone ao pack. Salvar o pack o grava para o jogo; Ctrl+Z o desfaz.
+
+# The studio's button that leaves without changing the pack
+# en: Cancel
+packIcon.cancel = Cancelar
+
+# In the middle of the framing area while no picture is chosen
+# en: Choose a picture, or drop one here. You can move, zoom and turn it inside the square.
+packIcon.empty = Escolha uma imagem ou solte uma aqui. Você pode mover, ampliar e girar a imagem dentro do quadrado.
+
+# Button that opens a picture to frame
+# en: Choose picture…
+packIcon.choose = Escolher imagem…
+
+# Tooltip on that button
+# en: Open a picture to frame as the icon. A big one is kept smaller in the pack's folder.
+packIcon.choose.tip = Abre uma imagem para enquadrar como ícone. Uma grande é guardada menor na pasta do pack.
+
+# Title of the window that picks the picture
+# en: Choose the pack's icon
+packIcon.choose.title = Escolha o ícone do pack
+
+# In that window's file-type list
+# en: Pictures
+packIcon.filter = Imagens
+
+# Over the zoom slider
+# en: Zoom
+packIcon.zoom = Zoom
+
+# Button that makes the picture fill the square
+# en: Fill
+packIcon.fill = Preencher
+
+# Tooltip on that button
+# en: Fill the square, centred: the shorter side of the picture spans it.
+packIcon.fill.tip = Preenche o quadrado, centralizada: o lado menor da imagem o cobre de ponta a ponta.
+
+# Button that shows the whole picture in the square
+# en: Whole picture
+packIcon.whole = Imagem inteira
+
+# Tooltip on that button
+# en: Fit the whole picture inside the square, centred. The rest of the square stays clear.
+packIcon.whole.tip = Encaixa a imagem inteira dentro do quadrado, centralizada. O resto do quadrado fica transparente.
+
+# Over the slider that tilts the picture a little
+# en: Straighten
+packIcon.straighten = Endireitar
+
+# Tooltip on the button that turns the picture a quarter to the left
+# en: Turn a quarter to the left
+packIcon.turnLeft.tip = Girar um quarto para a esquerda
+
+# Tooltip on the button that turns the picture a quarter to the right
+# en: Turn a quarter to the right
+packIcon.turnRight.tip = Girar um quarto para a direita
+
+# Button that takes every turn away
+# en: Upright
+packIcon.upright = Em pé
+
+# Tooltip on that button
+# en: Take away every turn and tilt.
+packIcon.upright.tip = Tira todo giro e inclinação.
+
+# Button that takes the pack's icon away
+# en: Remove icon
+packIcon.remove = Remover ícone
+
+# Tooltip on that button
+# en: The pack has no icon: its place in the game's list stays empty. Ctrl+Z brings it back.
+packIcon.remove.tip = O pack fica sem ícone: o lugar dele na lista do jogo fica vazio. Ctrl+Z o traz de volta.
+
+# Over the preview of the row in the game's list of packs
+# en: As in the game
+packIcon.inGame = Como no jogo
+
+# Under the framing area
+# en: Drag to move, wheel to zoom, Shift+wheel to straighten
+packIcon.hint = Arraste para mover, roda para ampliar, Shift+roda para endireitar
+
+# Asked when leaving the studio with changes not used
+# en: Use the icon as framed?
+packIcon.leave = Usar o ícone como está enquadrado?
+
+# When the chosen file cannot be read as a picture
+# en: That file could not be read as a picture.
+packIcon.notPicture = Esse arquivo não pôde ser lido como imagem.
+
+# When the pack has never been saved, so it has no folder to keep the picture in
+# en: Save the pack first: its icon's picture is kept in the pack's folder.
+packIcon.saveFirst = Salve o pack primeiro: a imagem do ícone dele é guardada na pasta do pack.
+
 # Text
 # en: Version:
 home.version = Versão:
@@ -4771,6 +4895,33 @@ home.menuUseNameToken.none = Escrever ali o token do nome
 # Tooltip on that menu item while the editor shows one of the pack's translations
 # en: This changes the line in Default: switch the editor back to Default first.
 home.menuUseNameToken.inTranslation = Isto muda a fala em Padrão: volte o editor a Padrão antes.
+
+# Menu item on an issue about a text typed in another language than the pack's. {language} is that language's own name, such as Tiếng Việt
+# en: Move every {language} text to the {language} translation
+home.menuMoveToTranslation = Mover cada texto em {language} para a tradução em {language}
+
+# Tooltip on that menu item. {own} is the name of the pack's own language
+# en: Each text that looks like {language} becomes the {language} translation of that text. Its Default ({own}) text is machine translated from it by Google, and listed as a warning until you have checked it. Undo takes it all back.
+home.menuMoveToTranslation.tip = Cada texto que parece estar em {language} vira a tradução em {language} desse texto. O texto Padrão ({own}) dele é traduzido automaticamente pelo Google a partir dele, e aparece como aviso até você conferir. Desfazer traz tudo de volta.
+
+# Menu item on the issue saying most of the pack is in another language than it says
+# en: Change Written in to {language}
+home.menuChangeWrittenIn = Mudar “Escrito em” para {language}
+
+# Tooltip on that menu item
+# en: Says the pack is written in {language}. No text changes: only the language the pack says its Default text is in.
+home.menuChangeWrittenIn.tip = Diz que o pack está escrito em {language}. Nenhum texto muda: só o idioma em que o pack diz que está o texto Padrão dele.
+
+# Title of the box asking before texts are moved to a translation
+# en: Move to a translation
+issues.move.title = Mover para uma tradução
+
+# The question in that box. {count} is how many texts move
+# one: 0, 1 · other: 2, 3, 4, 5…
+# en: Move {count} text that looks like {language} into the {language} translation?\n\nIts Default ({own}) text is machine translated from it by Google, and listed as a warning until you have checked it. Undo takes it back.
+issues.move.ask.one = Mover {count} texto que parece estar em {language} para a tradução em {language}?\n\nO texto Padrão ({own}) dele é traduzido automaticamente pelo Google a partir dele, e aparece como aviso até você conferir. Desfazer traz de volta.
+# en: Move {count} texts that look like {language} into the {language} translation?\n\nTheir Default ({own}) text is machine translated from them by Google, and each is listed as a warning until you have checked it. Undo takes it all back.
+issues.move.ask.other = Mover {count} textos que parecem estar em {language} para a tradução em {language}?\n\nO texto Padrão ({own}) deles é traduzido automaticamente pelo Google a partir deles, e cada um aparece como aviso até você conferir. Desfazer traz tudo de volta.
 
 # Text
 # en: Make mods for Starmaker Story: characters, places, conversations, scenes, effects, screens, quests and more - all in one .smspack file the game loads.
@@ -10955,6 +11106,10 @@ diff.field.forgeVersion = Versão do ModForge
 # en: Silenced issues
 diff.field.ignoredIssues = Problemas silenciados
 
+# A field name in the list of changes: default texts written by machine translation, still to be checked
+# en: Machine-translated texts
+diff.field.machineWords = Textos traduzidos automaticamente
+
 # Save prompt: a field of the pack's, by the name the editor gives it
 # en: When it runs
 diff.field.triggerMode = Quando roda
@@ -16458,6 +16613,18 @@ docs.translations.writtenIn.term = Escrito em
 # en: On the ModForge tab: the language your pack's own words are in. Translations are made from it, lines are spell-checked in it, and a player whose game is in it gets your words as they are.
 docs.translations.writtenIn = Na aba ModForge: o idioma das palavras próprias do seu pack. As traduções são feitas a partir dele, as falas têm a ortografia verificada nele, e um jogador com o jogo nesse idioma recebe suas palavras como estão.
 
+# Docs: the bold label in front of the next text
+# en: Lines in the wrong language
+docs.translations.wrongLanguage.term = Linhas no idioma errado
+
+# Docs: a point in the topic. The menu item's name is home.menuMoveToTranslation, here for Spanish
+# en: When Validate finds lines in another language than Written in - Spanish typed into an English pack, say - right-click one of them in the Issues list and choose Move every Español text to the Español translation.
+docs.translations.wrongLanguage = Quando Validar encontra linhas em um idioma diferente do de “Escrito em” (espanhol digitado em um pack em inglês, por exemplo), clique com o botão direito em uma delas na lista de problemas e escolha “Mover cada texto em Español para a tradução em Español”.
+
+# The fold-out under a guide bullet: the rest of its explanation
+# en: Each line becomes that translation's text, and its Default text is machine translated from it by Google. Each is listed as a warning until you change it or ignore it. When most of the pack is in the other language, the issue offers to change Written in instead, which changes no text.
+docs.translations.wrongLanguage.more = Cada linha vira o texto dessa tradução, e o texto Padrão dela é traduzido automaticamente pelo Google a partir dela. Cada uma aparece como aviso até você mudá-la ou ignorá-la. Quando a maior parte do pack está no outro idioma, o problema oferece mudar “Escrito em” no lugar disso, o que não muda nenhum texto.
+
 # Docs: the bold label in front of the next text, usually a name on screen
 # en: Editing in
 docs.translations.editingIn.term = Editando em
@@ -16523,8 +16690,8 @@ docs.translations.heading.game = No jogo
 docs.translations.setting = A configuração Language do plugin, em BepInEx\config\treboy.starmakerstory.smsmodforge.packplugin.cfg, escolhe o idioma das palavras do próprio ModForge e de todos os packs. auto acompanha o idioma em que o Windows está.
 
 # Docs: a point in the topic
-# en: The game itself is in English and stays so. Its fonts only draw Latin letters, so for Chinese, Japanese, Korean or Russian the plugin puts Windows' own font for that language behind them.
-docs.translations.fonts = O jogo em si está em inglês e continua assim. As fontes dele só desenham letras latinas, então para chinês, japonês, coreano ou russo o plugin coloca a fonte do próprio Windows para aquele idioma atrás delas.
+# en: The game itself is in English and stays so. Its fonts only draw Latin letters, so for Chinese, Japanese, Korean, Russian or Vietnamese the plugin puts Windows' own font for that language behind them.
+docs.translations.fonts = O jogo em si está em inglês e continua assim. As fontes dele só desenham letras latinas, então para chinês, japonês, coreano, russo ou vietnamita o plugin coloca a fonte do próprio Windows para aquele idioma atrás delas.
 
 # Docs: a point in the topic
 # en: ModForge's own words in the game - the pack list on the main menu, the save warning - come from the same translation file as the editor's, under [In the game]. Put the file in BepInEx\plugins\SMSModForge\Languages and players see them in that language.
@@ -22641,15 +22808,19 @@ validation.text.onlyInTranslation = Não tem texto no idioma padrão ({own}), s�
 validation.dialogue.lineTooLong = Longa demais para a caixa de diálogo do jogo em {language}: mesmo no menor tamanho ela sai da caixa e fica por cima do que estiver embaixo. Divida-a em duas falas.
 
 # A default text that plainly reads as another language. {language} is that language's own name, {own} the pack's.
-# en: Looks like {language}, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant to translate it, switch to that language in the list at the top of the window and type it there. If the whole pack is in {language}, change Written in on the ModForge tab.
-validation.text.looksLike = Parece estar em {language}, mas o pack diz que está escrito em {own}, então todo jogador sem uma tradução para o seu idioma lê assim. Se você queria traduzir, mude para esse idioma na lista no topo da janela e escreva lá. Se o pack inteiro está em {language}, mude “Escrito em” na aba ModForge.
+# en: Looks like {language}, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant it as a translation, right-click this issue to move it, and every other {language} text, into the {language} translation. If the whole pack is in {language}, change Written in on the ModForge tab.
+validation.text.looksLike = Parece estar em {language}, mas o pack diz que está escrito em {own}, então todo jogador sem uma tradução para o seu idioma lê assim. Se era uma tradução, clique com o botão direito neste problema para movê-lo, junto com cada outro texto em {language}, para a tradução em {language}. Se o pack inteiro está em {language}, mude “Escrito em” na aba ModForge.
+
+# A default text the editor wrote by machine translation when a text typed in {language} was moved to the {language} translation. {own} is the pack's language
+# en: Machine translated from {language} when it was moved to the {language} translation. Read it through in {own} and correct it if it needs it: this warning goes when the text is changed, or when you ignore it.
+validation.text.machineWritten = Traduzido automaticamente do {language} quando foi movido para a tradução em {language}. Leia em {own} e corrija se precisar: este aviso some quando o texto é mudado, ou quando você o ignora.
 
 # en: Is not in the alphabet {own} is written in, but the pack says it is written in {own} - so every player without a translation into their language reads it like this. If you meant to translate it, switch to that language in the list at the top of the window and type it there. If the whole pack is in another language, change Written in on the ModForge tab.
 validation.text.notOwnLanguage = Não está no alfabeto em que {own} é escrito, mas o pack diz que está escrito em {own}, então todo jogador sem uma tradução para o seu idioma lê assim. Se você queria traduzir, mude para esse idioma na lista no topo da janela e escreva lá. Se o pack inteiro está em outro idioma, mude “Escrito em” na aba ModForge.
 
 # Most of the pack reads as another language than the one it says it is written in.
-# en: Most of this pack looks like {language}, but it says it is written in {own}. Change Written in on the ModForge tab to the language it is written in: translations are made from it, and players without a translation are given it.
-validation.pack.looksLike = A maior parte deste pack parece estar em {language}, mas ele diz que está escrito em {own}. Mude “Escrito em” na aba ModForge para o idioma em que ele está escrito: as traduções são feitas a partir dele, e é ele que os jogadores sem tradução recebem.
+# en: Most of this pack looks like {language}, but it says it is written in {own}. Right-click this issue to change Written in to {language}, or change it on the ModForge tab: translations are made from it, and players without a translation are given it.
+validation.pack.looksLike = A maior parte deste pack parece estar em {language}, mas ele diz que está escrito em {own}. Clique com o botão direito neste problema para mudar “Escrito em” para {language}, ou mude na aba ModForge: as traduções são feitas a partir dele, e é ele que os jogadores sem tradução recebem.
 
 # en: Most of this pack is not in the alphabet {own} is written in, but it says it is written in {own}. Change Written in on the ModForge tab to the language it is written in: translations are made from it, and players without a translation are given it.
 validation.pack.notOwnLanguage = A maior parte deste pack não está no alfabeto em que {own} é escrito, mas ele diz que está escrito em {own}. Mude “Escrito em” na aba ModForge para o idioma em que ele está escrito: as traduções são feitas a partir dele, e é ele que os jogadores sem tradução recebem.
@@ -25076,6 +25247,18 @@ docs.modforgeTab.home.term = Início
 # Guide bullet
 # en: Your pack - its name, its version, the language it is written in, and whether Validate found anything - the tutorial to take next, and the four steps from a new pack to playing it.
 docs.modforgeTab.home = O seu pack — o nome, a versão, o idioma em que está escrito e se Validar encontrou alguma coisa —, o próximo tutorial a fazer, e os quatro passos de um pack novo até jogá-lo.
+
+# Guide: the pack's icon, the square before its name on the ModForge tab
+# en: Pack icon
+docs.modforgeTab.icon.term = Ícone do pack
+
+# Guide bullet
+# en: On Home, the square before the pack's name: click it and choose a picture, and the game's list of packs shows it before the name. A pack without one has an empty space there.
+docs.modforgeTab.icon = Em Início, o quadrado antes do nome do pack: clique nele e escolha uma imagem, e a lista de packs do jogo a mostra antes do nome. Um pack sem ícone tem um espaço vazio ali.
+
+# The fold-out under a guide bullet: the rest of its explanation
+# en: Drag the picture to move it, use the wheel or the slider to zoom, and turn or straighten it; As in the game shows it at its real size. Use icon gives it to the pack. The picture you chose stays in the pack's folder, so you can frame it again later, and only the finished icon is exported.
+docs.modforgeTab.icon.more = Arraste a imagem para movê-la, use a roda do mouse ou o controle deslizante para dar zoom, e gire ou endireite a imagem; “Como no jogo” a mostra no tamanho real. “Usar ícone” a dá ao pack. A imagem que você escolheu fica na pasta do pack, para você enquadrá-la de novo depois, e só o ícone pronto é exportado.
 
 # Guide: a label on the ModForge tab
 # en: Version

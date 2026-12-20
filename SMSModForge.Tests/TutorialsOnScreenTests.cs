@@ -73,6 +73,22 @@ public sealed class TutorialsOnScreenTests
         Assert.True(trouble.Count == 0, $"'{tutorial.Title}':\n  " + string.Join("\n  ", trouble));
     }
 
+    /// <summary>A window that is closed is let go, with all it drew (2.1.0): each one a tutorial was walked in stayed for
+    /// good, 90 MB of preview pictures and all, until the test run had no memory left - see <see cref="HeldByWpf"/>.</summary>
+    [Theory]
+    [InlineData("a-place")]        // a place's buttons: ConditionClip
+    [InlineData("deeper-rooms")]   // the game's quest steps and conditions as well
+    public void A_window_a_tutorial_was_walked_in_is_let_go_when_it_closes(string tutorialId)
+    {
+        var tutorial = TutorialCatalog.All.First(t => t.Id == tutorialId);
+        int before = WindowHarness.ClosedAndAlive();
+        for (int i = 0; i < 4; i++) Follow(tutorial, ThemeManager.All.First(t => t.Name == "Light"));
+        int alive = WindowHarness.ClosedAndAlive() - before;
+        // WPF has the last one or two in hand until the next is made (measured: 1, after any number). Held for good, all four were.
+        Assert.True(alive <= 2, $"{alive} more closed windows are still in memory after four were opened, walked and closed. WPF holds: "
+            + string.Join(", ", HeldByWpf.Now()));
+    }
+
     [Fact]
     public void A_control_that_appears_during_a_step_is_lit_when_it_does()
     {

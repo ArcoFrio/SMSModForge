@@ -58,7 +58,7 @@
     </Task>
   </UsingTask>
   <ItemGroup>
-    <SetupLanguage Include="..\SMSModForge\Languages\en.txt;..\SMSModForge\Languages\de.txt;..\SMSModForge\Languages\es.txt;..\SMSModForge\Languages\fr.txt;..\SMSModForge\Languages\ja.txt;..\SMSModForge\Languages\ko.txt;..\SMSModForge\Languages\pt-BR.txt;..\SMSModForge\Languages\ru.txt;..\SMSModForge\Languages\zh-Hans.txt" />
+    <SetupLanguage Include="..\SMSModForge\Languages\en.txt;..\SMSModForge\Languages\de.txt;..\SMSModForge\Languages\es.txt;..\SMSModForge\Languages\fr.txt;..\SMSModForge\Languages\ja.txt;..\SMSModForge\Languages\ko.txt;..\SMSModForge\Languages\pt-BR.txt;..\SMSModForge\Languages\ru.txt;..\SMSModForge\Languages\vi.txt;..\SMSModForge\Languages\zh-Hans.txt" />
   </ItemGroup>
   <!-- Before the build, not before PrepareResources: that target's own dependencies
        have already collected the resources by the time a BeforeTargets hook runs. -->

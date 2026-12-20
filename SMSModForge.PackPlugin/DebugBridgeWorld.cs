@@ -772,7 +772,13 @@ namespace SMSModForge.PackPlugin
                                                                   && r.name.StartsWith("SMSModForge", StringComparison.Ordinal));
                     var texts = window == null ? new string[0] : window.GetComponentsInChildren<TMP_Text>(false)
                         .Select(t => t.text.Replace("\n", "\\n")).Where(t => t.Trim().Length > 0).ToArray();
-                    Say("ok warning open: " + string.Join(" | ", texts));
+                    // Each button's width beside its words', as drawn: words wider than
+                    // their button run over the next one.
+                    var fits = window == null ? new string[0] : window.GetComponentsInChildren<ForgeButton>(false)
+                        .Select(b => new { Box = (RectTransform)b.transform, Words = b.GetComponentInChildren<TMP_Text>(false) })
+                        .Where(b => b.Words != null)
+                        .Select(b => Math.Round(b.Words.textBounds.size.x) + " in " + Math.Round(b.Box.rect.width)).ToArray();
+                    Say("ok warning open: " + string.Join(" | ", texts) + " [buttons: " + string.Join(", ", fits) + "]");
                     return true;
                 }
                 case "scripts":

@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.1.0
+
+Packs can have an icon, shown before their name in the game's list of packs, and ModForge speaks Vietnamese. Text typed into a pack in another language can be moved to that language's translation in one click, and Validate notices more languages in the wrong place. Packs open as they are: nothing in them is converted.
+
+### New
+- **ModForge speaks Vietnamese.** The editor, its installer, its guide and tutorials, and everything ModForge shows in the game can be read in Vietnamese (Tiếng Việt). Pick it from the Language menu, or it is picked for you when Windows is set to Vietnamese. In the game it has a flag of its own beside the others on the main menu. Packs can be translated into Vietnamese from **Translate pack** too. Like the other languages, it is a machine translation, and corrections are welcome.
+- **Text typed in another language moves to that language's translation in one click.** When Validate finds lines that look like another language than the one your pack says it is written in (Spanish typed into an English pack, say), right-click one of them and choose **Move every Español text to the Español translation**. Each one becomes that translation's text, and its Default text is filled in with a machine translation from Google, so no player is left without words. Each line filled in that way is listed as a warning until you change it or ignore it, so you can check every one. If Google can't be reached, the lines still move and their Default text is left empty, which Validate also points out. A line you've edited since Validate ran is left where it is. Undo takes the whole move back. The translation is written with your next save, like any other change to a translation.
+- **Packs can have an icon, shown before their name in the game's list of packs.** Click the square before your pack's name on the ModForge tab to open the pack icon studio. Choose a picture (or drop one in), then drag it to move it, use the wheel or the slider to zoom, and turn it a quarter at a time or straighten it a little. Beside it you see the row as the game's main menu will show it, with the icon at its real size. **Use icon** gives it to the pack, the next save writes it, and Ctrl+Z takes it back. The picture you chose is kept in your pack's folder, so you can frame it again later, and only the finished icon goes into the exported pack. Every pack's name in the game's list now starts a little further along, with or without an icon, so the names all line up and a pack without one just has an empty space there.
+- **A pack written in another language than it says can be put right from the issue.** When most of a pack looks like another language, right-click the issue and choose **Change Written in to** that language. Nothing in the pack changes except the language it says it is written in.
+
+### Changed
+- **Validate now notices French, German and Vietnamese typed into the wrong place.** Before, it only noticed English, Spanish and Portuguese, and text in other alphabets such as Japanese. It now also notices French and German, and Vietnamese by its own letters, even in short lines.
+- **A translation you have edited but not saved yet is in the language list at the top of the window**, so you can switch to it and look before you save.
+
+### Fixed
+- **The buttons on ModForge's messages in the game are as wide as their words.** On the warning shown before a save loads, the Russian "Back to the main menu" ran past its button and over **Continue**. The buttons now widen together to fit the longest one, in every language.
+- **The editor no longer fills the PC's memory in a pack with many sounds and tracks.** Every recording shown on the SFX and Music tabs stayed in memory, up to 64 of them, and a five-minute track takes about 100 MB. It now keeps the ones used last, up to 256 MB in all. Small parts of packs opened earlier are let go of as well.
+
 ## 2.0.0
 
 ModForge is redrawn, and packs can now change the game itself. Both looks are a photographer's light table, with 40 themes that are each a material, a new icon and logo, and every action and condition named in words and written as a sentence. Packs can change the game's own music, sounds, wallpapers, effects, World Map and the people in its rooms. Tracks have a tab of their own, with intros, loops and fades. Any action can run "Only if" its conditions hold, sets of actions run from anywhere, and new conditions ask about the day, what has been played and other packs. A pack's progress is now kept by every save the game makes. Read Before you update first: effects' settings now apply to every particle, and five actions have become two.
